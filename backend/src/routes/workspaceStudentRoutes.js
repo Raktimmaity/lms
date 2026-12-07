@@ -10,12 +10,18 @@ import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
-import { mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
+import { literalSearch, mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
 const studentSchema = z.strictObject({ name, mobile, batchId: objectId })
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
-const studentQuery = pageQuery.extend({ archived: z.enum(['true', 'false']).default('false') })
+const studentQuery = pageQuery.extend({
+  archived: z.enum(['true', 'false']).default('false'),
+  search: paging.search,
+  batchId: objectId.optional(),
+  enrollmentId: objectId.optional(),
+  feeStatus: z.enum(['pending', 'paid', 'current', 'no-fee']).optional(),
+})
 const paymentSchema = z.strictObject({ billingMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) })
 const temporaryPassword = 'nopass'
 
@@ -52,34 +58,54 @@ router.get('/class-options', async (req, res) => {
 })
 
 router.get('/students', async (req, res) => {
-  const { archived, ...page } = parse(studentQuery, req.query)
+  const { archived, search, batchId, enrollmentId, feeStatus, page, limit } = parse(studentQuery, req.query)
   const currentMonth = billingMonth()
-  const enrollments = await paginate(Enrollment, {
+  const filter = {
     organizationId: req.organizationId,
     billingEndedBefore: archived === 'true' ? { $ne: null } : null,
-  }, page)
-  const [payments] = await Promise.all([
-    FeePayment.find({
+    ...(batchId && { batchId }),
+    ...(enrollmentId && { _id: enrollmentId }),
+  }
+  if (search) {
+    const pattern = literalSearch(search)
+    filter.studentId = { $in: await Student.distinct('_id', {
       organizationId: req.organizationId,
-      enrollmentId: { $in: enrollments.items.map(({ _id }) => _id) },
-      billingMonth: { $lt: currentMonth },
-    }).select('enrollmentId billingMonth').lean(),
-    Enrollment.populate(enrollments.items, [
-      { path: 'studentId', match: { organizationId: req.organizationId }, select: 'name mobile userId status' },
-      { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
-    ]),
-  ])
+      $or: [{ name: pattern }, { mobile: pattern }],
+    }) }
+  }
+  const enrollments = feeStatus
+    ? { items: await Enrollment.find(filter).sort({ createdAt: -1, _id: -1 }).lean() }
+    : await paginate(Enrollment, filter, { page, limit })
+  const payments = await FeePayment.find({
+    organizationId: req.organizationId,
+    enrollmentId: { $in: enrollments.items.map(({ _id }) => _id) },
+    billingMonth: { $lt: currentMonth },
+  }).select('enrollmentId billingMonth').lean()
   const paidMonthsByEnrollment = new Map()
   for (const { enrollmentId, billingMonth } of payments) {
     const id = String(enrollmentId)
     if (!paidMonthsByEnrollment.has(id)) paidMonthsByEnrollment.set(id, [])
     paidMonthsByEnrollment.get(id).push(billingMonth)
   }
-  const items = enrollments.items.map((item) => ({
-    ...item,
-    ...enrollmentFees(item, paidMonthsByEnrollment.get(String(item._id)) ?? [], currentMonth),
-  }))
-  res.json(new ApiResponse('Students retrieved', { ...enrollments, items, billingMonth: currentMonth }))
+  let items = enrollments.items.map((item) => {
+    const paidMonths = paidMonthsByEnrollment.get(String(item._id)) ?? []
+    const fees = enrollmentFees(item, paidMonths, currentMonth, Boolean(enrollmentId))
+    let status = 'no-fee'
+    if (fees.pendingFees > 0) status = 'pending'
+    else if (toPaise(item.monthlyFee) > 0) status = paidMonths.length ? 'paid' : 'current'
+    return { ...item, ...fees, feeStatus: status }
+  })
+  let total = enrollments.total
+  if (feeStatus) {
+    items = items.filter((item) => item.feeStatus === feeStatus)
+    total = items.length
+    items = items.slice((page - 1) * limit, page * limit)
+  }
+  await Enrollment.populate(items, [
+    { path: 'studentId', match: { organizationId: req.organizationId }, select: 'name mobile userId status' },
+    { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
+  ])
+  res.json(new ApiResponse('Students retrieved', { items, total, page, limit, billingMonth: currentMonth }))
 })
 
 router.post('/students', async (req, res) => {

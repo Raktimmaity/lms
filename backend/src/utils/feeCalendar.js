@@ -30,9 +30,10 @@ export function isEnrollmentMonth(enrollment, month) {
     !(enrollment.billingGaps ?? []).some(({ from, before }) => month >= from && month < before)
 }
 
-export function enrollmentFees(enrollment, paidMonths, currentMonth) {
+export function enrollmentFees(enrollment, paidMonths, currentMonth, includeHistory = false) {
   const amountPaise = toPaise(enrollment.monthlyFee)
-  if (!amountPaise) return { pendingFees: 0, nextFee: null }
+  const feeHistory = includeHistory ? [] : undefined
+  if (!amountPaise) return { pendingFees: 0, nextFee: null, ...(includeHistory && { feeHistory }) }
 
   const first = monthIndex(enrollment.firstBillingMonth)
   const current = monthIndex(currentMonth)
@@ -41,16 +42,25 @@ export function enrollmentFees(enrollment, paidMonths, currentMonth) {
   let pendingMonths = 0
   let oldest
 
-  for (let index = first; index < Math.min(current, end); index++) {
+  for (let index = first; index < Math.min(current + Number(includeHistory), end); index++) {
     const month = monthKey(index)
-    if (isEnrollmentMonth(enrollment, month) && !paid.has(month)) {
+    if (!isEnrollmentMonth(enrollment, month)) continue
+    const payable = index < current && !paid.has(month)
+    if (payable) {
       oldest ??= index
       pendingMonths++
     }
+    feeHistory?.push({
+      billingMonth: month,
+      dueDate: monthKey(index + 1) + '-01',
+      amount: amountPaise / 100,
+      status: payable ? 'pending' : paid.has(month) ? 'paid' : 'upcoming',
+    })
   }
 
   const next = oldest ?? Math.max(current, first)
   return {
+    ...(includeHistory && { feeHistory }),
     pendingFees: pendingMonths * amountPaise / 100,
     nextFee: next < end ? {
       billingMonth: monthKey(next),

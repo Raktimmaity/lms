@@ -307,9 +307,10 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
     onView('home')
   }} />
 
-  if (view === 'students') {
+  if (view === 'students' || view === 'student-profile') {
     return <Students path={path} page={studentPage} setPage={setStudentPage} onAdd={() => onView('add-student')}
-      onChange={dashboard.retry} actionsContainer={studentActions} />
+      onChange={dashboard.retry} actionsContainer={studentActions} profileView={view === 'student-profile'}
+      onProfile={() => onView('student-profile')} onBack={() => onView('students')} />
   }
 
   if (view === 'classes') {
@@ -405,7 +406,7 @@ function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, 
 function BottomNavigation({ view, panel, onView, onPanel }) {
   let activeTab = 0
   if (['classes', 'class-types', 'add-class-type', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
-  if (['students', 'add-student'].includes(view)) activeTab = 3
+  if (['students', 'add-student', 'student-profile'].includes(view)) activeTab = 3
   if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'homework'].includes(view)) activeTab = 4
 
   return <nav className="org-bottom-nav" aria-label="Organization navigation" style={{ '--org-active-tab': activeTab }}>
@@ -463,6 +464,7 @@ export default function OrganizationDashboard() {
   const createClassView = view === 'create'
   const editClassView = view === 'edit-class'
   const classDetailsView = view === 'class-details'
+  const studentPageTitles = { students: 'Students', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
   const backView = editClassView ? 'class-details' : view === 'add-class-type' ? 'class-types' : 'classes'
   const backLabel = editClassView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 
@@ -487,20 +489,20 @@ export default function OrganizationDashboard() {
         {classDetailsView ? 'Batch Details' : createClassView ? 'Create Class' : editClassView ? 'Edit Class' : view === 'add-class-type' ? 'Add Class Type' : 'Class Types'}
       </h1>
       {organization && view === 'class-types' && <Action onClick={() => showView('add-class-type')}>Add class type</Action>}
-    </header> : (view === 'students' || view === 'add-student') ? <header className="org-top-bar org-page-bar org-classes-bar">
-      <button type="button" onClick={() => showView(view === 'add-student' ? 'students' : 'home')}
-        className="org-icon-button org-back-button" aria-label={view === 'add-student' ? 'Back to students' : 'Back to home'}>
+    </header> : studentPageTitles[view] ? <header className="org-top-bar org-page-bar org-classes-bar">
+      <button type="button" onClick={() => showView(view === 'students' ? 'home' : 'students')}
+        className="org-icon-button org-back-button" aria-label={view === 'students' ? 'Back to home' : 'Back to students'}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
-      <h1 id={view === 'add-student' ? 'add-student-title' : 'students-title'}
+      <h1 id={`${view}-title`}
         className="text-left text-base leading-tight font-bold min-[390px]:text-lg">
-        {view === 'add-student' ? 'Add New Student' : 'Students'}
+        {studentPageTitles[view]}
       </h1>
       {view === 'students' && <div ref={setStudentActions} className="flex flex-wrap justify-end gap-2 max-[389px]:col-span-3" />}
     </header> : <header className="org-top-bar">
       <button type="button" onClick={() => setPanel('details')} className="flex min-h-11 min-w-0 items-center justify-start gap-2 justify-self-start px-1 text-left" aria-label="View organization details">
         <BookOpen size={29} strokeWidth={1.65} fill="#9b66e8" className="shrink-0 text-violet-800" aria-hidden="true" />
-        <span className="min-w-0"><span className="block truncate text-base leading-tight font-bold tracking-tight min-[390px]:text-lg">Lexora</span>
+        <span className="min-w-0">{organization && <span className="block truncate text-base leading-tight font-bold tracking-tight min-[390px]:text-lg">{organization.name}</span>}
           <span className="block text-[.67rem] leading-tight text-primary-dark min-[390px]:text-xs">Organization Portal</span></span>
       </button>
       <button type="button" onClick={() => setPanel('alerts')} aria-label="Notifications" className="org-icon-button"><Bell size={23} aria-hidden="true" /></button>

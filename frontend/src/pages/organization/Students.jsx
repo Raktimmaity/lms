@@ -1,6 +1,6 @@
-import { History, Plus, UsersRound } from 'lucide-react'
+import { Ban, History, ListFilter, Plus, Search, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { useWatch } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { z } from 'zod'
@@ -16,6 +16,13 @@ const monthFormat = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'num
 const monthLabel = (month) => monthFormat.format(new Date(`${month}-01T00:00:00Z`))
 const dateFormat = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' })
 const dateLabel = (date) => dateFormat.format(new Date(`${date}T00:00:00Z`))
+
+const feeBadges = {
+  pending: { label: 'Pending', color: 'bg-red-100 text-red-800' },
+  paid: { label: 'Paid', color: 'bg-green-100 text-green-800' },
+  current: { label: 'Up to date', color: 'bg-yellow-100 text-yellow-900' },
+  'no-fee': { label: 'No fee', color: 'bg-slate-100 text-slate-700' },
+}
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter the student name.').max(120),
@@ -82,12 +89,40 @@ function StudentLoginDialog({ credentials, onClose }) {
   </dialog>
 }
 
-export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer }) {
+export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer, profileView, onProfile, onBack }) {
   const [archived, setArchived] = useState(false)
-  const students = useResource(`${path}/students?page=${page}&archived=${archived}`)
+  const [showSearch, setShowSearch] = useState(false)
+  const [showFilters, setShowFilters] = useState(false)
+  const [search, setSearch] = useState('')
+  const [batchId, setBatchId] = useState('')
+  const [feeStatus, setFeeStatus] = useState('')
+  const searchInput = useRef(null)
+  const classes = useCatalog(showFilters ? `${path}/class-options` : null)
+  const query = new URLSearchParams({ page, archived })
+  if (search.trim()) query.set('search', search.trim())
+  if (batchId) query.set('batchId', batchId)
+  if (feeStatus) query.set('feeStatus', feeStatus)
+  const students = useResource(`${path}/students?${query}`)
+  const [selectedId, setSelectedId] = useState(null)
+  const [profileTab, setProfileTab] = useState('basic')
+  const profile = useResource(profileView && selectedId ? `${path}/students?enrollmentId=${selectedId}&archived=${archived}` : null)
   const [saving, setSaving] = useState(false)
   const [credentials, setCredentials] = useState(null)
   const data = students.data
+
+  function toggleSearch() {
+    if (showSearch) {
+      setShowSearch(false)
+      if (search) {
+        setSearch('')
+        setPage(1)
+      }
+      return
+    }
+
+    flushSync(() => setShowSearch(true))
+    searchInput.current?.focus({ preventScroll: true })
+  }
 
   async function recordPayment(id, name, fee) {
     if (!window.confirm(`Record ${currency.format(fee.amount)} received from ${name} for ${monthLabel(fee.billingMonth)}?`)) return
@@ -96,6 +131,7 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
       await request(`${path}/students/${id}/payments`, { method: 'post', data: { billingMonth: fee.billingMonth } })
       toast.success('Payment recorded.')
       students.retry()
+      profile.retry()
       onChange()
     } catch (error) {
       toast.error(error.message)
@@ -109,6 +145,7 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
     try {
       setCredentials(await request(`${path}/students/${studentId}/login`, { method: 'post' }))
       students.retry()
+      profile.retry()
     } catch (error) {
       toast.error(error.message)
     } finally {
@@ -130,6 +167,8 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
       }
       toast.success(deleting ? 'Student deleted.' : action === 'block' ? 'Student blocked.' : 'Student unblocked.')
       students.retry()
+      if (deleting) onBack()
+      else profile.retry()
       onChange()
     } catch (error) {
       toast.error(error.message)
@@ -137,6 +176,19 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
       setSaving(false)
     }
   }
+
+  const selected = profile.data?.items[0]
+
+  if (profileView) return <section aria-labelledby="student-profile-title" className="mx-auto max-w-sm">
+    <Resource resource={profile}>
+      {selected ? <Panel>
+        <StudentDetails enrollment={selected} archived={archived} saving={saving}
+          recordPayment={recordPayment} enableLogin={enableLogin} changeStatus={changeStatus}
+          tab={profileTab} setTab={setProfileTab} />
+      </Panel> : <Panel><p className="text-sm text-secondary">Student enrollment is unavailable.</p></Panel>}
+    </Resource>
+    {credentials && <StudentLoginDialog credentials={credentials} onClose={() => setCredentials(null)} />}
+  </section>
 
   return <section aria-labelledby="students-title">
     {actionsContainer && createPortal(<>
@@ -147,46 +199,147 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
       </button>
       {!archived && <Action onClick={onAdd} aria-label="Add new student"><Plus size={17} aria-hidden="true" /> Add New</Action>}
     </>, actionsContainer)}
+    <div className="mb-2 flex items-center justify-end gap-1">
+      {showSearch && <div className="min-w-0 flex-1">
+        <input ref={searchInput} type="text" inputMode="search" aria-label="Search by name or phone" placeholder="Search by name or phone"
+          maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }}
+          className="min-h-11 w-full rounded-full border-0 bg-white px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
+      </div>}
+      <button type="button" aria-label={showSearch ? 'Close search' : 'Search students'} aria-expanded={showSearch}
+        className={`org-icon-button shrink-0 ${showSearch ? 'text-primary!' : ''}`}
+        onClick={toggleSearch}>
+        {showSearch ? <X size={20} aria-hidden="true" /> : <Search size={20} aria-hidden="true" />}
+      </button>
+      <button type="button" aria-label="Filter students" aria-expanded={showFilters}
+        className={`org-icon-button shrink-0 ${batchId || feeStatus ? 'text-primary!' : ''}`} onClick={() => setShowFilters(!showFilters)}>
+        <ListFilter size={20} aria-hidden="true" />
+      </button>
+    </div>
+    {showFilters && <div className="org-class-list mb-3 grid gap-3 p-3 sm:grid-cols-2">
+      <Resource resource={classes}>
+        <Field label="Class" value={batchId} onChange={(event) => { setBatchId(event.target.value); setPage(1) }}
+          options={[{ value: '', label: 'All classes' }, ...(classes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name }))]} />
+      </Resource>
+      <Field label="Fee status" value={feeStatus} onChange={(event) => { setFeeStatus(event.target.value); setPage(1) }}
+        options={[{ value: '', label: 'All fee statuses' }, { value: 'pending', label: 'Pending' },
+          { value: 'paid', label: 'Paid' }, { value: 'current', label: 'Up to date' }, { value: 'no-fee', label: 'No fee' }]} />
+    </div>}
     <Resource resource={students}>
-      {data?.items.length ? <>
-        <p className="mb-2 px-1 text-xs font-medium text-secondary">Fee status for {monthLabel(data.billingMonth)}</p>
-        <ul className="org-class-list">
-          {data.items.map(({ _id, studentId, batchId, batchName, monthlyFee, pendingFees, nextFee }) => (
-            <li key={_id} className="border-b border-violet-100 last:border-b-0">
-              <div className="org-class-row flex-wrap">
-                <span className="org-class-icon org-tone-blue"><UsersRound size={20} aria-hidden="true" /></span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold wrap-anywhere">{studentId?.name ?? 'Student unavailable'}</p>
-                  {studentId?.status === 'BLOCKED' && <p className="text-xs font-semibold text-red-700">Blocked</p>}
-                  {studentId?.status === 'DELETED' && <p className="text-xs text-secondary">Deleted student</p>}
-                  {archived && studentId?.status === 'ACTIVE' && <p className="text-xs text-secondary">Previous enrollment</p>}
-                  {studentId?.mobile && <p className="text-xs text-secondary">{studentId.mobile}</p>}
-                  <p className="mt-1 text-xs font-medium wrap-anywhere">{batchId?.name ?? batchName ?? 'Class unavailable'}</p>
-                </div>
-                <div className="max-w-36 shrink-0 text-right">
-                  <p className="text-sm font-bold text-primary-dark">{currency.format(monthlyFee)} / month</p>
-                  <p className="text-xs text-secondary">{currency.format(pendingFees ?? 0)} pending</p>
-                </div>
-              </div>
-              {nextFee && <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2 text-xs text-secondary">
-                <span>{nextFee.payable ? 'Due since' : 'Next due'} {dateLabel(nextFee.dueDate)}</span>
-                {nextFee.payable && <Action quiet disabled={saving} onClick={() => recordPayment(_id, studentId?.name ?? 'this student', nextFee)}>
-                  Record {monthLabel(nextFee.billingMonth)} payment
-                </Action>}
-              </div>}
-              {studentId && studentId.status !== 'DELETED' && <div className="flex flex-wrap gap-2 px-3 pb-2">
-                {!studentId.userId && studentId.status !== 'BLOCKED' && <Action quiet disabled={saving} onClick={() => enableLogin(studentId._id)}>Enable student login</Action>}
-                <Action quiet disabled={saving} onClick={() => changeStatus(studentId, studentId.status === 'BLOCKED' ? 'unblock' : 'block')}>
-                  {studentId.status === 'BLOCKED' ? 'Unblock' : 'Block'}
-                </Action>
-                <Action quiet disabled={saving} onClick={() => changeStatus(studentId, 'delete')}>Delete</Action>
-              </div>}
-            </li>
-          ))}
-        </ul>
-      </> : <Panel><p className="text-sm text-secondary">{archived ? 'No archived enrollments.' : 'No students enrolled yet.'}</p></Panel>}
+      {data?.items.length ? <div className="org-class-list overflow-x-auto">
+        <table aria-label="Student enrollments" className="w-full text-left text-xs sm:text-sm">
+          <thead className="border-b border-border bg-primary-light text-primary-dark">
+            <tr>
+              <th scope="col" className="px-2 py-3">Sl.</th>
+              <th scope="col" className="px-2 py-3">Name</th>
+              <th scope="col" className="px-2 py-3">Phone</th>
+              <th scope="col" className="px-2 py-3">Fee Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {data.items.map(({ _id, studentId, batchId: batch, batchName, monthlyFee, pendingFees,
+              feeStatus: status = pendingFees > 0 ? 'pending' : monthlyFee > 0 ? 'current' : 'no-fee' }, index) => <tr key={_id}>
+              <td className="px-2 py-3">{(data.page - 1) * data.limit + index + 1}</td>
+              <td className="px-2 py-3">
+                <button type="button" className="text-left font-semibold text-primary-dark wrap-anywhere"
+                  onClick={() => { setSelectedId(_id); setProfileTab('basic'); onProfile() }}>
+                  {studentId?.name ?? 'Student unavailable'}
+                </button>
+                <span className="text-secondary wrap-anywhere"> · {batch?.name ?? batchName ?? 'Class unavailable'}</span>
+              </td>
+              <td className="px-2 py-3 whitespace-nowrap">{studentId?.mobile ?? '—'}</td>
+              <td className="px-2 py-3">
+                <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${feeBadges[status].color}`}>
+                  {status === 'pending' ? `${currency.format(pendingFees)} pending` : feeBadges[status].label}
+                </span>
+              </td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div> : <Panel><p className="text-sm text-secondary">
+        {search.trim() || batchId || feeStatus ? 'No matching students.' : archived ? 'No archived enrollments.' : 'No students enrolled yet.'}
+      </p></Panel>}
     </Resource>
     <Pagination list={{ data, page, setPage }} />
-    {credentials && <StudentLoginDialog credentials={credentials} onClose={() => setCredentials(null)} />}
   </section>
+}
+
+
+function StudentDetails({ enrollment, archived, saving, recordPayment, enableLogin, changeStatus, tab, setTab }) {
+  const { _id, studentId, batchId, batchName, monthlyFee, pendingFees, feeHistory = [] } = enrollment
+  const blocked = studentId?.status === 'BLOCKED'
+  const canManage = studentId && studentId.status !== 'DELETED'
+  const blockLabel = blocked ? 'Unblock student' : 'Block student'
+  const details = [
+    ['Phone', studentId?.mobile ?? 'Unavailable'],
+    ['Class', batchId?.name ?? batchName ?? 'Unavailable'],
+    ['Account status', { ACTIVE: 'Active', BLOCKED: 'Blocked', DELETED: 'Deleted' }[studentId?.status] ?? 'Unavailable'],
+    ['Enrollment', archived ? 'Archived' : 'Current'],
+    ['Student login', studentId?.userId ? 'Enabled' : 'Not enabled'],
+  ]
+
+  return <div className="space-y-4">
+    <div className="text-center">
+      <span className="mx-auto mb-2 grid size-14 place-items-center rounded-full bg-primary-light text-primary-dark">
+        <UserRound size={28} aria-hidden="true" />
+      </span>
+      <h2 className="text-xl font-bold wrap-anywhere">{studentId?.name ?? 'Student unavailable'}</h2>
+      {canManage && <div className="mt-1 flex justify-center gap-1">
+        <button type="button" aria-label={blockLabel} title={blockLabel} disabled={saving}
+          className="org-icon-button text-amber-700! disabled:opacity-50"
+          onClick={() => changeStatus(studentId, blocked ? 'unblock' : 'block')}>
+          {blocked ? <UserRoundCheck size={19} aria-hidden="true" /> : <Ban size={19} aria-hidden="true" />}
+        </button>
+        <button type="button" aria-label="Delete student" title="Delete student" disabled={saving}
+          className="org-icon-button text-red-700! disabled:opacity-50" onClick={() => changeStatus(studentId, 'delete')}>
+          <Trash2 size={19} aria-hidden="true" />
+        </button>
+      </div>}
+    </div>
+    <div role="group" aria-label="Profile sections" className="flex gap-1 rounded-xl bg-primary-light p-1">
+      {[['basic', 'Basic Details'], ['fees', 'Fees']].map(([value, label]) => <button key={value} type="button"
+        aria-pressed={tab === value} onClick={() => setTab(value)}
+        className="min-h-10 flex-1 rounded-lg px-2 text-sm font-semibold text-primary-dark aria-pressed:bg-white aria-pressed:shadow-sm">
+        {label}
+      </button>)}
+    </div>
+    {tab === 'basic' ? <>
+      <dl className="divide-y divide-border">
+        {details.map(([label, value]) => <div key={label} className="flex justify-between gap-3 py-2 text-sm">
+          <dt className="text-secondary">{label}</dt>
+          <dd className="text-right font-semibold wrap-anywhere">{value}</dd>
+        </div>)}
+      </dl>
+      {canManage && !studentId.userId && !blocked && <Action quiet disabled={saving} onClick={() => enableLogin(studentId._id)}>Enable student login</Action>}
+    </> : <>
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-primary-light p-3 text-sm">
+        <div><dt className="text-secondary">Monthly fee</dt><dd className="font-bold">{currency.format(monthlyFee ?? 0)}</dd></div>
+        <div><dt className="text-secondary">Pending fees</dt>
+          <dd className={pendingFees > 0 ? 'font-bold text-red-700' : 'font-bold'}>{currency.format(pendingFees ?? 0)}</dd>
+        </div>
+      </dl>
+      {feeHistory.length ? <ul aria-label="Monthly fees" className="divide-y divide-border">
+        {feeHistory.slice().reverse().map((fee) => {
+          const badge = fee.status === 'upcoming'
+            ? { label: 'Upcoming', color: feeBadges.current.color }
+            : feeBadges[fee.status]
+          return <li key={fee.billingMonth} className="space-y-2 py-3">
+            <div className="flex items-start justify-between gap-2 text-sm">
+              <div>
+                <p className="font-semibold">{monthLabel(fee.billingMonth)}</p>
+                {fee.status !== 'paid' && <p className="text-xs text-secondary">Due {dateLabel(fee.dueDate)}</p>}
+              </div>
+              <div className="text-right">
+                <p className="font-semibold">{currency.format(fee.amount)}</p>
+                <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${badge.color}`}>{badge.label}</span>
+              </div>
+            </div>
+            {fee.status === 'pending' && <Action quiet disabled={saving}
+              onClick={() => recordPayment(_id, studentId?.name ?? 'this student', fee)}>
+              Record payment
+            </Action>}
+          </li>
+        })}
+      </ul> : <p className="text-sm text-secondary">No monthly fees to show.</p>}
+    </>}
+  </div>
 }
