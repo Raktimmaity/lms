@@ -148,7 +148,7 @@ export default function Students({ path, page, setPage, onAdd, onChange }) {
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
       <h1 id="students-title" className="text-xl font-bold">Students</h1>
       <div className="flex flex-wrap gap-2">
-        <Action quiet onClick={() => { setArchived(!archived); setPage(1) }}>{archived ? 'Current students' : 'Deleted students'}</Action>
+        <Action quiet onClick={() => { setArchived(!archived); setPage(1) }}>{archived ? 'Current students' : 'Enrollment history'}</Action>
         {!archived && <Action onClick={onAdd}><Plus size={17} aria-hidden="true" /> Add student</Action>}
       </div>
     </div>
@@ -156,16 +156,17 @@ export default function Students({ path, page, setPage, onAdd, onChange }) {
       {data?.items.length ? <>
         <p className="mb-2 px-1 text-xs font-medium text-secondary">Fee status for {monthLabel(data.billingMonth)}</p>
         <ul className="org-class-list">
-          {data.items.map(({ _id, studentId, batchId, monthlyFee, pendingFees, nextFee }) => (
+          {data.items.map(({ _id, studentId, batchId, batchName, monthlyFee, pendingFees, nextFee }) => (
             <li key={_id} className="border-b border-violet-100 last:border-b-0">
               <div className="org-class-row flex-wrap">
                 <span className="org-class-icon org-tone-blue"><UsersRound size={20} aria-hidden="true" /></span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold wrap-anywhere">{studentId?.name ?? 'Student unavailable'}</p>
                   {studentId?.status === 'BLOCKED' && <p className="text-xs font-semibold text-red-700">Blocked</p>}
+                  {studentId?.status === 'DELETED' && <p className="text-xs text-secondary">Deleted student</p>}
                   {archived && studentId?.status === 'ACTIVE' && <p className="text-xs text-secondary">Previous enrollment</p>}
                   {studentId?.mobile && <p className="text-xs text-secondary">{studentId.mobile}</p>}
-                  <p className="mt-1 text-xs font-medium wrap-anywhere">{batchId?.name ?? 'Class unavailable'}</p>
+                  <p className="mt-1 text-xs font-medium wrap-anywhere">{batchId?.name ?? batchName ?? 'Class unavailable'}</p>
                 </div>
                 <div className="max-w-36 shrink-0 text-right">
                   <p className="text-sm font-bold text-primary-dark">{currency.format(monthlyFee)} / month</p>
@@ -178,7 +179,7 @@ export default function Students({ path, page, setPage, onAdd, onChange }) {
                   Record {monthLabel(nextFee.billingMonth)} payment
                 </Action>}
               </div>}
-              {studentId && !archived && <div className="flex flex-wrap gap-2 px-3 pb-2">
+              {studentId && studentId.status !== 'DELETED' && <div className="flex flex-wrap gap-2 px-3 pb-2">
                 {!studentId.userId && studentId.status !== 'BLOCKED' && <Action quiet disabled={saving} onClick={() => enableLogin(studentId._id)}>Enable student login</Action>}
                 <Action quiet disabled={saving} onClick={() => changeStatus(studentId, studentId.status === 'BLOCKED' ? 'unblock' : 'block')}>
                   {studentId.status === 'BLOCKED' ? 'Unblock' : 'Block'}
@@ -188,7 +189,7 @@ export default function Students({ path, page, setPage, onAdd, onChange }) {
             </li>
           ))}
         </ul>
-      </> : <Panel><p className="text-sm text-secondary">{archived ? 'No deleted students.' : 'No students enrolled yet.'}</p></Panel>}
+      </> : <Panel><p className="text-sm text-secondary">{archived ? 'No archived enrollments.' : 'No students enrolled yet.'}</p></Panel>}
     </Resource>
     <Pagination list={{ data, page, setPage }} />
     {credentials && <StudentLoginDialog credentials={credentials} onClose={() => setCredentials(null)} />}

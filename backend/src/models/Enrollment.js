@@ -4,6 +4,7 @@ const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
   studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
   batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batch', required: true },
+  batchName: String,
   monthlyFee: { type: Number, min: 0, required: true, immutable: true },
   firstBillingMonth: { type: String, required: true, immutable: true },
   billingEndedBefore: String,

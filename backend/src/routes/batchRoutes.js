@@ -89,7 +89,8 @@ export async function saveBatch(id, changes, creator, workspace) {
       draft.classTypeId = null
     }
 
-    let classTypeName
+    let classTypeName = original && !draft.classTypeId && original.type === draft.type && !original.classTypeId
+      ? original.classTypeName : undefined
     if (draft.classTypeId) {
       const classType = await ClassType.findOne({
         _id: draft.classTypeId, organizationId: draft.organizationId,
@@ -106,6 +107,10 @@ export async function saveBatch(id, changes, creator, workspace) {
     }
 
     const organization = await lockOrganization(values.organizationId, session)
+    if (workspace && !values.classTypeId && organization.hiddenBuiltInClassTypes?.includes(values.type) &&
+      (!original || original.type !== values.type || original.classTypeId)) {
+      throw new ApiError(400, 'Select a class type currently available in this organization.')
+    }
     if (workspace && (organization.status !== 'ACTIVE' ||
       !(await Membership.exists({ organizationId: organization._id, userId: workspace.userId, status: 'ACTIVE' }).session(session)))) {
       throw new ApiError(403, 'This organization is unavailable to your account.')

@@ -9,6 +9,7 @@ const schema = new mongoose.Schema({
   title: { type: String, required: true },
   content: { type: String, required: true },
   publishedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  archivedAt: Date,
 }, { timestamps: true })
 
 schema.index({ organizationId: 1, batchId: 1, createdAt: -1 })

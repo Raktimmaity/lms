@@ -108,7 +108,7 @@ router.post('/students', async (req, res) => {
     }
 
     const enrollment = previous ?? new Enrollment({
-      ...assignment, monthlyFee: toPaise(batch.monthlyFee ?? 0) / 100, firstBillingMonth,
+      ...assignment, batchName: batch.name, monthlyFee: toPaise(batch.monthlyFee ?? 0) / 100, firstBillingMonth,
     })
     if (previous) {
       if (previous.billingEndedBefore < firstBillingMonth) {

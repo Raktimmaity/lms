@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import toast from 'react-hot-toast'
 import { z } from 'zod'
 import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm } from '../../components/admin/forms.js'
 import { Action, Panel, Resource } from '../../components/admin/ui.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useResource } from '../../hooks/useResource.js'
+import { request } from '../../services/api.js'
 
 const kinds = [
   { value: 'REGULAR', label: 'Regular' },
@@ -34,13 +36,34 @@ function AddClassType({ path, onSaved, onCancel }) {
 
 export default function ClassTypes({ workspacePath, subject, onCreateClass }) {
   const path = `${workspacePath}/class-types`
-  const types = useResource(path)
+  const types = useResource(`${path}?includeDefaults=true`)
   const [adding, setAdding] = useState(false)
+  const [deleting, setDeleting] = useState(null)
   const builtIn = [
-    { name: 'Regular', category: 'Regular' },
-    { name: subject.toLowerCase() === 'english' ? 'Grammar Special' : 'Special Class', category: 'Special' },
-    { name: 'Extra', category: 'Extra' },
+    { _id: 'REGULAR', name: 'Regular', category: 'Regular' },
+    { _id: 'GRAMMAR_SPECIAL', name: subject.toLowerCase() === 'english' ? 'Grammar Special' : 'Special Class', category: 'Special' },
+    { _id: 'EXTRA', name: 'Extra', category: 'Extra' },
+  ].filter(({ _id }) => types.data?.builtIn.includes(_id))
+  const items = [
+    ...builtIn.map((item) => ({ ...item, endpoint: `built-in/${item._id}` })),
+    ...(types.data?.items ?? []).map((item) => ({
+      ...item, endpoint: item._id, category: kinds.find(({ value }) => value === item.kind)?.label,
+    })),
   ]
+
+  async function deleteType(item) {
+    if (!window.confirm(`Delete “${item.name}” from class types? Existing classes will be kept.`)) return
+    setDeleting(item._id)
+    try {
+      await request(`${path}/${item.endpoint}`, { method: 'delete' })
+      toast.success('Class type removed.')
+      types.retry()
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setDeleting(null)
+    }
+  }
 
   return <section aria-labelledby="class-types-title" className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2 px-1">
@@ -54,15 +77,15 @@ export default function ClassTypes({ workspacePath, subject, onCreateClass }) {
       types.retry()
       setAdding(false)
     }} /> : <Resource resource={types}>
-      <ul className="org-class-list">
-        {builtIn.map(({ name, category }) => <li key={name} className="org-class-row justify-between">
-          <span className="text-sm font-semibold">{name}</span><span className="text-xs text-secondary">{category}</span>
+      {items.length ? <ul className="org-class-list">
+        {items.map((item) => <li key={item._id} className="org-class-row justify-between">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold wrap-anywhere">{item.name}</p>
+            <p className="text-xs text-secondary">{item.category}</p>
+          </div>
+          <Action quiet disabled={Boolean(deleting)} onClick={() => deleteType(item)} aria-label={`Delete ${item.name} class type`}>Delete</Action>
         </li>)}
-        {types.data?.map(({ _id, name, kind }) => <li key={_id} className="org-class-row justify-between">
-          <span className="text-sm font-semibold wrap-anywhere">{name}</span>
-          <span className="text-xs text-secondary">{kinds.find(({ value }) => value === kind)?.label}</span>
-        </li>)}
-      </ul>
+      </ul> : <Panel><p className="text-sm text-secondary">Add a class type before creating a class.</p></Panel>}
     </Resource>}
   </section>
 }

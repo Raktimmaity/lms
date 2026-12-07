@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ClipboardPenLine,
-  Grid2X2, House, Layers3, LogOut, Plus, ReceiptText, Settings, Star, UsersRound, WalletCards, X,
+  Ellipsis, House, Layers3, LogOut, Plus, ReceiptText, Settings, Star, UsersRound, WalletCards, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -8,6 +8,7 @@ import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
 import { Action, Pagination, Resource, Rows, Status } from '../../components/admin/ui.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
+import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import { classTypeLabel, pretty, recordsFor } from '../../components/admin/options.js'
 import { useResource } from '../../hooks/useResource.js'
 import { request, signOut } from '../../services/api.js'
@@ -29,6 +30,7 @@ const metrics = [
   { label: 'Pending Fees', icon: ReceiptText, tone: 'pink', key: 'pendingFees', money: true },
 ]
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
+const quickActionsDelay = 180
 
 function formatSlot(slot) {
   const [hour, minute] = slot.startTime.split(':').map(Number)
@@ -111,19 +113,13 @@ function UpcomingClasses({ slots, onClasses, subject }) {
   </section>
 }
 
-function BatchList({ dashboard, workspacePath, page, setPage, updateStatus, saving, onHome, onCreate, onEdit, onClassTypes, showFees, subject }) {
+function BatchList({ dashboard, workspacePath, page, setPage, updateStatus, saving, onCreate, onEdit, onDelete, onClassTypes, showFees, subject }) {
   const [expanded, setExpanded] = useState(null)
   const batches = dashboard.data?.batches
   return <section aria-labelledby="organization-batches">
-    <button type="button" onClick={onHome} className="flex min-h-11 items-center gap-2 px-1 text-sm font-semibold text-primary-dark">
-      <ArrowLeft size={16} aria-hidden="true" /> Home
-    </button>
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
-      <h1 id="organization-batches" className="text-xl font-bold">Classes & batches</h1>
-      <div className="flex flex-wrap gap-2">
-        <Action quiet onClick={onClassTypes}>Class types</Action>
-        <Action onClick={onCreate}><Plus size={17} aria-hidden="true" /> Create class</Action>
-      </div>
+    <div className="mb-3 flex flex-wrap justify-end gap-2 px-1">
+      <Action quiet onClick={onClassTypes}>Class types</Action>
+      <Action onClick={onCreate}><Plus size={17} aria-hidden="true" /> Create class</Action>
     </div>
     <Resource resource={dashboard} empty={batches?.items.length === 0}>
       <div className="space-y-2">
@@ -149,6 +145,7 @@ function BatchList({ dashboard, workspacePath, page, setPage, updateStatus, savi
                 <Action quiet disabled={Boolean(saving)} onClick={() => updateStatus(batch)}>
                   {batch.status === 'ACTIVE' ? 'Deactivate batch' : 'Activate batch'}
                 </Action>
+                <Action quiet disabled={Boolean(saving)} onClick={() => onDelete(batch)}>Delete class</Action>
               </div>
               {expanded === batch._id && <ClassLessonPlans batch={batch} workspacePath={workspacePath} onChanged={dashboard.retry} />}
             </div>
@@ -175,6 +172,21 @@ function Workspace({ organization, view, onView, onWorkspaceChanged }) {
       const status = batch.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
       await request(`${path}/batches/${batch._id}/status`, { method: 'patch', data: { status } })
       toast.success('Batch status updated.')
+      dashboard.retry()
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  async function deleteClass(batch) {
+    if (!window.confirm(`Permanently delete “${batch.name}”? Its schedule will be removed and future fees will stop. Past balances, payments, and submissions will be kept.`)) return
+    setSaving(batch._id)
+    try {
+      await request(`${path}/batches/${batch._id}`, { method: 'delete' })
+      toast.success('Class permanently deleted.')
+      setPage(1)
       dashboard.retry()
     } catch (error) {
       toast.error(error.message)
@@ -217,10 +229,10 @@ function Workspace({ organization, view, onView, onWorkspaceChanged }) {
 
   if (view === 'classes') {
     return <BatchList dashboard={dashboard} workspacePath={path} page={page} setPage={setPage} updateStatus={updateStatus} saving={saving}
-      onHome={() => onView('home')} onCreate={() => onView('create')} onEdit={(batch) => {
+      onCreate={() => onView('create')} onEdit={(batch) => {
         setSelectedBatch(batch)
         onView('edit-class')
-      }} onClassTypes={() => onView('class-types')} subject={subject} showFees={organization.type !== 'SCHOOL'} />
+      }} onDelete={deleteClass} onClassTypes={() => onView('class-types')} subject={subject} showFees={organization.type !== 'SCHOOL'} />
   }
 
   return <div className="space-y-3.5">
@@ -243,13 +255,30 @@ function Workspace({ organization, view, onView, onWorkspaceChanged }) {
 
 function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onHomework, onDetails, onSubject }) {
   const dialog = useRef(null)
+  const quickActions = panel === 'actions'
   useEffect(() => {
     const element = dialog.current
-    if (!element.open) element.showModal()
-  }, [])
+    function open() {
+      if (!element.open) element.showModal()
+    }
+    if (quickActions && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const timer = window.setTimeout(open, quickActionsDelay)
+      return () => window.clearTimeout(timer)
+    }
+    open()
+  }, [quickActions])
+
+  function closeOnBackdrop(event) {
+    if (event.target !== event.currentTarget) return
+    const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+      event.currentTarget.close()
+    }
+  }
 
   const title = { more: 'More', actions: 'Quick actions', alerts: 'Notifications', details: 'Organization details' }[panel]
-  return <dialog ref={dialog} onClose={onClose} aria-labelledby="org-sheet-title" className="org-sheet">
+  return <dialog ref={dialog} onClose={onClose} onClick={quickActions ? closeOnBackdrop : undefined}
+    aria-labelledby="org-sheet-title" className={quickActions ? 'org-sheet org-quick-sheet' : 'org-sheet'}>
     <header className="mb-3 flex items-center justify-between gap-2">
       <h2 id="org-sheet-title" className="text-lg font-bold">{title}</h2>
       <form method="dialog"><button type="submit" className="org-icon-button" aria-label="Close"><X size={20} /></button></form>
@@ -279,23 +308,22 @@ function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, 
   </dialog>
 }
 
-function BottomNavigation({ view, onView, onPanel }) {
-  return <nav className="org-bottom-nav" aria-label="Organization navigation">
-    <button type="button" aria-current={view === 'home' ? 'page' : undefined} onClick={() => onView('home')}>
-      <House size={24} fill={view === 'home' ? 'currentColor' : 'none'} aria-hidden="true" />Home
+function BottomNavigation({ view, panel, onView, onPanel }) {
+  let activeTab = 0
+  if (['classes', 'class-types', 'create', 'edit-class'].includes(view)) activeTab = 1
+  if (['students', 'add-student'].includes(view)) activeTab = 3
+  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'homework'].includes(view)) activeTab = 4
+
+  return <nav className="org-bottom-nav" aria-label="Organization navigation" style={{ '--org-active-tab': activeTab }}>
+    <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
+    <PortalNavButton icon={CalendarDays} label="Classes" active={activeTab === 1} onClick={() => onView('classes')} />
+    <button type="button" className="org-nav-add" aria-label="Quick actions" aria-haspopup="dialog" aria-expanded={panel === 'actions'}
+      onClick={() => onPanel(panel === 'actions' ? null : 'actions')}>
+      <Plus size={30} strokeWidth={2.25} aria-hidden="true" />
     </button>
-    <button type="button" aria-current={['classes', 'class-types', 'create', 'edit-class'].includes(view) ? 'page' : undefined} onClick={() => onView('classes')}>
-      <CalendarDays size={24} aria-hidden="true" />Classes
-    </button>
-    <button type="button" className="org-nav-add" aria-label="Quick actions" onClick={() => onPanel('actions')}>
-      <Plus size={28} aria-hidden="true" />
-    </button>
-    <button type="button" aria-current={view === 'students' || view === 'add-student' ? 'page' : undefined} onClick={() => onView('students')}>
-      <UsersRound size={24} aria-hidden="true" />Students
-    </button>
-    <button type="button" onClick={() => onPanel('more')}>
-      <Grid2X2 size={23} aria-hidden="true" />More
-    </button>
+    <PortalNavButton icon={UsersRound} label="Students" active={activeTab === 3} onClick={() => onView('students')} />
+    <PortalNavButton icon={Ellipsis} label="More" active={activeTab === 4}
+      aria-haspopup="dialog" aria-expanded={panel === 'more'} onClick={() => onPanel('more')} />
   </nav>
 }
 
@@ -311,15 +339,20 @@ export default function OrganizationDashboard() {
     window.scrollTo(0, 0)
   }
 
-  return <div className="org-app">
-    <header className="org-top-bar">
+  return <div className="org-app" style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
+    {view === 'classes' ? <header className="org-top-bar org-page-bar">
+      <button type="button" onClick={() => showView('home')} className="org-icon-button" aria-label="Back to home">
+        <ArrowLeft size={23} aria-hidden="true" />
+      </button>
+      <h1 id="organization-batches" className="text-center text-lg font-bold">Classes & Batches</h1>
+    </header> : <header className="org-top-bar">
       <button type="button" onClick={() => setPanel('details')} className="flex min-h-11 min-w-0 items-center justify-start gap-2 justify-self-start px-1 text-left" aria-label="View organization details">
         <BookOpen size={29} strokeWidth={1.65} fill="#9b66e8" className="shrink-0 text-violet-800" aria-hidden="true" />
         <span className="min-w-0"><span className="block truncate text-base leading-tight font-bold tracking-tight min-[390px]:text-lg">Lexora</span>
           <span className="block text-[.67rem] leading-tight text-primary-dark min-[390px]:text-xs">Organization Portal</span></span>
       </button>
       <button type="button" onClick={() => setPanel('alerts')} aria-label="Notifications" className="org-icon-button"><Bell size={23} aria-hidden="true" /></button>
-    </header>
+    </header>}
     <main className="org-main">
       <Resource resource={workspaces}>
         {workspaces.data?.length > 1 && <div className="mb-3">
@@ -327,11 +360,11 @@ export default function OrganizationDashboard() {
             onChange={(event) => { setSelected(event.target.value); showView('home') }} />
         </div>}
         {organization ? <Workspace key={organization._id} organization={organization} view={view} onView={showView} onWorkspaceChanged={workspaces.retry} /> :
-          <section className="org-class-list p-4"><h1 className="text-lg font-bold">Organization dashboard</h1>
+          <section className="org-class-list p-4">{view !== 'classes' && <h1 className="text-lg font-bold">Organization dashboard</h1>}
             <p className="mt-2 text-sm text-secondary">No active organization is assigned to this account.</p></section>}
       </Resource>
     </main>
-    <BottomNavigation view={view} onView={showView} onPanel={setPanel} />
+    <BottomNavigation view={view} panel={panel} onView={showView} onPanel={setPanel} />
     {panel && <DashboardSheet key={panel} panel={panel} onClose={() => setPanel(null)} organization={organization} onDetails={() => setPanel('details')}
       onCreate={() => { setPanel(null); showView('create') }}
       onAddStudent={() => { setPanel(null); showView('add-student') }}

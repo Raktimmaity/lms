@@ -18,7 +18,7 @@ const resourceSchema = z.strictObject({
 
 router.get('/learning-content', async (req, res) => {
   const page = parse(pageQuery, req.query)
-  const results = await paginate(StudyResource, { organizationId: req.organizationId }, page, 'batchId category title createdAt')
+  const results = await paginate(StudyResource, { organizationId: req.organizationId, archivedAt: null }, page, 'batchId category title createdAt')
   await StudyResource.populate(results.items, { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name' })
   res.json(new ApiResponse('Learning content retrieved', results))
 })

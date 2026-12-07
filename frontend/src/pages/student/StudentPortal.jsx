@@ -1,9 +1,10 @@
-import { ArrowRight, Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, House, Leaf, UserRound, WalletCards } from 'lucide-react'
+import { ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, GraduationCap, House, Leaf, WalletCards } from 'lucide-react'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { Action, Resource } from '../../components/admin/ui.jsx'
 import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
 import HomeworkSummary from '../../components/common/HomeworkSummary.jsx'
+import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import { HomeworkAttachments, HomeworkFileViewer, HomeworkUpload } from '../../components/common/HomeworkFiles.jsx'
 import { classTypeLabel, pretty } from '../../components/admin/options.js'
 import { useResource } from '../../hooks/useResource.js'
@@ -187,9 +188,9 @@ export default function StudentPortal() {
   const groups = Object.keys(categories).filter((id) => id !== 'WORD_OF_DAY' && data?.resources.some((item) => item.category === id))
   const navigation = [
     ['home', 'Home', House, true],
-    ['learn', 'Learn', BookOpen, Boolean(data?.resources.length)],
+    ['learn', 'Learn', BookOpenText, Boolean(data?.resources.length)],
     ['classes', 'Classes', CalendarDays, Boolean(data?.classes.length)],
-    ['profile', 'Profile', UserRound, true],
+    ['profile', 'Profile', CircleUserRound, true],
   ]
 
   function navigate(next, nextCategory = '') {
@@ -219,9 +220,7 @@ export default function StudentPortal() {
     </main>
     <nav className="student-bottom" aria-label="Student navigation">
       {navigation.filter((item) => item[3]).map(([id, label, Icon]) => (
-        <button type="button" key={id} aria-current={view === id ? 'page' : undefined} onClick={() => navigate(id)}>
-          <Icon size={23} aria-hidden="true" />{label}
-        </button>
+        <PortalNavButton key={id} icon={Icon} label={label} active={view === id} onClick={() => navigate(id)} />
       ))}
     </nav>
   </div>

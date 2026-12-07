@@ -247,6 +247,8 @@
 }
 
 .student-bottom {
+  --portal-nav-active: #074ba2;
+  --portal-nav-highlight: #e5f0ff;
   position: fixed;
   z-index: 20;
   inset-inline: 0;
@@ -255,28 +257,12 @@
   justify-content: space-around;
   gap: 2px;
   max-width: var(--student-width);
-  min-height: 63px;
+  min-height: 64px;
   margin-inline: auto;
-  padding: 3px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
   border-top: 1px solid #e8e9f2;
   background: var(--color-surface);
 }
-
-.student-bottom button {
-  display: grid;
-  min-width: 44px;
-  min-height: 44px;
-  align-content: center;
-  justify-items: center;
-  gap: 3px;
-  border-radius: 11px;
-  color: #444765;
-  font-size: .7rem;
-  cursor: pointer;
-}
-
-.student-bottom button[aria-current="page"] { color: #074ba2; font-weight: 700; }
-.student-bottom button[aria-current="page"] svg { fill: #dcecff; }
 
 @media (min-width: 390px) {
   .student-greeting { min-height: 93px; }

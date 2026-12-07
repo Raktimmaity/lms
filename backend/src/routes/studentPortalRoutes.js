@@ -23,7 +23,7 @@ router.get('/portal', async (req, res) => {
   const { today, upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes)
   const [resources, payments, plans, homework] = await Promise.all([
     classes.length ? StudyResource.find({
-      organizationId, $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
+      organizationId, archivedAt: null, $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
     }).select('category title content createdAt').sort({ createdAt: -1, _id: -1 }).lean() : [],
     FeePayment.find({
       organizationId, enrollmentId: { $in: enrollments.map(({ _id }) => _id) },

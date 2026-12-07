@@ -6,6 +6,8 @@ import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
 import Homework from '../models/Homework.js'
+import Enrollment from '../models/Enrollment.js'
+import StudyResource from '../models/StudyResource.js'
 import { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
@@ -13,6 +15,7 @@ import { objectId, paginate, parse, paging, primarySubject } from '../utils/vali
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
+import { billingMonth } from '../utils/feeCalendar.js'
 import { createWorkspaceBatch, saveBatch, updateWorkspaceBatch } from './batchRoutes.js'
 import workspaceStudentRoutes from './workspaceStudentRoutes.js'
 import workspaceLearningRoutes from './workspaceLearningRoutes.js'
@@ -47,6 +50,7 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
     throw new ApiError(403, 'This organization is unavailable to your account.')
   }
   req.organizationId = organization._id
+  req.hiddenBuiltInClassTypes = organization.hiddenBuiltInClassTypes ?? []
   next()
 })
 
@@ -106,6 +110,24 @@ router.patch('/workspaces/:organizationId/batches/:id/status', async (req, res) 
     userId: req.user._id,
   })
   res.json(new ApiResponse('Batch status updated', batch))
+})
+
+router.delete('/workspaces/:organizationId/batches/:id', async (req, res) => {
+  const batchId = parse(objectId, req.params.id)
+  await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const filter = { organizationId, batchId }
+    const batch = await Batch.findOneAndDelete({ organizationId, _id: batchId }).session(session)
+    if (!batch) throw new ApiError(404, 'Class not found.')
+
+    const now = new Date()
+    await Enrollment.updateMany(filter, [{
+      $set: { batchName: { $literal: batch.name }, billingEndedBefore: { $ifNull: ['$billingEndedBefore', billingMonth(now)] } },
+    }], { session, updatePipeline: true })
+    await Homework.updateMany({ ...filter, deletedAt: null }, { $set: { deletedAt: now } }, { session })
+    await StudyResource.updateMany({ ...filter, archivedAt: null }, { $set: { archivedAt: now } }, { session })
+  })
+  res.json(new ApiResponse('Class permanently deleted'))
 })
 
 export default router

@@ -52,7 +52,7 @@ const slot = (weekday = 'MONDAY') => ({ weekday, startTime: '', endTime: '' })
 
 export default function BatchForm({ item, initialOrganization = '', workspace, onSaved, onCancel }) {
   const organizations = useCatalog(workspace ? null : '/organizations')
-  const workspaceTypes = useResource(workspace ? `/organization/workspaces/${workspace._id}/class-types` : null)
+  const workspaceTypes = useResource(workspace ? `/organization/workspaces/${workspace._id}/class-types?includeDefaults=true` : null)
   const defaults = {
     organizationId: workspace?._id ?? item?.organizationId?._id ?? initialOrganization,
     name: item?.name ?? '', type: item?.type ?? 'REGULAR',
@@ -84,6 +84,7 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
 
   const organizationId = useWatch({ control, name: 'organizationId' })
   const type = useWatch({ control, name: 'type' })
+  const typeChoice = useWatch({ control, name: 'typeChoice' })
   const studentAccess = useWatch({ control, name: 'studentAccess' })
   const grammar = type === 'GRAMMAR_SPECIAL'
   const schedule = useFieldArray({ name: 'schedule', control })
@@ -101,18 +102,26 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
   const typeChoiceField = register('typeChoice', {
     onChange: (event) => {
       const value = event.target.value
-      const kind = workspaceTypes.data?.find(({ _id }) => _id === value)?.kind ?? value
-      setValue('type', kind)
-      suggestSunday(kind)
+      const kind = workspaceTypes.data?.items.find(({ _id }) => _id === value)?.kind ?? value
+      if (value) {
+        setValue('type', kind)
+        suggestSunday(kind)
+      }
     },
   })
   const builtInTypes = optionsFor(batchTypes).map((option) =>
     option.value === 'GRAMMAR_SPECIAL' && (workspace?.primarySubject || 'English').toLowerCase() !== 'english'
       ? { ...option, label: 'Special Class' } : option)
-  const typeChoices = [...builtInTypes, ...(workspaceTypes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name }))]
-  if (item?.classTypeId && !typeChoices.some(({ value }) => value === item.classTypeId)) {
-    typeChoices.push({ value: item.classTypeId, label: item.classTypeName })
+  const typeChoices = [
+    ...builtInTypes.filter(({ value }) => workspaceTypes.data?.builtIn.includes(value)),
+    ...(workspaceTypes.data?.items ?? []).map(({ _id, name }) => ({ value: _id, label: name })),
+  ]
+  const itemType = item?.classTypeId ?? item?.type
+  if (itemType && !typeChoices.some(({ value }) => value === itemType)) {
+    typeChoices.push({ value: itemType, label: item.classTypeName || builtInTypes.find(({ value }) => value === item.type)?.label })
   }
+  const hasSelectedType = typeChoices.some(({ value }) => value === typeChoice)
+  const canSave = !workspace || (hasSelectedType && !workspaceTypes.loading && !workspaceTypes.error)
   const eligibleOrganizations = organizations.data?.filter((organization) => organization.status === 'ACTIVE' || organization._id === item?.organizationId?._id)
   const eligibleTeachers = teachers.data?.filter((teacher) => teacher.status === 'ACTIVE') ?? []
   if (item?.teacherId && organizationId === item.organizationId?._id && !eligibleTeachers.some((teacher) => teacher._id === item.teacherId._id)) {
@@ -129,7 +138,9 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
               {!workspace && <Field label="Organization" {...orgField} options={recordsFor(eligibleOrganizations, 'Select organization')} error={errors.organizationId?.message} />}
               <Field label={workspace ? 'Class name' : 'Batch name'} {...register('name')} error={errors.name?.message} />
               {workspace
-                ? <Field label="Class type" {...typeChoiceField} options={typeChoices} error={errors.typeChoice?.message ?? errors.type?.message} />
+                ? <Field label="Class type" {...typeChoiceField} options={[{ value: '', label: 'Select a class type' }, ...typeChoices]}
+                  value={hasSelectedType ? typeChoice : ''} disabled={workspaceTypes.loading}
+                  error={errors.typeChoice?.message ?? errors.type?.message} />
                 : <Field label="Batch type" {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />}
               <Field label="Status" {...register('status')} options={optionsFor(statuses)} error={errors.status?.message} />
               {!workspace && <>
@@ -149,6 +160,7 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
             </div>
             {teachers.error && <Resource resource={teachers} />}
             {workspaceTypes.error && <Resource resource={workspaceTypes} />}
+            {workspace && workspaceTypes.data && !typeChoices.length && <p className="text-sm text-secondary">Add a class type in Classes → Class types before creating a class.</p>}
             <fieldset className="space-y-3">
               <legend className="font-bold">Weekly schedule <span className="text-xs font-normal text-secondary">(Asia/Kolkata)</span></legend>
               {schedule.fields.map((entry, index) => <div key={entry.id} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
@@ -161,7 +173,7 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
             </fieldset>
             {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
             <div className="flex flex-wrap gap-2">
-              <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">{workspace ? 'Save class' : 'Save batch'}</PrimaryButton></div>
+              <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} disabled={!canSave} loadingLabel="Saving…">{workspace ? 'Save class' : 'Save batch'}</PrimaryButton></div>
               {workspace ? <Action quiet onClick={onCancel}>Cancel</Action> : <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>}
             </div>
           </form>
