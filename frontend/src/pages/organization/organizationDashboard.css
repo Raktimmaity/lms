@@ -406,11 +406,11 @@
 
 .org-menu-action:hover { background: #eee6fa; }
 
-.org-delete-dialog[open] {
+:is(.org-delete-dialog, .org-fee-dialog)[open] {
   animation: org-delete-enter 180ms ease-out;
 }
 
-.org-delete-dialog::backdrop {
+:is(.org-delete-dialog, .org-fee-dialog)::backdrop {
   background: #1f123660;
   animation: org-delete-backdrop 180ms ease-out;
 }
@@ -426,7 +426,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .org-delete-dialog[open], .org-delete-dialog::backdrop { animation: none; }
+  :is(.org-delete-dialog, .org-fee-dialog)[open],
+  :is(.org-delete-dialog, .org-fee-dialog)::backdrop { animation: none; }
 }
 
 @media (min-width: 390px) {

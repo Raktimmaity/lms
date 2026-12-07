@@ -69,10 +69,15 @@ router.get('/students', async (req, res) => {
       { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
     ]),
   ])
-  const byEnrollment = Map.groupBy(payments, (payment) => String(payment.enrollmentId))
+  const paidMonthsByEnrollment = new Map()
+  for (const { enrollmentId, billingMonth } of payments) {
+    const id = String(enrollmentId)
+    if (!paidMonthsByEnrollment.has(id)) paidMonthsByEnrollment.set(id, [])
+    paidMonthsByEnrollment.get(id).push(billingMonth)
+  }
   const items = enrollments.items.map((item) => ({
     ...item,
-    ...enrollmentFees(item, byEnrollment.get(String(item._id))?.map((payment) => payment.billingMonth) ?? [], currentMonth),
+    ...enrollmentFees(item, paidMonthsByEnrollment.get(String(item._id)) ?? [], currentMonth),
   }))
   res.json(new ApiResponse('Students retrieved', { ...enrollments, items, billingMonth: currentMonth }))
 })

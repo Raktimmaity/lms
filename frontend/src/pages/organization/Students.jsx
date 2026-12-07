@@ -1,5 +1,6 @@
-import { ArrowLeft, Plus, UsersRound } from 'lucide-react'
+import { History, Plus, UsersRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useWatch } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { z } from 'zod'
@@ -18,11 +19,11 @@ const dateLabel = (date) => dateFormat.format(new Date(`${date}T00:00:00Z`))
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter the student name.').max(120),
-  mobile: z.string().trim().refine((value) => /^\+?\d{7,15}$/.test(value.replace(/[ ()-]/g, '')), 'Enter a valid phone number.'),
+  mobile: z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit phone number.'),
   batchId: z.string().min(1, 'Select a class.'),
 })
 
-export function AddStudent({ path, onSaved, onCancel, onClasses }) {
+export function AddStudent({ path, onSaved, onClasses }) {
   const [credentials, setCredentials] = useState(null)
   const classes = useCatalog(`${path}/class-options`)
   const { register, control, submit, formState: { errors, isSubmitting } } = useSaveForm({
@@ -37,19 +38,15 @@ export function AddStudent({ path, onSaved, onCancel, onClasses }) {
   const selected = classes.data?.find(({ _id }) => _id === selectedId)
   const options = [
     { value: '', label: 'Select an active class' },
-    ...(classes.data ?? []).map(({ _id, name, batchCode }) => ({ value: _id, label: `${name} (${batchCode})` })),
+    ...(classes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name })),
   ]
 
   return <section aria-labelledby="add-student-title">
-    <button type="button" onClick={onCancel} className="flex min-h-11 items-center gap-2 px-1 text-sm font-semibold text-primary-dark">
-      <ArrowLeft size={16} aria-hidden="true" /> Students
-    </button>
-    <h1 id="add-student-title" className="mb-3 px-1 text-xl font-bold">Add student</h1>
     <Resource resource={classes}>
       {classes.data?.length ? <Panel>
         <form onSubmit={submit} noValidate className="space-y-4">
           <Field label="Student name" {...register('name')} error={errors.name?.message} required />
-          <Field label="Phone number" type="tel" inputMode="tel" {...register('mobile')} error={errors.mobile?.message} required />
+          <Field label="Phone number" type="tel" inputMode="numeric" {...register('mobile')} error={errors.mobile?.message} required />
           <Field label="Class" {...register('batchId')} options={options} error={errors.batchId?.message} required />
           {selected && <div aria-live="polite" className="rounded-xl bg-primary-light px-3 py-2 text-sm text-primary-dark">
             <p className="font-semibold">Monthly fee per student</p>
@@ -57,10 +54,7 @@ export function AddStudent({ path, onSaved, onCancel, onClasses }) {
             <p>This month’s fee is due on the first day of next month.</p>
           </div>}
           {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="min-w-32"><PrimaryButton type="submit" disabled={Boolean(credentials)} loading={isSubmitting} loadingLabel="Saving…">Add student</PrimaryButton></div>
-            <Action quiet onClick={onCancel}>Cancel</Action>
-          </div>
+          <PrimaryButton type="submit" disabled={Boolean(credentials)} loading={isSubmitting} loadingLabel="Saving…">Add student</PrimaryButton>
         </form>
       </Panel> : <Panel>
         <p className="mb-3 text-sm text-secondary">Create an active class before adding students.</p>
@@ -88,7 +82,7 @@ function StudentLoginDialog({ credentials, onClose }) {
   </dialog>
 }
 
-export default function Students({ path, page, setPage, onAdd, onChange }) {
+export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer }) {
   const [archived, setArchived] = useState(false)
   const students = useResource(`${path}/students?page=${page}&archived=${archived}`)
   const [saving, setSaving] = useState(false)
@@ -145,13 +139,14 @@ export default function Students({ path, page, setPage, onAdd, onChange }) {
   }
 
   return <section aria-labelledby="students-title">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
-      <h1 id="students-title" className="text-xl font-bold">Students</h1>
-      <div className="flex flex-wrap gap-2">
-        <Action quiet onClick={() => { setArchived(!archived); setPage(1) }}>{archived ? 'Current students' : 'Enrollment history'}</Action>
-        {!archived && <Action onClick={onAdd}><Plus size={17} aria-hidden="true" /> Add student</Action>}
-      </div>
-    </div>
+    {actionsContainer && createPortal(<>
+      <button type="button" aria-label="Enrollment history" aria-pressed={archived} title="Enrollment history"
+        className="inline-flex size-11 items-center justify-center text-secondary aria-pressed:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+        onClick={() => { setArchived(!archived); setPage(1) }}>
+        <History size={21} aria-hidden="true" />
+      </button>
+      {!archived && <Action onClick={onAdd} aria-label="Add new student"><Plus size={17} aria-hidden="true" /> Add New</Action>}
+    </>, actionsContainer)}
     <Resource resource={students}>
       {data?.items.length ? <>
         <p className="mb-2 px-1 text-xs font-medium text-secondary">Fee status for {monthLabel(data.billingMonth)}</p>

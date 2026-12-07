@@ -18,7 +18,7 @@ function LessonDayBadge({ date }) {
   const parts = Object.fromEntries(dateLabel.formatToParts(new Date(`${date}T00:00:00Z`))
     .map(({ type, value }) => [type, value]))
   return <time dateTime={date} aria-label={dateLabel.format(new Date(`${date}T00:00:00Z`))}
-    className="w-14 shrink-0 self-start overflow-hidden rounded-xl border border-border bg-white text-center shadow-sm">
+    className="relative z-1 w-14 shrink-0 overflow-hidden rounded-xl border border-border bg-white text-center shadow-sm">
     <span aria-hidden="true" className="block bg-primary px-1 py-1 text-xs leading-none font-bold text-white uppercase">{parts.month}</span>
     <span aria-hidden="true" className="block px-0.5 py-1">
       <span className="block text-xl leading-none font-bold text-heading">{parts.day}</span>
@@ -116,7 +116,7 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
   </form>
 }
 
-function EditLessonPlan({ path, plan, onBack, onSaved }) {
+function LessonPlanDialog({ path, plan, sessions, onBack, onSaved }) {
   const dialog = useRef(null)
   const backButton = useRef(null)
   useEffect(() => {
@@ -124,24 +124,27 @@ function EditLessonPlan({ path, plan, onBack, onSaved }) {
     backButton.current.focus()
   }, [])
 
-  return <dialog ref={dialog} onClose={onBack} aria-labelledby="edit-lesson-plan-title"
+  const title = plan ? 'Edit Lesson Plan' : 'Add New Lesson Plan'
+  const close = () => dialog.current.close()
+
+  return <dialog ref={dialog} onClose={onBack} aria-label={title}
     className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
     <header className="sticky top-0 z-10 border-b border-border bg-white pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex max-w-lg items-center gap-2 px-3 py-2">
         <button ref={backButton} type="button" aria-label="Back to lesson plans"
-          className="org-icon-button org-back-button" onClick={() => dialog.current.close()}>
+          className="org-icon-button org-back-button" onClick={close}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
-        <h2 id="edit-lesson-plan-title" className="text-lg font-bold">Edit Lesson Plan</h2>
+        <h2 className="text-lg font-bold">{title}</h2>
       </div>
     </header>
     <div className="mx-auto max-w-lg px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <PlanForm path={path} plan={plan} sessions={[]} onSaved={onSaved} />
+      <PlanForm path={path} plan={plan} sessions={sessions} onCancel={close} onSaved={onSaved} />
     </div>
   </dialog>
 }
 
-export default function ClassLessonPlans({ batch, workspacePath, onChanged, startAdding = false }) {
+export default function ClassLessonPlans({ batch, workspacePath, onChanged, startAdding = false, showDiscussion = true }) {
   const path = `${workspacePath}/batches/${batch._id}/lesson-plans`
   const plans = useResource(`${path}?includeSlots=true`)
   const [editing, setEditing] = useState(startAdding ? {} : null)
@@ -154,6 +157,7 @@ export default function ClassLessonPlans({ batch, workspacePath, onChanged, star
     if (!plansByDate.has(plan.date)) plansByDate.set(plan.date, [])
     plansByDate.get(plan.date).push(plan)
   }
+  const scheduledDates = [...plansByDate.keys()].sort()
   const adding = editing && !editing._id && canAdd
 
   function finishEditing() {
@@ -165,22 +169,24 @@ export default function ClassLessonPlans({ batch, workspacePath, onChanged, star
   return <section className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-bold">Lesson plans</h3>
-      {active && (canAdd || hasPlans) && !editing && <Action quiet disabled={!canAdd} onClick={() => setEditing({})}>
+      {active && (canAdd || hasPlans) && !editing && <Action quiet disabled={!canAdd} onClick={() => setEditing({ inDialog: true })}>
         {hasPlans ? 'Add another lesson plan' : 'Add lesson plan'}
       </Action>}
     </div>
     <Resource resource={plans}>
-      {adding && <PlanForm sessions={sessions} path={path}
+      {adding && !editing.inDialog && <PlanForm sessions={sessions} path={path}
         onCancel={() => setEditing(null)} onSaved={finishEditing} />}
       {active && !canAdd && <p className="text-xs text-secondary">No unplanned sessions in the next 12 weeks.</p>}
       {plansByDate.size ? <ul className="space-y-3">
-        {[...plansByDate].map(([date, dayPlans]) => <li key={date} className="flex items-start gap-2">
+        {scheduledDates.map((date) => <li key={date}
+          className="relative flex items-center before:absolute before:-top-3 before:bottom-1/2 before:left-7 before:w-px before:bg-violet-300 first:before:hidden after:absolute after:top-1/2 after:bottom-0 after:left-7 after:w-px after:bg-violet-300 last:after:hidden">
           <LessonDayBadge date={date} />
+          <span aria-hidden="true" className="w-2 shrink-0 border-t border-violet-300" />
           <ul className="min-w-0 flex-1 divide-y divide-violet-100 rounded-xl border border-violet-100">
-            {dayPlans.slice().sort((a, b) => a.startTime.localeCompare(b.startTime)).map((plan) => (
+            {plansByDate.get(date).slice().sort((a, b) => a.startTime.localeCompare(b.startTime)).map((plan) => (
               <li className="px-3 py-2.5" key={plan._id}>
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1"><LessonSummary plan={plan} showDate={false} collapseDiscussion /></div>
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1"><LessonSummary plan={plan} showDate={false} showDiscussion={showDiscussion} collapseDiscussion /></div>
                   {active && !adding && scheduledTimes(batch, plan.date).some(({ startTime }) => startTime === plan.startTime) &&
                     <LessonPlanActions plan={plan} onEdit={() => setEditing(plan)} />}
                 </div>
@@ -190,7 +196,8 @@ export default function ClassLessonPlans({ batch, workspacePath, onChanged, star
         </li>)}
       </ul> : <p className="text-xs text-secondary">No lesson plans for this class yet.</p>}
     </Resource>
-    {active && editing?._id && <EditLessonPlan path={path} plan={editing} onBack={() => setEditing(null)} onSaved={finishEditing} />}
+    {(active && editing?._id || adding && editing.inDialog) && <LessonPlanDialog path={path}
+      plan={editing._id ? editing : undefined} sessions={sessions} onBack={() => setEditing(null)} onSaved={finishEditing} />}
   </section>
 }
 

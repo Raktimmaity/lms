@@ -37,13 +37,13 @@ function LessonDiscussion({ discussion }) {
   </div>
 }
 
-export default function LessonSummary({ plan, showDate = true, collapseDiscussion = false }) {
+export default function LessonSummary({ plan, showDate = true, showDiscussion = true, collapseDiscussion = false }) {
   return <div className="min-w-0 space-y-1.5 text-sm wrap-anywhere">
     <p className="font-bold">{plan.title}</p>
     <p className="text-xs text-secondary">{plan.chapter} · {plan.topic}</p>
     <p className="text-xs font-semibold text-secondary">{showDate && <><LessonDate value={plan.date} /> · </>}{formatTime(plan.startTime)} – {formatTime(plan.endTime)}</p>
-    {collapseDiscussion
+    {showDiscussion && (collapseDiscussion
       ? <LessonDiscussion key={plan.discussion} discussion={plan.discussion} />
-      : <p className="whitespace-pre-wrap">{plan.discussion}</p>}
+      : <p className="whitespace-pre-wrap">{plan.discussion}</p>)}
   </div>
 }
