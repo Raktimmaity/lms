@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, EllipsisVertical, Pencil } from 'lucide-react'
 import { useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm, weekdays } from '../../components/admin/forms.js'
 import { Action, Panel, Resource } from '../../components/admin/ui.jsx'
 import LessonSummary from '../../components/common/LessonSummary.jsx'
+import { formatTime } from '../../components/common/formatTime.js'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useCatalog, useResource } from '../../hooks/useResource.js'
 
@@ -12,9 +14,43 @@ const dateLabel = new Intl.DateTimeFormat('en-IN', {
   weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 })
 
+function LessonDayBadge({ date }) {
+  const parts = Object.fromEntries(dateLabel.formatToParts(new Date(`${date}T00:00:00Z`))
+    .map(({ type, value }) => [type, value]))
+  return <time dateTime={date} aria-label={dateLabel.format(new Date(`${date}T00:00:00Z`))}
+    className="w-14 shrink-0 self-start overflow-hidden rounded-xl border border-border bg-white text-center shadow-sm">
+    <span aria-hidden="true" className="block bg-primary px-1 py-1 text-xs leading-none font-bold text-white uppercase">{parts.month}</span>
+    <span aria-hidden="true" className="block px-0.5 py-1">
+      <span className="block text-xl leading-none font-bold text-heading">{parts.day}</span>
+      <span className="mt-0.5 block whitespace-nowrap text-[0.625rem] leading-none text-secondary">{parts.weekday.slice(0, 3)}, {parts.year}</span>
+    </span>
+  </time>
+}
+
 function scheduledTimes(batch, date) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay()
   return batch.schedule.filter(({ weekday }) => weekday === weekdays[(day + 6) % 7])
+}
+
+function LessonPlanActions({ plan, onEdit }) {
+  return <details className="relative shrink-0" onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+  }} onKeyDown={(event) => {
+    if (event.key === 'Escape' && event.currentTarget.open) {
+      event.currentTarget.open = false
+      event.currentTarget.querySelector('summary').focus()
+    }
+  }}>
+    <summary aria-label={`Actions for ${plan.title}`}
+      className="org-icon-button list-none focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+      <EllipsisVertical size={20} aria-hidden="true" />
+    </summary>
+    <div className="absolute top-full right-0 z-10 w-36 rounded-xl border border-border bg-white p-1 shadow-lg">
+      <button type="button" className="org-menu-action w-full text-left" onClick={onEdit}>
+        <Pencil size={16} aria-hidden="true" /> Edit plan
+      </button>
+    </div>
+  </details>
 }
 
 function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
@@ -43,7 +79,7 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
     },
     payload: (values) => {
       const slots = slotsOn(values.date)
-      return { ...values, startTime: slots.length === 1 ? slots[0].startTime : values.startTime }
+      return { ...values, startTime: !plan && slots.length === 1 ? slots[0].startTime : values.startTime }
     },
   })
   const date = useWatch({ control, name: 'date' })
@@ -62,10 +98,10 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
       : <Field label="Class date" {...dateField} options={dateOptions} error={errors.date?.message} />}
     {slots.length > 1 && !plan && <Field label="Scheduled time" {...register('startTime')} options={[
       { value: '', label: 'Select a time' },
-      ...slots.map((slot) => ({ value: slot.startTime, label: `${slot.startTime}–${slot.endTime}` })),
+      ...slots.map((slot) => ({ value: slot.startTime, label: `${formatTime(slot.startTime)} – ${formatTime(slot.endTime)}` })),
     ]} error={errors.startTime?.message} />}
-    {plan && <p className="text-xs text-secondary">Scheduled time {plan.startTime}–{plan.endTime}</p>}
-    {!plan && slots.length === 1 && <p className="text-xs text-secondary">Scheduled time {slots[0].startTime}–{slots[0].endTime}</p>}
+    {plan && <p className="text-xs text-secondary">Scheduled time {formatTime(plan.startTime)} – {formatTime(plan.endTime)}</p>}
+    {!plan && slots.length === 1 && <p className="text-xs text-secondary">Scheduled time {formatTime(slots[0].startTime)} – {formatTime(slots[0].endTime)}</p>}
     <Field label="Lesson title" {...register('title')} error={errors.title?.message} />
     <div className="grid gap-3 min-[390px]:grid-cols-2">
       <Field label="Chapter" {...register('chapter')} error={errors.chapter?.message} />
@@ -75,9 +111,34 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
     {errors.root && <p className="text-sm text-red-700" role="alert">{errors.root.message}</p>}
     <div className="flex flex-wrap items-center gap-2">
       <div className="min-w-32"><PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save lesson plan</PrimaryButton></div>
-      <Action quiet onClick={onCancel}>Cancel</Action>
+      {!plan && <Action quiet onClick={onCancel}>Cancel</Action>}
     </div>
   </form>
+}
+
+function EditLessonPlan({ path, plan, onBack, onSaved }) {
+  const dialog = useRef(null)
+  const backButton = useRef(null)
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+    backButton.current.focus()
+  }, [])
+
+  return <dialog ref={dialog} onClose={onBack} aria-labelledby="edit-lesson-plan-title"
+    className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
+    <header className="sticky top-0 z-10 border-b border-border bg-white pt-[env(safe-area-inset-top)]">
+      <div className="mx-auto flex max-w-lg items-center gap-2 px-3 py-2">
+        <button ref={backButton} type="button" aria-label="Back to lesson plans"
+          className="org-icon-button org-back-button" onClick={() => dialog.current.close()}>
+          <ArrowLeft size={23} aria-hidden="true" />
+        </button>
+        <h2 id="edit-lesson-plan-title" className="text-lg font-bold">Edit Lesson Plan</h2>
+      </div>
+    </header>
+    <div className="mx-auto max-w-lg px-3 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <PlanForm path={path} plan={plan} sessions={[]} onSaved={onSaved} />
+    </div>
+  </dialog>
 }
 
 export default function ClassLessonPlans({ batch, workspacePath, onChanged, startAdding = false }) {
@@ -87,28 +148,49 @@ export default function ClassLessonPlans({ batch, workspacePath, onChanged, star
   const active = batch.status === 'ACTIVE'
   const sessions = plans.data?.availableSessions ?? []
   const canAdd = active && sessions.length > 0
+  const hasPlans = Boolean(plans.data?.plans.length)
+  const plansByDate = new Map()
+  for (const plan of plans.data?.plans ?? []) {
+    if (!plansByDate.has(plan.date)) plansByDate.set(plan.date, [])
+    plansByDate.get(plan.date).push(plan)
+  }
+  const adding = editing && !editing._id && canAdd
 
-  return <section className="mt-3 space-y-2 border-t border-violet-100 pt-3">
+  function finishEditing() {
+    setEditing(null)
+    plans.retry()
+    onChanged()
+  }
+
+  return <section className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="text-sm font-bold">Lesson plans</h3>
-      {canAdd && !editing && <Action quiet onClick={() => setEditing({})}>Add lesson plan</Action>}
+      <h3 className="font-bold">Lesson plans</h3>
+      {active && (canAdd || hasPlans) && !editing && <Action quiet disabled={!canAdd} onClick={() => setEditing({})}>
+        {hasPlans ? 'Add another lesson plan' : 'Add lesson plan'}
+      </Action>}
     </div>
     <Resource resource={plans}>
-      {editing && (editing._id || canAdd) && <PlanForm key={editing._id ?? 'new'} sessions={sessions} path={path}
-        plan={editing._id ? editing : null} onCancel={() => setEditing(null)} onSaved={() => {
-          setEditing(null)
-          plans.retry()
-          onChanged()
-        }} />}
+      {adding && <PlanForm sessions={sessions} path={path}
+        onCancel={() => setEditing(null)} onSaved={finishEditing} />}
       {active && !canAdd && <p className="text-xs text-secondary">No unplanned sessions in the next 12 weeks.</p>}
-      {plans.data?.plans.length ? <ul className="space-y-2">
-        {plans.data.plans.map((plan) => <li className="rounded-xl bg-violet-50 px-3 py-2" key={plan._id}>
-          <LessonSummary plan={plan} />
-          {active && (!editing || (!editing._id && !canAdd)) && scheduledTimes(batch, plan.date).some(({ startTime }) => startTime === plan.startTime) &&
-            <button type="button" className="min-h-11 text-xs font-semibold text-primary-dark hover:underline" onClick={() => setEditing(plan)}>Edit plan</button>}
+      {plansByDate.size ? <ul className="space-y-3">
+        {[...plansByDate].map(([date, dayPlans]) => <li key={date} className="flex items-start gap-2">
+          <LessonDayBadge date={date} />
+          <ul className="min-w-0 flex-1 divide-y divide-violet-100 rounded-xl border border-violet-100">
+            {dayPlans.slice().sort((a, b) => a.startTime.localeCompare(b.startTime)).map((plan) => (
+              <li className="px-3 py-2.5" key={plan._id}>
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1"><LessonSummary plan={plan} showDate={false} collapseDiscussion /></div>
+                  {active && !adding && scheduledTimes(batch, plan.date).some(({ startTime }) => startTime === plan.startTime) &&
+                    <LessonPlanActions plan={plan} onEdit={() => setEditing(plan)} />}
+                </div>
+              </li>
+            ))}
+          </ul>
         </li>)}
       </ul> : <p className="text-xs text-secondary">No lesson plans for this class yet.</p>}
     </Resource>
+    {active && editing?._id && <EditLessonPlan path={path} plan={editing} onBack={() => setEditing(null)} onSaved={finishEditing} />}
   </section>
 }
 

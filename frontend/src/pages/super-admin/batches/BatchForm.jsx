@@ -50,7 +50,8 @@ const workspaceSchema = fields.omit({
 const root = '/super-admin/batches'
 const slot = (weekday = 'MONDAY') => ({ weekday, startTime: '', endTime: '' })
 
-export default function BatchForm({ item, initialOrganization = '', workspace, onSaved, onCancel }) {
+export default function BatchForm({ item, initialOrganization = '', workspace, onSaved }) {
+  const isWorkspaceClass = Boolean(workspace)
   const organizations = useCatalog(workspace ? null : '/organizations')
   const workspaceTypes = useResource(workspace ? `/organization/workspaces/${workspace._id}/class-types?includeDefaults=true` : null)
   const defaults = {
@@ -71,8 +72,9 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
   const { register, control, getValues, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
     defaults, schema: workspace ? workspaceSchema : schema, method: item ? 'patch' : 'post',
     path: `${workspace ? `/organization/workspaces/${workspace._id}` : ''}/batches${item ? `/${item._id}` : ''}`,
-    payload: ({ organizationId, teacherId, typeChoice, ...values }) => ({
+    payload: ({ organizationId, teacherId, typeChoice, status, ...values }) => ({
       ...values,
+      ...(!workspace || !item ? { status } : {}),
       ...(!workspace && { organizationId, teacherId: teacherId || null }),
       ...(workspace && { classTypeId: batchTypes.includes(typeChoice) ? null : typeChoice }),
       eligibleClasses: values.type === 'GRAMMAR_SPECIAL' ? classes(values.eligibleClasses) : [],
@@ -130,19 +132,20 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
 
   return (
     <>
-      <PageHeader title={workspace ? (item ? 'Edit class' : 'Create class') : (item ? 'Edit batch' : 'Create batch')} />
+      {!isWorkspaceClass && <PageHeader title={item ? 'Edit batch' : 'Create batch'} />}
       <Resource resource={organizations}>
         <Panel className="max-w-4xl">
           <form onSubmit={submit} noValidate className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               {!workspace && <Field label="Organization" {...orgField} options={recordsFor(eligibleOrganizations, 'Select organization')} error={errors.organizationId?.message} />}
-              <Field label={workspace ? 'Class name' : 'Batch name'} {...register('name')} error={errors.name?.message} />
+              <Field label={workspace ? 'Class name' : 'Batch name'} placeholder={workspace ? 'e.g. Class 8 English' : undefined}
+                {...register('name')} error={errors.name?.message} />
               {workspace
                 ? <Field label="Class type" {...typeChoiceField} options={[{ value: '', label: 'Select a class type' }, ...typeChoices]}
                   value={hasSelectedType ? typeChoice : ''} disabled={workspaceTypes.loading}
                   error={errors.typeChoice?.message ?? errors.type?.message} />
                 : <Field label="Batch type" {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />}
-              <Field label="Status" {...register('status')} options={optionsFor(statuses)} error={errors.status?.message} />
+              {!isWorkspaceClass && <Field label="Status" {...register('status')} options={optionsFor(statuses)} error={errors.status?.message} />}
               {!workspace && <>
                 <Field label={grammar ? 'Class (optional)' : 'Class'} {...register('className')} error={errors.className?.message} />
                 <Field label={grammar ? 'Board (optional)' : 'Board'} {...register('board')} error={errors.board?.message} />
@@ -163,18 +166,31 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
             {workspace && workspaceTypes.data && !typeChoices.length && <p className="text-sm text-secondary">Add a class type in Classes → Class types before creating a class.</p>}
             <fieldset className="space-y-3">
               <legend className="font-bold">Weekly schedule <span className="text-xs font-normal text-secondary">(Asia/Kolkata)</span></legend>
-              {schedule.fields.map((entry, index) => <div key={entry.id} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-                <Field label="Weekday" {...register(`schedule.${index}.weekday`)} options={optionsFor(weekdays)} error={errors.schedule?.[index]?.weekday?.message} />
+              {schedule.fields.map((entry, index) => <div key={entry.id} className={`grid grid-cols-2 gap-2 rounded-xl border border-border p-3 sm:items-end ${isWorkspaceClass ? '' : 'sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]'}`}>
+                <div className={`col-span-2 min-w-0 ${isWorkspaceClass ? 'flex gap-1' : 'sm:col-span-1'}`}>
+                  <div className="min-w-0 flex-1">
+                    <Field label="Weekday" {...register(`schedule.${index}.weekday`)} options={optionsFor(weekdays)} error={errors.schedule?.[index]?.weekday?.message} />
+                  </div>
+                  {isWorkspaceClass && <button type="button" aria-label={`Remove schedule ${index + 1}`} disabled={schedule.fields.length === 1}
+                    onClick={() => schedule.remove(index)}
+                    className="mt-[1.625rem] grid size-11 shrink-0 place-items-center rounded-md bg-transparent text-red-600 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-red-600 disabled:opacity-40">
+                    <Trash2 size={20} aria-hidden="true" />
+                  </button>}
+                </div>
                 <Field label="Start time" type="time" {...register(`schedule.${index}.startTime`)} error={errors.schedule?.[index]?.startTime?.message} />
                 <Field label="End time" type="time" {...register(`schedule.${index}.endTime`)} error={errors.schedule?.[index]?.endTime?.message} />
-                <Action quiet aria-label={`Remove schedule ${index + 1}`} disabled={schedule.fields.length === 1} onClick={() => schedule.remove(index)}><Trash2 size={17} aria-hidden="true" /></Action>
+                {!isWorkspaceClass && <div className="col-span-2 sm:col-span-1">
+                  <Action quiet aria-label={`Remove schedule ${index + 1}`} disabled={schedule.fields.length === 1} onClick={() => schedule.remove(index)}><Trash2 size={17} aria-hidden="true" /></Action>
+                </div>}
               </div>)}
-              <Action quiet disabled={schedule.fields.length >= 21} onClick={() => schedule.append(slot(grammar ? 'SUNDAY' : 'MONDAY'))}>Add schedule</Action>
+              <div className={isWorkspaceClass ? 'grid' : undefined}>
+                <Action quiet disabled={schedule.fields.length >= 21} onClick={() => schedule.append(slot(grammar ? 'SUNDAY' : 'MONDAY'))}>Add schedule</Action>
+              </div>
             </fieldset>
             {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-            <div className="flex flex-wrap gap-2">
-              <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} disabled={!canSave} loadingLabel="Saving…">{workspace ? 'Save class' : 'Save batch'}</PrimaryButton></div>
-              {workspace ? <Action quiet onClick={onCancel}>Cancel</Action> : <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>}
+            <div className={isWorkspaceClass ? 'grid' : 'flex flex-wrap gap-2'}>
+              <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} disabled={!canSave} loadingLabel="Saving…">{isWorkspaceClass ? (item ? 'Update class' : 'Save class') : 'Save batch'}</PrimaryButton></div>
+              {!isWorkspaceClass && <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>}
             </div>
           </form>
         </Panel>
