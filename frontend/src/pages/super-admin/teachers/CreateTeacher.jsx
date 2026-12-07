@@ -10,6 +10,7 @@ const schema = z.object({
   name: z.string().trim().min(1, 'Enter the teacher’s name.').max(120),
   username: z.string().trim().regex(/^[a-z0-9][a-z0-9._-]{2,39}$/i, 'Use 3–40 letters, digits, dots, underscores or hyphens.'),
   email: z.email(),
+  primarySubject: z.string().trim().min(1, 'Enter a primary subject.').max(60),
   mobile: z.string().trim().refine((value) => /^\+?\d{7,15}$/.test(value.replace(/[ ()-]/g, '')), 'Enter a valid mobile number.'),
   password: z.string().min(4, 'Use at least 4 characters.').refine(
     (value) => new TextEncoder().encode(value).length <= 72, 'Use at most 72 UTF-8 bytes.',
@@ -20,7 +21,7 @@ const schema = z.object({
 export default function CreateTeacher() {
   const organizations = useCatalog('/organizations?status=ACTIVE')
   const { register, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    schema, defaults: { name: '', username: '', email: '', mobile: '', password: '', organizationIds: [] },
+    schema, defaults: { name: '', username: '', email: '', mobile: '', password: '', primarySubject: 'English', organizationIds: [] },
     path: '/teachers', redirect: () => '/super-admin/teachers', message: 'Teacher created.',
   })
   const choices = organizations.data?.filter((item) => !item.teacherAccountId) ?? []
@@ -33,6 +34,7 @@ export default function CreateTeacher() {
           <form onSubmit={submit} noValidate className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Full name" {...register('name')} error={errors.name?.message} />
+              <Field label="Primary subject" {...register('primarySubject')} error={errors.primarySubject?.message} />
               <Field label="Username" {...register('username')} error={errors.username?.message} autoComplete="off" />
               <Field label="Email" type="email" {...register('email')} error={errors.email?.message} />
               <Field label="Mobile" type="tel" {...register('mobile')} error={errors.mobile?.message} />

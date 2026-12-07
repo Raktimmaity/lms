@@ -20,7 +20,7 @@ export default function OrganizationDetails() {
         <Panel>
           <h2 className="mb-4 text-lg font-bold">Overview</h2>
           <Rows values={[
-            ['Type', pretty(item.type)], ['Status', <Status value={item.status} />],
+            ['Type', pretty(item.type)], ['Primary subject', item.primarySubject || 'English'], ['Status', <Status value={item.status} />],
             ['Description', item.description], ['Contact person', item.contactPerson],
             ['Email', item.email], ['Mobile', item.mobile], ['Address', item.address],
             ['Statistics', `${item.teacherCount} active teachers · ${item.activeBatchCount} active batches · ${item.batchCount} total batches`],

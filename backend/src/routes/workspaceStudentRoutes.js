@@ -47,7 +47,7 @@ async function createStudentLogin(student, passwordHash, session) {
 
 router.get('/class-options', async (req, res) => {
   const page = parse(pageQuery, req.query)
-  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE' }, page, 'name batchCode monthlyFee')
+  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE' }, page, 'name batchCode monthlyFee status schedule')
   res.json(new ApiResponse('Active classes retrieved', classes))
 })
 

@@ -5,18 +5,24 @@ import Batch from '../models/Batch.js'
 import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
+import Homework from '../models/Homework.js'
 import { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
-import { objectId, paginate, parse, paging } from '../utils/validation.js'
+import { objectId, paginate, parse, paging, primarySubject } from '../utils/validation.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
+import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
-import { createWorkspaceBatch, saveBatch } from './batchRoutes.js'
+import { createWorkspaceBatch, saveBatch, updateWorkspaceBatch } from './batchRoutes.js'
 import workspaceStudentRoutes from './workspaceStudentRoutes.js'
 import workspaceLearningRoutes from './workspaceLearningRoutes.js'
+import workspaceLessonPlanRoutes from './workspaceLessonPlanRoutes.js'
+import workspaceHomeworkRoutes from './workspaceHomeworkRoutes.js'
+import workspaceClassTypeRoutes from './workspaceClassTypeRoutes.js'
+import { lockWorkspace, transaction } from '../utils/management.js'
 
 const router = Router()
-const fields = 'name organizationCode type logo description contactPerson email mobile address'
+const fields = 'name organizationCode type logo description contactPerson email mobile address primarySubject'
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
 
 router.get('/workspaces', async (req, res) => {
@@ -46,18 +52,34 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
 
 router.use('/workspaces/:organizationId', workspaceStudentRoutes)
 router.use('/workspaces/:organizationId', workspaceLearningRoutes)
+router.use('/workspaces/:organizationId', workspaceLessonPlanRoutes)
+router.use('/workspaces/:organizationId', workspaceHomeworkRoutes)
+router.use('/workspaces/:organizationId', workspaceClassTypeRoutes)
+
+router.patch('/workspaces/:organizationId/settings', async (req, res) => {
+  const changes = parse(z.strictObject({ primarySubject }), req.body)
+  const organization = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    return Organization.findByIdAndUpdate(organizationId, changes, {
+      session, returnDocument: 'after', runValidators: true,
+    }).select(fields)
+  })
+  res.json(new ApiResponse('Primary subject updated', organization))
+})
 
 router.get('/workspaces/:organizationId/dashboard', async (req, res) => {
   const paging = parse(pageQuery, req.query)
   const filter = { organizationId: req.organizationId }
-  const [batches, active, totalStudents, fees] = await Promise.all([
-    paginate(Batch, filter, paging, 'name batchCode type status schedule className maxStudents monthlyFee'),
-    Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className schedule').lean(),
+  const [batches, active, totalStudents, fees, totalHomework] = await Promise.all([
+    paginate(Batch, filter, paging, 'name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName'),
+    Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className classTypeName schedule').lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
+    Homework.countDocuments({ ...filter, deletedAt: null }),
   ])
+  const upcoming = await attachUpcomingPlans(req.organizationId, summarizeUpcomingClasses(active))
   res.json(new ApiResponse('Organization dashboard retrieved', {
-    batches, activeBatches: active.length, totalStudents, ...fees, ...summarizeUpcomingClasses(active),
+    batches, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
   }))
 })
 
@@ -67,6 +89,14 @@ router.post('/workspaces/:organizationId/batches', async (req, res) => {
     userId: req.user._id,
   })
   res.status(201).json(new ApiResponse('Class created', batch))
+})
+
+router.patch('/workspaces/:organizationId/batches/:id', async (req, res) => {
+  const batch = await updateWorkspaceBatch(parse(objectId, req.params.id), req.body, {
+    organizationId: req.organizationId,
+    userId: req.user._id,
+  })
+  res.json(new ApiResponse('Class updated', batch))
 })
 
 router.patch('/workspaces/:organizationId/batches/:id/status', async (req, res) => {

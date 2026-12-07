@@ -9,6 +9,7 @@ import PrimaryButton from '../../../components/common/PrimaryButton.jsx'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter an organization name.').max(120),
+  primarySubject: z.string().trim().min(1, 'Enter a primary subject.').max(60),
   type: z.enum(organizationTypes),
   status: z.enum(statuses),
   description: z.string().max(2000),
@@ -25,6 +26,7 @@ const createSchema = schema.refine((values) => Boolean(values.mobile), {
 })
 const fields = [
   { name: 'name', label: 'Organization name' },
+  { name: 'primarySubject', label: 'Primary subject' },
   { name: 'type', label: 'Organization type', options: optionsFor(organizationTypes) },
   { name: 'contactPerson', label: 'Contact person' },
   { name: 'email', label: 'Email', type: 'email' },
@@ -65,6 +67,7 @@ export default function OrganizationForm({ item }) {
   const navigate = useNavigate()
   const defaults = Object.fromEntries(fields.map(({ name }) => [name, item?.[name] ?? '']))
   defaults.type ||= 'PRIVATE_TUITION'
+  defaults.primarySubject ||= 'English'
   defaults.status ||= 'ACTIVE'
   const { register, submit, formState: { errors, isSubmitting } } = useSaveForm({
     defaults, schema: item ? schema : createSchema, path: item ? `/organizations/${item._id}` : '/organizations', method: item ? 'patch' : 'post',

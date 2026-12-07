@@ -124,13 +124,17 @@
 }
 
 .org-stack-middle span {
-  display: block;
+  display: -webkit-box;
   width: 55%;
   padding: 2% 2px 0;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   text-align: center;
   font-size: clamp(.43rem, 2vw, .65rem);
   font-weight: 700;
+  line-height: 1;
 }
 
 .org-stack-top {

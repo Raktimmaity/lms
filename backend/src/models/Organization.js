@@ -6,6 +6,7 @@ export const tuitionTypes = ['PRIVATE_TUITION', 'COACHING', 'ONLINE']
 
 const schema = new mongoose.Schema({
   name: { type: String, required: true },
+  primarySubject: { type: String, default: 'English' },
   organizationCode: { type: String, required: true, unique: true },
   type: { type: String, required: true, enum: organizationTypes },
   logo: String,

@@ -15,6 +15,8 @@ const schema = new mongoose.Schema({
   batchCode: { type: String, required: true },
   name: { type: String, required: true },
   type: { type: String, enum: batchTypes, required: true },
+  classTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'ClassType', default: null },
+  classTypeName: String,
   className: String,
   board: String,
   eligibleClasses: [String],

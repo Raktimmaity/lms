@@ -1,0 +1,219 @@
+import { Router } from 'express'
+import multer from 'multer'
+import { z } from 'zod'
+import Batch from '../models/Batch.js'
+import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js'
+import { homeworkFileDetails } from '../models/HomeworkFile.js'
+import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import LessonPlan from '../models/LessonPlan.js'
+import ApiError from '../utils/ApiError.js'
+import ApiResponse from '../utils/ApiResponse.js'
+import { lessonClock } from '../utils/lessonSchedule.js'
+import { discardHomeworkFile, parseHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
+import { lockWorkspace, transaction } from '../utils/management.js'
+import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
+
+const router = Router()
+const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
+const maxAttachments = 5
+const multipart = multer({
+  defParamCharset: 'utf8',
+  limits: { files: maxAttachments, fileSize: 8 * 1024 * 1024, fields: 6, fieldSize: 24000, parts: 12, fieldNestingDepth: 0 },
+}).array('attachments', maxAttachments)
+const remarksSchema = z.strictObject({ remarks: z.string().trim().min(1, 'Enter your remarks.').max(3000) })
+const detailsSchema = z.strictObject({
+  title: name,
+  instructions: z.string().trim().min(1, 'Enter the homework instructions.').max(5000),
+  dueDate: z.union([z.iso.date(), z.literal('')]).optional(),
+})
+const schema = detailsSchema.extend({ batchId: objectId, lessonPlanId: objectId })
+const editSchema = detailsSchema.partial().extend({
+  removeAttachmentIds: z.array(objectId).max(maxAttachments).default([]),
+})
+
+function readAssignment(req, res, next) {
+  if (!req.is('multipart/form-data')) return next()
+  multipart(req, res, (error) => {
+    if (!error) return next()
+    if (error.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'Each PDF must be 8 MB or smaller.'))
+    next(new ApiError(400, 'Upload up to five PDF files using the homework form.'))
+  })
+}
+
+async function withAttachments(files, save) {
+  const parsed = (files ?? []).map(({ buffer, mimetype, originalname }) =>
+    parseHomeworkFile({ buffer, contentType: mimetype, originalName: originalname }, { pdfOnly: true }))
+  const uploads = await Promise.allSettled(parsed.map(storeHomeworkFile))
+  const uploaded = uploads.filter((result) => result.status === 'fulfilled').map(({ value }) => value)
+  const failed = uploads.find((result) => result.status === 'rejected')
+  try {
+    if (failed) throw failed.reason
+    return await save(uploaded)
+  } catch (error) {
+    await Promise.all(uploaded.map(discardHomeworkFile))
+    throw error
+  }
+}
+
+function validateDueDate(date) {
+  if (date && date < lessonClock().date) throw new ApiError(400, 'Choose today or a future due date.')
+}
+
+async function findLesson(organizationId, batchId, lessonPlanId, session = null) {
+  if (!(await Batch.exists({ _id: batchId, organizationId, status: 'ACTIVE' }).session(session))) {
+    throw new ApiError(404, 'Select an active class in this organization.')
+  }
+  const lesson = await LessonPlan.findOne({ _id: lessonPlanId, organizationId, batchId }).session(session)
+  if (!lesson) throw new ApiError(404, 'Choose a lesson plan from the selected class.')
+  return lesson
+}
+
+router.get('/homework', async (req, res) => {
+  const page = parse(pageQuery, req.query)
+  const organizationId = req.organizationId
+  const results = await paginate(Homework, { organizationId, deletedAt: null }, page, homeworkDetails)
+  await Homework.populate(results.items, { path: 'batchId', match: { organizationId }, select: 'name' })
+  res.json(new ApiResponse('Homework retrieved', { ...results, items: results.items.map(publicHomework) }))
+})
+
+router.post('/homework', readAssignment, async (req, res) => {
+  const { batchId, lessonPlanId, ...details } = parse(schema, req.body)
+  validateDueDate(details.dueDate)
+  if (req.files?.length) await findLesson(req.organizationId, batchId, lessonPlanId)
+  const homework = await withAttachments(req.files, (attachments) => transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    validateDueDate(details.dueDate)
+    const lesson = await findLesson(organizationId, batchId, lessonPlanId, session)
+
+    const [created] = await Homework.create([{
+      ...details, dueDate: details.dueDate || undefined, attachments,
+      organizationId, batchId, lessonPlanId, createdBy: req.user._id,
+      lessonTitle: lesson.title, chapter: lesson.chapter, topic: lesson.topic,
+    }], { session })
+    return created
+  }))
+  res.status(201).json(new ApiResponse('Homework published', publicHomework(homework)))
+})
+
+async function findHomework(req, session = null) {
+  const homework = await Homework.findOne({
+    _id: parse(objectId, req.params.id), organizationId: req.organizationId, deletedAt: null,
+  }).session(session)
+  if (!homework) throw new ApiError(404, 'Homework not found.')
+  return homework
+}
+
+router.patch('/homework/:id', readAssignment, async (req, res) => {
+  const body = { ...req.body }
+  if (typeof body.removeAttachmentIds === 'string') {
+    try {
+      body.removeAttachmentIds = JSON.parse(body.removeAttachmentIds)
+    } catch {
+      throw new ApiError(400, 'Invalid attachment selection.')
+    }
+  }
+  const { removeAttachmentIds, ...changes } = parse(editSchema, body)
+  const selected = new Set(removeAttachmentIds.map((id) => id.toLowerCase()))
+
+  function checkChanges(homework, uploadCount) {
+    const retained = homework.attachments.filter(({ _id }) => !selected.has(String(_id)))
+    if (retained.length + uploadCount > maxAttachments) throw new ApiError(409, 'Keep up to five PDF attachments per homework.')
+    if (changes.dueDate !== homework.dueDate) validateDueDate(changes.dueDate)
+    return retained
+  }
+
+  checkChanges(await findHomework(req), req.files?.length ?? 0)
+  const { homework, removed } = await withAttachments(req.files, (uploaded) => transaction(async (session) => {
+    await lockWorkspace(req.organizationId, req.user._id, session)
+    const current = await findHomework(req, session)
+    const retained = checkChanges(current, uploaded.length)
+    const removed = current.attachments.filter(({ _id }) => selected.has(String(_id)))
+    current.set(changes)
+    if (changes.dueDate === '') current.dueDate = undefined
+    current.attachments = [...retained, ...uploaded]
+    await current.save({ session })
+    return { homework: current, removed }
+  }))
+  await Promise.all(removed.map(discardHomeworkFile))
+  res.json(new ApiResponse('Homework updated', publicHomework(homework)))
+})
+
+router.delete('/homework/:id', async (req, res) => {
+  await transaction(async (session) => {
+    await lockWorkspace(req.organizationId, req.user._id, session)
+    const homework = await findHomework(req, session)
+    homework.deletedAt = new Date()
+    await homework.save({ session })
+  })
+  res.json(new ApiResponse('Homework deleted'))
+})
+
+router.post('/homework/:id/attachments', readHomeworkFile, async (req, res) => {
+  const homework = await findHomework(req)
+  const full = () => new ApiError(409, 'This homework already has five attachments.')
+  if (homework.attachments.length >= maxAttachments) throw full()
+  const file = await storeHomeworkFile(validateHomeworkFile(req, { pdfOnly: true }))
+  let saved
+  try {
+    saved = await transaction(async (session) => {
+      await lockWorkspace(req.organizationId, req.user._id, session)
+      const current = await findHomework(req, session)
+      if (current.attachments.length >= maxAttachments) throw full()
+      current.attachments.push(file)
+      await current.save({ session })
+      return current.attachments.at(-1)
+    })
+  } catch (error) {
+    await discardHomeworkFile(file)
+    throw error
+  }
+  res.status(201).json(new ApiResponse('PDF attached', homeworkFileDetails(saved)))
+})
+
+router.get('/homework/:id/attachments/:attachmentId', async (req, res) => {
+  const homework = await findHomework(req)
+  const file = homework.attachments.id(parse(objectId, req.params.attachmentId))
+  if (!file) throw new ApiError(404, 'Attachment not found.')
+  await sendHomeworkFile(res, file)
+})
+
+router.get('/homework/:id/submissions', async (req, res) => {
+  const homework = await findHomework(req)
+  const organizationId = req.organizationId
+  const page = parse(pageQuery, req.query)
+  const results = await paginate(HomeworkSubmission, { organizationId, homeworkId: homework._id }, page,
+    'studentId file remarks reviewedAt createdAt')
+  await HomeworkSubmission.populate(results.items, { path: 'studentId', match: { organizationId }, select: 'name' })
+  res.json(new ApiResponse('Submissions retrieved', {
+    ...results, items: results.items.map(({ file, ...item }) => ({ ...item, file: homeworkFileDetails(file) })),
+  }))
+})
+
+router.get('/homework/:id/submissions/:submissionId/file', async (req, res) => {
+  const homework = await findHomework(req)
+  const submission = await HomeworkSubmission.findOne({
+    _id: parse(objectId, req.params.submissionId), homeworkId: homework._id, organizationId: req.organizationId,
+  })
+  if (!submission) throw new ApiError(404, 'Submission not found.')
+  await sendHomeworkFile(res, submission.file)
+})
+
+router.patch('/homework/:id/submissions/:submissionId/remarks', async (req, res) => {
+  const homeworkId = parse(objectId, req.params.id)
+  const submissionId = parse(objectId, req.params.submissionId)
+  const { remarks } = parse(remarksSchema, req.body)
+  const submission = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    await findHomework(req, session)
+    const updated = await HomeworkSubmission.findOneAndUpdate(
+      { _id: submissionId, homeworkId, organizationId },
+      { $set: { remarks, reviewedAt: new Date(), reviewedBy: req.user._id } },
+      { session, returnDocument: 'after' },
+    ).select('remarks reviewedAt')
+    if (!updated) throw new ApiError(404, 'Submission not found.')
+    return updated
+  })
+  res.json(new ApiResponse('Remarks saved', submission))
+})
+
+export default router

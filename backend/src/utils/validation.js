@@ -3,6 +3,7 @@ import ApiError from './ApiError.js'
 
 export const objectId = z.string().regex(/^[a-f0-9]{24}$/i, 'Invalid ID.')
 export const name = z.string().trim().min(1).max(120)
+export const primarySubject = z.string().trim().min(1, 'Enter a primary subject.').max(60)
 export const username = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{2,39}$/, 'Use 3–40 letters, digits, dots, underscores or hyphens.')
 export const email = z.email().max(254)
 export const mobile = z.string().trim().transform((value) => value.replace(/[ ()-]/g, '')).pipe(z.string().regex(/^\+?\d{7,15}$/))

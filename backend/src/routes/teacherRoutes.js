@@ -8,11 +8,11 @@ import Membership from '../models/OrganizationMembership.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { lockOrganization, lockTeacher, transaction } from '../utils/management.js'
-import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, password, username } from '../utils/validation.js'
+import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, password, primarySubject, username } from '../utils/validation.js'
 
 const router = Router()
 const schema = z.strictObject({
-  name, username, email, mobile, password,
+  name, username, email, mobile, password, primarySubject: primarySubject.default('English'),
   organizationIds: z.array(objectId).min(1).max(50).transform((ids) => [...new Set(ids.map((id) => id.toLowerCase()))].sort()),
 })
 const listQuery = z.strictObject({ ...paging, organizationId: objectId.optional(), membershipStatus: z.enum(statuses).optional() })
@@ -49,7 +49,7 @@ router.get('/', async (req, res) => {
   }
   const results = await paginate(User, filter, page)
   const memberships = await Membership.find({ userId: { $in: results.items.map(({ _id }) => _id) } })
-    .populate('organizationId', 'name organizationCode status teacherAccountId').lean()
+    .populate('organizationId', 'name organizationCode status teacherAccountId primarySubject').lean()
   const byUser = Map.groupBy(memberships, (membership) => String(membership.userId))
   results.items = results.items.map((teacher) => ({ ...teacher, memberships: byUser.get(String(teacher._id)) ?? [] }))
   res.json(new ApiResponse('Teachers retrieved', results))

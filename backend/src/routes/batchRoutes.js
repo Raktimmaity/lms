@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import Batch, { batchTypes, weekdays } from '../models/Batch.js'
+import ClassType from '../models/ClassType.js'
 import Membership from '../models/OrganizationMembership.js'
 import { tuitionTypes } from '../models/Organization.js'
 import { statuses } from '../models/User.js'
@@ -27,6 +28,7 @@ const schedule = z.array(lesson).min(1).max(21).superRefine((entries, context) =
 })
 const fields = z.strictObject({
   organizationId: objectId, name, type,
+  classTypeId: objectId.nullable().default(null),
   className: z.string().trim().max(80).default(''),
   board: z.string().trim().max(80).default(''),
   teacherId: objectId.nullable().default(null),
@@ -61,6 +63,10 @@ export function createWorkspaceBatch(body, workspace) {
   }, workspace.userId, workspace)
 }
 
+export function updateWorkspaceBatch(id, body, workspace) {
+  return saveBatch(id, parsePatch(workspaceFields, body), undefined, workspace)
+}
+
 const query = z.strictObject({
   ...paging, organizationId: objectId.optional(), type: type.optional(), status: status.optional(),
   className: z.string().trim().max(80).optional(),
@@ -73,12 +79,27 @@ export async function saveBatch(id, changes, creator, workspace) {
 
     const previous = original && Object.fromEntries(Object.keys(fields.shape).map((key) => {
       const value = original.get(key)
-      if (key === 'organizationId' || key === 'teacherId') return [key, value ? String(value) : null]
+      if (['organizationId', 'teacherId', 'classTypeId'].includes(key)) return [key, value ? String(value) : null]
       if (key === 'schedule') return [key, value.map((row) => row.toObject())]
       return [key, value]
     }))
+    const draft = { ...previous, ...changes }
+    if (!workspace && original && !Object.hasOwn(changes, 'classTypeId') &&
+      (draft.type !== original.type || draft.organizationId !== String(original.organizationId))) {
+      draft.classTypeId = null
+    }
+
+    let classTypeName
+    if (draft.classTypeId) {
+      const classType = await ClassType.findOne({
+        _id: draft.classTypeId, organizationId: draft.organizationId,
+      }).select('name kind').session(session)
+      if (!classType) throw new ApiError(400, 'Select a class type from this organization.')
+      draft.type = classType.kind
+      classTypeName = classType.name
+    }
     const schema = workspace || (original && original.maxStudents === undefined) ? scheduledBatch : complete
-    const values = parse(schema, { ...previous, ...changes })
+    const values = parse(schema, draft)
     if (values.type !== 'GRAMMAR_SPECIAL') {
       values.eligibleClasses = []
       values.studentAccess = 'SELECTED_CLASSES'
@@ -117,7 +138,7 @@ export async function saveBatch(id, changes, creator, workspace) {
     }
 
     const batch = original ?? new Batch({ batchCode: code('BAT'), createdBy: creator })
-    batch.set(values)
+    batch.set({ ...values, classTypeName })
     return batch.save({ session })
   })
 }

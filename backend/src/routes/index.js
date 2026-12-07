@@ -20,7 +20,7 @@ export default function apiRoutes(env) {
   router.use('/auth', authRoutes(session))
   router.use('/organizations', admin, organizationRoutes)
   router.use('/organization', session.authenticate, authorize('TEACHER'), requirePasswordChanged, requireCsrf, organizationWorkspaceRoutes)
-  router.use('/student', session.authenticate, authorize('STUDENT'), requirePasswordChanged, studentPortalRoutes)
+  router.use('/student', session.authenticate, authorize('STUDENT'), requirePasswordChanged, requireCsrf, studentPortalRoutes)
   router.use('/teachers', admin, teacherRoutes)
   router.use('/batches', admin, batchRoutes)
   router.use('/super-admin', admin, dashboardRoutes)

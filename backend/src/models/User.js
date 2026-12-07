@@ -5,6 +5,7 @@ export const statuses = ['ACTIVE', 'INACTIVE']
 
 const schema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
+  primarySubject: String,
   username: { type: String, required: true, unique: true, trim: true, lowercase: true },
   email: { type: String, trim: true, lowercase: true },
   mobile: { type: String, index: true },

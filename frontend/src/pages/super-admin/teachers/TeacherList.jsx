@@ -67,6 +67,9 @@ export default function TeacherList() {
                 <div className="min-w-0">
                   <h2 className="font-bold wrap-anywhere">{teacher.name}</h2>
                   <p className="text-sm text-secondary wrap-anywhere">{teacher.username} · {teacher.email}</p>
+                  {teacher.primarySubject && <p className="mt-1 text-xs text-secondary wrap-anywhere">
+                    {teacher.memberships.find((entry) => entry.organizationId?.teacherAccountId === teacher._id)?.organizationId?.primarySubject ?? teacher.primarySubject}
+                  </p>}
                   {teacher.mobile && <p className="mt-1 text-xs text-secondary">{teacher.mobile}</p>}
                 </div>
                 <Status value={teacher.status} />

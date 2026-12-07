@@ -77,13 +77,15 @@
   bottom: 9%;
   width: 49%;
   height: 83%;
-  padding-top: 18%;
+  overflow: hidden;
+  padding: 18% 5px 0;
   rotate: 9deg;
   border-radius: 5px;
   color: white;
   background: linear-gradient(120deg, #3a5ecc, #283792);
   box-shadow: inset -4px -2px #c3d6ff, inset -6px -4px #233580, 1px 3px 4px #17386855;
   text-align: center;
+  overflow-wrap: anywhere;
   font-size: clamp(.44rem, 2vw, .62rem);
   font-weight: 700;
 }
@@ -178,7 +180,7 @@
   background: #fff;
 }
 
-.student-topic, .student-fee-tile {
+.student-topic, .student-quick-tile {
   display: flex;
   min-width: 0;
   min-height: 68px;
@@ -197,9 +199,8 @@
   cursor: pointer;
 }
 
-.student-topic svg, .student-fee-tile svg { color: var(--tile-ink, #0666d0); }
-.student-fee-tile { width: min(42%, 9rem); gap: 5px; }
-.student-fee-tile strong { color: #076a4b; }
+.student-topic svg, .student-quick-tile svg { color: var(--tile-ink, #0666d0); }
+.student-quick-tile { width: min(42%, 9rem); gap: 5px; }
 .student-tone-blue { --tile-border: #cbe1ff; --tile-background: #e9f3ff; --tile-ink: #086cdf; }
 .student-tone-purple { --tile-border: #e3d6fc; --tile-background: #f1eafd; --tile-ink: #733be5; }
 .student-tone-orange { --tile-border: #ffe5cc; --tile-background: #fff5eb; --tile-ink: #c85a00; }

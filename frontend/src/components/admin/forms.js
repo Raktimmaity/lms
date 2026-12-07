@@ -9,13 +9,13 @@ export const batchTypes = ['REGULAR', 'GRAMMAR_SPECIAL', 'EXTRA']
 export const statuses = ['ACTIVE', 'INACTIVE']
 export const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY']
 
-export function useSaveForm({ schema, defaults, path, method = 'post', payload = (value) => value, redirect, onSaved, message }) {
+export function useSaveForm({ schema, defaults, path, method = 'post', payload = (value) => value, redirect, onSaved, message, timeout }) {
   const navigate = useNavigate()
   const form = useForm({ resolver: zodResolver(schema), defaultValues: defaults })
 
   async function save(values) {
     try {
-      const saved = await request(path, { method, data: payload(values) })
+      const saved = await request(path, { method, data: payload(values), ...(timeout && { timeout }) })
       toast.success(message)
       if (onSaved) onSaved(saved)
       else navigate(redirect(saved))

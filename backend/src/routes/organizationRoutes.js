@@ -8,13 +8,14 @@ import User, { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { code, lockOrganization, transaction } from '../utils/management.js'
-import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, parsePatch } from '../utils/validation.js'
+import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, parsePatch, primarySubject } from '../utils/validation.js'
 
 const router = Router()
 const status = z.enum(statuses)
 const type = z.enum(organizationTypes)
 const schema = z.strictObject({
   name, type, status: status.default('ACTIVE'),
+  primarySubject: primarySubject.default('English'),
   logo: z.union([z.url({ protocol: /^https?$/ }).max(500), z.literal('')]).optional(),
   description: z.string().trim().max(2000).optional(),
   contactPerson: z.string().trim().max(120).optional(),
@@ -45,6 +46,7 @@ router.post('/', async (req, res) => {
     }
     const [teacher] = await User.create([{
       name: values.contactPerson || values.name,
+      primarySubject: values.primarySubject,
       username: loginId,
       mobile: loginId,
       email: values.email || undefined,

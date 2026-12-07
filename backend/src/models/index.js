@@ -6,7 +6,11 @@ import Student from './Student.js'
 import Enrollment from './Enrollment.js'
 import FeePayment from './FeePayment.js'
 import StudyResource from './StudyResource.js'
+import LessonPlan from './LessonPlan.js'
+import Homework from './Homework.js'
+import HomeworkSubmission from './HomeworkSubmission.js'
+import ClassType from './ClassType.js'
 
 export async function initializeModels() {
-  await Promise.all([User, Organization, OrganizationMembership, Batch, Student, Enrollment, FeePayment, StudyResource].map((Model) => Model.init()))
+  await Promise.all([User, Organization, OrganizationMembership, Batch, Student, Enrollment, FeePayment, StudyResource, LessonPlan, Homework, HomeworkSubmission, ClassType].map((Model) => Model.init()))
 }

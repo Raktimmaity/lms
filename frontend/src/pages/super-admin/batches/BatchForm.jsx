@@ -6,7 +6,7 @@ import { Field } from '../../../components/admin/fields.jsx'
 import { batchTypes, statuses, useSaveForm, weekdays } from '../../../components/admin/forms.js'
 import { Action, PageHeader, Panel, Resource } from '../../../components/admin/ui.jsx'
 import PrimaryButton from '../../../components/common/PrimaryButton.jsx'
-import { useCatalog } from '../../../hooks/useResource.js'
+import { useCatalog, useResource } from '../../../hooks/useResource.js'
 
 const lesson = z.object({
   weekday: z.enum(weekdays),
@@ -45,18 +45,20 @@ function validateClass(value, context) {
 const schema = fields.superRefine(validateClass)
 const workspaceSchema = fields.omit({
   className: true, board: true, maxStudents: true,
-}).superRefine(validateClass)
+}).extend({ typeChoice: z.string().min(1) }).superRefine(validateClass)
 
 const root = '/super-admin/batches'
 const slot = (weekday = 'MONDAY') => ({ weekday, startTime: '', endTime: '' })
 
 export default function BatchForm({ item, initialOrganization = '', workspace, onSaved, onCancel }) {
   const organizations = useCatalog(workspace ? null : '/organizations')
+  const workspaceTypes = useResource(workspace ? `/organization/workspaces/${workspace._id}/class-types` : null)
   const defaults = {
     organizationId: workspace?._id ?? item?.organizationId?._id ?? initialOrganization,
     name: item?.name ?? '', type: item?.type ?? 'REGULAR',
+    typeChoice: item?.classTypeId ?? item?.type ?? 'REGULAR',
     className: item?.className ?? '', board: item?.board ?? '', teacherId: item?.teacherId?._id ?? '',
-    schedule: item?.schedule ?? [slot()], eligibleClasses: item?.eligibleClasses.join(', ') ?? '',
+    schedule: item?.schedule ?? [slot()], eligibleClasses: item?.eligibleClasses?.join(', ') ?? '',
     studentAccess: item?.studentAccess ?? 'SELECTED_CLASSES',
     monthlyFee: item?.monthlyFee ?? 0, maxStudents: item?.maxStudents ?? 20, status: item?.status ?? 'ACTIVE',
   }
@@ -68,15 +70,16 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
 
   const { register, control, getValues, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
     defaults, schema: workspace ? workspaceSchema : schema, method: item ? 'patch' : 'post',
-    path: workspace ? `/organization/workspaces/${workspace._id}/batches` : item ? `/batches/${item._id}` : '/batches',
-    payload: ({ organizationId, teacherId, ...values }) => ({
+    path: `${workspace ? `/organization/workspaces/${workspace._id}` : ''}/batches${item ? `/${item._id}` : ''}`,
+    payload: ({ organizationId, teacherId, typeChoice, ...values }) => ({
       ...values,
       ...(!workspace && { organizationId, teacherId: teacherId || null }),
+      ...(workspace && { classTypeId: batchTypes.includes(typeChoice) ? null : typeChoice }),
       eligibleClasses: values.type === 'GRAMMAR_SPECIAL' ? classes(values.eligibleClasses) : [],
       monthlyFee: allowsFees(organizationId) ? values.monthlyFee : 0,
     }),
     redirect: (saved) => `${root}/${saved._id}`, onSaved,
-    message: workspace ? 'Class created.' : item ? 'Batch updated.' : 'Batch created.',
+    message: workspace ? (item ? 'Class updated.' : 'Class created.') : (item ? 'Batch updated.' : 'Batch created.'),
   })
 
   const organizationId = useWatch({ control, name: 'organizationId' })
@@ -88,14 +91,28 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
   const orgField = register('organizationId', {
     onChange: () => setValue('teacherId', ''),
   })
-  const typeField = register('type', {
+  function suggestSunday(kind) {
+    const current = getValues('schedule')
+    if (kind === 'GRAMMAR_SPECIAL' && current.length === 1 && !current[0].startTime && !current[0].endTime) {
+      setValue('schedule.0.weekday', 'SUNDAY')
+    }
+  }
+  const typeField = register('type', { onChange: (event) => suggestSunday(event.target.value) })
+  const typeChoiceField = register('typeChoice', {
     onChange: (event) => {
-      const current = getValues('schedule')
-      if (event.target.value === 'GRAMMAR_SPECIAL' && current.length === 1 && !current[0].startTime && !current[0].endTime) {
-        setValue('schedule.0.weekday', 'SUNDAY')
-      }
+      const value = event.target.value
+      const kind = workspaceTypes.data?.find(({ _id }) => _id === value)?.kind ?? value
+      setValue('type', kind)
+      suggestSunday(kind)
     },
   })
+  const builtInTypes = optionsFor(batchTypes).map((option) =>
+    option.value === 'GRAMMAR_SPECIAL' && (workspace?.primarySubject || 'English').toLowerCase() !== 'english'
+      ? { ...option, label: 'Special Class' } : option)
+  const typeChoices = [...builtInTypes, ...(workspaceTypes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name }))]
+  if (item?.classTypeId && !typeChoices.some(({ value }) => value === item.classTypeId)) {
+    typeChoices.push({ value: item.classTypeId, label: item.classTypeName })
+  }
   const eligibleOrganizations = organizations.data?.filter((organization) => organization.status === 'ACTIVE' || organization._id === item?.organizationId?._id)
   const eligibleTeachers = teachers.data?.filter((teacher) => teacher.status === 'ACTIVE') ?? []
   if (item?.teacherId && organizationId === item.organizationId?._id && !eligibleTeachers.some((teacher) => teacher._id === item.teacherId._id)) {
@@ -104,14 +121,16 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
 
   return (
     <>
-      <PageHeader title={workspace ? 'Create class' : item ? 'Edit batch' : 'Create batch'} />
+      <PageHeader title={workspace ? (item ? 'Edit class' : 'Create class') : (item ? 'Edit batch' : 'Create batch')} />
       <Resource resource={organizations}>
         <Panel className="max-w-4xl">
           <form onSubmit={submit} noValidate className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               {!workspace && <Field label="Organization" {...orgField} options={recordsFor(eligibleOrganizations, 'Select organization')} error={errors.organizationId?.message} />}
               <Field label={workspace ? 'Class name' : 'Batch name'} {...register('name')} error={errors.name?.message} />
-              <Field label={workspace ? 'Class type' : 'Batch type'} {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />
+              {workspace
+                ? <Field label="Class type" {...typeChoiceField} options={typeChoices} error={errors.typeChoice?.message ?? errors.type?.message} />
+                : <Field label="Batch type" {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />}
               <Field label="Status" {...register('status')} options={optionsFor(statuses)} error={errors.status?.message} />
               {!workspace && <>
                 <Field label={grammar ? 'Class (optional)' : 'Class'} {...register('className')} error={errors.className?.message} />
@@ -129,6 +148,7 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
               </>}
             </div>
             {teachers.error && <Resource resource={teachers} />}
+            {workspaceTypes.error && <Resource resource={workspaceTypes} />}
             <fieldset className="space-y-3">
               <legend className="font-bold">Weekly schedule <span className="text-xs font-normal text-secondary">(Asia/Kolkata)</span></legend>
               {schedule.fields.map((entry, index) => <div key={entry.id} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">

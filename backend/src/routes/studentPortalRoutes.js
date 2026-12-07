@@ -1,50 +1,27 @@
 import { Router } from 'express'
-import Batch from '../models/Batch.js'
-import Enrollment from '../models/Enrollment.js'
 import FeePayment from '../models/FeePayment.js'
-import Student from '../models/Student.js'
-import Organization from '../models/Organization.js'
+import LessonPlan from '../models/LessonPlan.js'
+import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js'
+import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import StudyResource from '../models/StudyResource.js'
-import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { billingMonth, enrollmentFees } from '../utils/feeCalendar.js'
+import { planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
+import { studentWorkspace } from '../utils/studentWorkspace.js'
+import studentHomeworkRoutes from './studentHomeworkRoutes.js'
 
 const router = Router()
 
-function classLabel(value) {
-  return value?.trim().toLowerCase()
-}
+router.use('/homework', studentHomeworkRoutes)
 
 router.get('/portal', async (req, res) => {
-  const student = await Student.findOne({
-    userId: req.user._id, status: { $nin: ['BLOCKED', 'DELETED'] },
-  }).select('name organizationId').lean()
-  if (!student) throw new ApiError(403, 'Ask your organization to enable access to your student portal.')
-
-  const { organizationId } = student
-  const organization = await Organization.findOne({ _id: organizationId, status: 'ACTIVE' }).select('name').lean()
-  if (!organization) throw new ApiError(403, 'Your organization is currently unavailable.')
-
-  const enrollments = await Enrollment.find({ organizationId, studentId: student._id }).lean()
-  const classes = await Batch.find({
-    organizationId, status: 'ACTIVE', _id: {
-      $in: enrollments.filter(({ billingEndedBefore }) => !billingEndedBefore).map(({ batchId }) => batchId),
-    },
-  }).select('name type className schedule').lean()
-
-  if (classes.length) {
-    const labels = new Set(classes.flatMap(({ name, className }) => [classLabel(name), classLabel(className)]).filter(Boolean))
-    const specials = await Batch.find({
-      organizationId, status: 'ACTIVE', type: 'GRAMMAR_SPECIAL', _id: { $nin: classes.map(({ _id }) => _id) },
-    }).select('name type className schedule studentAccess eligibleClasses').lean()
-
-    classes.push(...specials.filter(({ studentAccess, eligibleClasses = [] }) =>
-      studentAccess === 'ORGANIZATION' || eligibleClasses.some((value) => labels.has(classLabel(value)))))
-  }
+  const { student, organization, organizationId, enrollments, classes } = await studentWorkspace(req.user._id)
 
   const currentMonth = billingMonth()
-  const [resources, payments] = await Promise.all([
+  const { today, upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes)
+  const [resources, payments, plans, homework] = await Promise.all([
     classes.length ? StudyResource.find({
       organizationId, $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
     }).select('category title content createdAt').sort({ createdAt: -1, _id: -1 }).lean() : [],
@@ -52,6 +29,12 @@ router.get('/portal', async (req, res) => {
       organizationId, enrollmentId: { $in: enrollments.map(({ _id }) => _id) },
       billingMonth: { $lt: currentMonth },
     }).select('enrollmentId billingMonth').lean(),
+    classes.length ? LessonPlan.find({
+      organizationId, batchId: { $in: classes.map(({ _id }) => _id) }, date: { $gte: today },
+    }).select(planDetails).sort({ date: 1, startTime: 1 }).lean() : [],
+    classes.length ? Homework.find({
+      organizationId, deletedAt: null, batchId: { $in: classes.map(({ _id }) => _id) },
+    }).select(homeworkDetails).sort({ createdAt: -1, _id: -1 }).lean() : [],
   ])
 
   const paidByEnrollment = Map.groupBy(payments, ({ enrollmentId }) => String(enrollmentId))
@@ -64,13 +47,31 @@ router.get('/portal', async (req, res) => {
     nextDueDate: fees.map(({ nextFee }) => nextFee?.dueDate).filter(Boolean).sort()[0],
   } : null
 
-  const { upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes)
+  const byClass = Map.groupBy(plans, ({ batchId }) => String(batchId))
+  const visibleClasses = classes.map((batch) => ({
+    _id: batch._id, name: batch.name, type: batch.type, classTypeName: batch.classTypeName, schedule: batch.schedule,
+    lessonPlans: (byClass.get(String(batch._id)) ?? []).filter(({ date, startTime }) => scheduledSlot(batch, date, startTime)),
+  }))
+  const upcoming = upcomingSpecial ?? upcomingClasses[0] ?? null
+  if (upcoming) {
+    upcoming.lessonPlan = byClass.get(String(upcoming.batchId))?.find(({ date, startTime }) =>
+      date === upcoming.date && startTime === upcoming.startTime)
+  }
+  const classNames = new Map(classes.map(({ _id, name }) => [String(_id), name]))
+  const submissions = homework.length ? await HomeworkSubmission.find({
+    organizationId, studentId: student._id, homeworkId: { $in: homework.map(({ _id }) => _id) },
+  }).select('homeworkId file remarks reviewedAt createdAt').lean() : []
+  const byHomework = new Map(submissions.map(({ homeworkId, file, ...item }) =>
+    [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {
     student: { name: student.name },
-    organization: { name: organization.name },
-    upcoming: upcomingSpecial ?? upcomingClasses[0] ?? null,
-    classes: classes.map(({ _id, name, type, schedule }) => ({ _id, name, type, schedule })),
+    organization: { name: organization.name, primarySubject: organization.primarySubject || 'English' },
+    upcoming, classes: visibleClasses,
     resources, fees: feeSummary,
+    homework: homework.map((item) => ({
+      ...publicHomework(item), className: classNames.get(String(item.batchId)),
+      submission: byHomework.get(String(item._id)),
+    })),
   }))
 })
 
