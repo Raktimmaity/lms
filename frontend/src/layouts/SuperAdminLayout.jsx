@@ -46,7 +46,7 @@ export default function SuperAdminLayout() {
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-border bg-white p-5 lg:flex">
         <Link to={`${root}/dashboard`} className="mb-8 flex min-h-11 items-center gap-3 font-bold">
           <span className="grid size-10 place-items-center rounded-xl bg-primary-dark text-white"><GraduationCap aria-hidden="true" size={23} /></span>
-          English Tuition
+          Lexora
         </Link>
         <nav aria-label="Administration" className="space-y-1">{links.map((item) => <NavigationLink key={item.path} item={item} />)}</nav>
       </aside>

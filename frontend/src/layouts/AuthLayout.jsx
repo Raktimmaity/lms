@@ -17,7 +17,7 @@ export default function AuthLayout({ children }) {
           <BookOpen className="absolute bottom-3 size-6" strokeWidth={1.7} />
           <GraduationCap className="absolute top-2.5 size-8 bg-surface" strokeWidth={1.7} />
         </div>
-        <p className="text-3xl font-bold tracking-tight sm:text-4xl">English Tuition</p>
+        <p className="text-3xl font-bold tracking-tight sm:text-4xl">Lexora</p>
         <p className="mt-2 text-sm font-medium tracking-wide">Learn • Practise • Improve</p>
       </header>
       {children}

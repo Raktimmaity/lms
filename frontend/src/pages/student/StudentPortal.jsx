@@ -1,4 +1,4 @@
-import { ArrowRight, Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, House, Leaf, Menu, UserRound, WalletCards } from 'lucide-react'
+import { ArrowRight, Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, House, Leaf, UserRound, WalletCards } from 'lucide-react'
 import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { Action, Resource } from '../../components/admin/ui.jsx'
@@ -200,10 +200,9 @@ export default function StudentPortal() {
 
   return <div className="student-shell">
     <header className="student-top">
-      <button className="student-icon-button" type="button" aria-label="Open account menu" onClick={() => navigate('profile')}><Menu size={22} /></button>
       <button className="student-brand" type="button" onClick={() => navigate('home')}>
         <BookOpen size={29} fill="#43c0bf" color="#077978" aria-hidden="true" />
-        <span className="min-w-0"><strong className="truncate">{subject} Tuition</strong><small>Student Portal</small></span>
+        <span className="min-w-0"><strong className="truncate">Lexora</strong><small>Student Portal</small></span>
       </button>
       <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
     </header>

@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ClipboardPenLine,
-  Grid2X2, House, Layers3, LogOut, Menu, Plus, ReceiptText, Settings, Star, UsersRound, WalletCards, X,
+  Grid2X2, House, Layers3, LogOut, Plus, ReceiptText, Settings, Star, UsersRound, WalletCards, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -313,10 +313,9 @@ export default function OrganizationDashboard() {
 
   return <div className="org-app">
     <header className="org-top-bar">
-      <button type="button" onClick={() => setPanel('more')} aria-label="Open menu" className="org-icon-button"><Menu size={23} aria-hidden="true" /></button>
-      <button type="button" onClick={() => setPanel('details')} className="flex min-h-11 min-w-0 items-center justify-center gap-2 px-1 text-left" aria-label="View organization details">
+      <button type="button" onClick={() => setPanel('details')} className="flex min-h-11 min-w-0 items-center justify-start gap-2 justify-self-start px-1 text-left" aria-label="View organization details">
         <BookOpen size={29} strokeWidth={1.65} fill="#9b66e8" className="shrink-0 text-violet-800" aria-hidden="true" />
-        <span className="min-w-0"><span className="block truncate text-base leading-tight font-bold tracking-tight min-[390px]:text-lg">{organization?.primarySubject || 'English'} Tuition</span>
+        <span className="min-w-0"><span className="block truncate text-base leading-tight font-bold tracking-tight min-[390px]:text-lg">Lexora</span>
           <span className="block text-[.67rem] leading-tight text-primary-dark min-[390px]:text-xs">Organization Portal</span></span>
       </button>
       <button type="button" onClick={() => setPanel('alerts')} aria-label="Notifications" className="org-icon-button"><Bell size={23} aria-hidden="true" /></button>
