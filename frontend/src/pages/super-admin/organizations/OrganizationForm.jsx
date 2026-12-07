@@ -1,0 +1,94 @@
+import { optionsFor } from '../../../components/admin/options.js'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { z } from 'zod'
+import { Field } from '../../../components/admin/fields.jsx'
+import { organizationTypes, statuses, useSaveForm } from '../../../components/admin/forms.js'
+import { Action, PageHeader, Panel } from '../../../components/admin/ui.jsx'
+import PrimaryButton from '../../../components/common/PrimaryButton.jsx'
+
+const schema = z.object({
+  name: z.string().trim().min(1, 'Enter an organization name.').max(120),
+  type: z.enum(organizationTypes),
+  status: z.enum(statuses),
+  description: z.string().max(2000),
+  contactPerson: z.string().max(120),
+  email: z.union([z.email(), z.literal('')]),
+  mobile: z.string().trim().refine((value) => !value || /^\+?\d{7,15}$/.test(value.replace(/[ ()-]/g, '')), 'Enter a valid mobile number.'),
+  address: z.string().max(500),
+  logo: z.union([z.url({ protocol: /^https?$/ }).max(500), z.literal('')]),
+})
+
+const root = '/super-admin/organizations'
+const createSchema = schema.refine((values) => Boolean(values.mobile), {
+  path: ['mobile'], message: 'Enter a mobile number for the teacher login.',
+})
+const fields = [
+  { name: 'name', label: 'Organization name' },
+  { name: 'type', label: 'Organization type', options: optionsFor(organizationTypes) },
+  { name: 'contactPerson', label: 'Contact person' },
+  { name: 'email', label: 'Email', type: 'email' },
+  { name: 'mobile', label: 'Mobile', type: 'tel' },
+  { name: 'logo', label: 'Logo URL (optional)', type: 'url' },
+  { name: 'address', label: 'Address', multiline: true },
+  { name: 'description', label: 'Description', multiline: true },
+  { name: 'status', label: 'Status', options: optionsFor(statuses) },
+]
+
+function CredentialsDialog({ saved, onClose }) {
+  const dialog = useRef(null)
+
+  useEffect(() => {
+    const element = dialog.current
+    if (!element.open) element.showModal()
+  }, [])
+
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="credentials-title" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-border bg-white p-5 text-heading shadow-xl backdrop:bg-heading/50 sm:p-6">
+      <h2 id="credentials-title" className="text-xl font-bold">Teacher login created</h2>
+      <p className="mt-2 text-sm text-secondary wrap-anywhere">{saved.name}</p>
+      <dl className="mt-4 space-y-3 rounded-xl bg-background p-4 text-sm">
+        <div><dt className="font-medium text-secondary">Login ID</dt><dd className="mt-1 font-mono font-semibold">{saved.credentials.loginId}</dd></div>
+        <div><dt className="font-medium text-secondary">Temporary password</dt><dd className="mt-1 font-mono font-semibold">{saved.credentials.temporaryPassword}</dd></div>
+      </dl>
+      <p className="mt-4 text-sm text-secondary">Share these details privately. The teacher must change the password at first sign-in.</p>
+      {saved.status === 'INACTIVE' && <p className="mt-2 text-sm text-secondary">Activate this organization before the teacher can sign in.</p>}
+      <form method="dialog" className="mt-5 flex justify-end">
+        <Action type="submit" autoFocus>View organization</Action>
+      </form>
+    </dialog>
+  )
+}
+
+export default function OrganizationForm({ item }) {
+  const [saved, setSaved] = useState(null)
+  const navigate = useNavigate()
+  const defaults = Object.fromEntries(fields.map(({ name }) => [name, item?.[name] ?? '']))
+  defaults.type ||= 'PRIVATE_TUITION'
+  defaults.status ||= 'ACTIVE'
+  const { register, submit, formState: { errors, isSubmitting } } = useSaveForm({
+    defaults, schema: item ? schema : createSchema, path: item ? `/organizations/${item._id}` : '/organizations', method: item ? 'patch' : 'post',
+    redirect: (saved) => `${root}/${saved._id}`, message: item ? 'Organization updated.' : 'Organization created.',
+    onSaved: item ? undefined : setSaved,
+  })
+
+  return (
+    <>
+      <PageHeader title={item ? 'Edit organization' : 'Create organization'} />
+      <Panel className="max-w-3xl">
+        <form onSubmit={submit} noValidate>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {fields.map(({ name, ...field }) => <Field key={name} {...field} {...register(name)}
+              label={name === 'mobile' && !item ? 'Mobile number (teacher login ID)' : field.label} error={errors[name]?.message} />)}
+          </div>
+          {errors.root && <p className="mt-4 text-sm text-red-700" role="alert">{errors.root.message}</p>}
+          <div className="mt-6 flex flex-wrap gap-2">
+            <div className="min-w-36"><PrimaryButton type="submit" disabled={Boolean(saved)} loading={isSubmitting} loadingLabel="Saving…">Save organization</PrimaryButton></div>
+            <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>
+          </div>
+        </form>
+      </Panel>
+      {saved && <CredentialsDialog saved={saved} onClose={() => navigate(`${root}/${saved._id}`)} />}
+    </>
+  )
+}

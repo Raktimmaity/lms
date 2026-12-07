@@ -1,0 +1,23 @@
+import mongoose from 'mongoose'
+import { statuses } from './User.js'
+
+export const organizationTypes = ['PRIVATE_TUITION', 'SCHOOL', 'COACHING', 'ONLINE']
+export const tuitionTypes = ['PRIVATE_TUITION', 'COACHING', 'ONLINE']
+
+const schema = new mongoose.Schema({
+  name: { type: String, required: true },
+  organizationCode: { type: String, required: true, unique: true },
+  type: { type: String, required: true, enum: organizationTypes },
+  logo: String,
+  description: String,
+  contactPerson: String,
+  email: String,
+  mobile: String,
+  address: String,
+  status: { type: String, enum: statuses, default: 'ACTIVE' },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  teacherAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', unique: true, sparse: true },
+  scheduleRevision: { type: Number, default: 0, select: false },
+}, { timestamps: true })
+
+export default mongoose.model('Organization', schema)

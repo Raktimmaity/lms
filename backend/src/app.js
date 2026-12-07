@@ -1,0 +1,37 @@
+import cookieParser from 'cookie-parser'
+import cors from 'cors'
+import express from 'express'
+import { rateLimit } from 'express-rate-limit'
+import helmet from 'helmet'
+import errorMiddleware from './middleware/errorMiddleware.js'
+import notFoundMiddleware from './middleware/notFoundMiddleware.js'
+import apiRoutes from './routes/index.js'
+import ApiError from './utils/ApiError.js'
+
+export default function createApp(env) {
+  const app = express()
+
+  app.disable('x-powered-by')
+  app.use(helmet())
+  app.use(cors({
+    origin: [env.CLIENT_URL],
+    credentials: true,
+  }))
+
+  app.use('/api', rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (req, res, next) => next(new ApiError(429, 'Too many requests. Try again later.')),
+  }))
+  app.use(express.json({ limit: '100kb' }))
+  app.use(express.urlencoded({ extended: false, limit: '100kb' }))
+  app.use(cookieParser())
+
+  app.use('/api', apiRoutes(env))
+  app.use(notFoundMiddleware)
+  app.use(errorMiddleware)
+
+  return app
+}
