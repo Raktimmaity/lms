@@ -1,0 +1,199 @@
+import bcrypt from 'bcryptjs'
+import { Router } from 'express'
+import { z } from 'zod'
+import Batch from '../models/Batch.js'
+import Enrollment from '../models/Enrollment.js'
+import FeePayment from '../models/FeePayment.js'
+import Student from '../models/Student.js'
+import User from '../models/User.js'
+import ApiError from '../utils/ApiError.js'
+import ApiResponse from '../utils/ApiResponse.js'
+import { lockWorkspace, transaction } from '../utils/management.js'
+import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
+import { mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
+
+const router = Router()
+const studentSchema = z.strictObject({ name, mobile, batchId: objectId })
+const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
+const studentQuery = pageQuery.extend({ archived: z.enum(['true', 'false']).default('false') })
+const paymentSchema = z.strictObject({ billingMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) })
+const temporaryPassword = 'nopass'
+
+async function createStudentLogin(student, passwordHash, session) {
+  const linkedUser = student.userId
+    ? await User.findOne({ _id: student.userId, role: 'STUDENT' }).select('+tokenVersion').session(session)
+    : null
+  if (await User.exists({
+    ...(linkedUser && { _id: { $ne: linkedUser._id } }),
+    $or: [{ username: student.mobile }, { mobile: student.mobile }],
+  }).session(session)) {
+    throw new ApiError(409, 'This phone number is already used by another account. Enter a unique student phone number.')
+  }
+  const credentials = {
+    name: student.name, username: student.mobile, mobile: student.mobile, passwordHash,
+    status: 'ACTIVE', mustChangePassword: true,
+  }
+  if (linkedUser) {
+    linkedUser.set(credentials)
+    linkedUser.$inc('tokenVersion', 1)
+    await linkedUser.save({ session })
+  } else {
+    const [user] = await User.create([{ ...credentials, role: 'STUDENT' }], { session })
+    student.userId = user._id
+  }
+  await student.save({ session })
+  return { studentName: student.name, loginId: student.mobile, temporaryPassword }
+}
+
+router.get('/class-options', async (req, res) => {
+  const page = parse(pageQuery, req.query)
+  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE' }, page, 'name batchCode monthlyFee')
+  res.json(new ApiResponse('Active classes retrieved', classes))
+})
+
+router.get('/students', async (req, res) => {
+  const { archived, ...page } = parse(studentQuery, req.query)
+  const currentMonth = billingMonth()
+  const enrollments = await paginate(Enrollment, {
+    organizationId: req.organizationId,
+    billingEndedBefore: archived === 'true' ? { $ne: null } : null,
+  }, page)
+  const [payments] = await Promise.all([
+    FeePayment.find({
+      organizationId: req.organizationId,
+      enrollmentId: { $in: enrollments.items.map(({ _id }) => _id) },
+      billingMonth: { $lt: currentMonth },
+    }).select('enrollmentId billingMonth').lean(),
+    Enrollment.populate(enrollments.items, [
+      { path: 'studentId', match: { organizationId: req.organizationId }, select: 'name mobile userId status' },
+      { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
+    ]),
+  ])
+  const byEnrollment = Map.groupBy(payments, (payment) => String(payment.enrollmentId))
+  const items = enrollments.items.map((item) => ({
+    ...item,
+    ...enrollmentFees(item, byEnrollment.get(String(item._id))?.map((payment) => payment.billingMonth) ?? [], currentMonth),
+  }))
+  res.json(new ApiResponse('Students retrieved', { ...enrollments, items, billingMonth: currentMonth }))
+})
+
+router.post('/students', async (req, res) => {
+  const values = parse(studentSchema, req.body)
+  const studentName = values.name.replace(/\s+/gu, ' ')
+  const firstBillingMonth = billingMonth()
+  const passwordHash = await bcrypt.hash(temporaryPassword, 12)
+
+  const result = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const batch = await Batch.findOne({ _id: values.batchId, organizationId, status: 'ACTIVE' }).session(session)
+    if (!batch) throw new ApiError(404, 'Select an active class in this organization.')
+
+    const identity = { organizationId, nameKey: studentName.normalize('NFKC').toLowerCase(), mobile: values.mobile }
+    const student = await Student.findOneAndUpdate(identity, { $setOnInsert: { name: studentName } }, {
+      session, upsert: true, returnDocument: 'after', runValidators: true,
+    })
+    if (student.status === 'BLOCKED') {
+      throw new ApiError(409, 'Unblock this student before enrolling them in a class.')
+    }
+    const restoring = student.status === 'DELETED'
+    const assignment = { organizationId, studentId: student._id, batchId: batch._id }
+    const previous = await Enrollment.findOne(assignment).session(session)
+    if (previous && !previous.billingEndedBefore) {
+      throw new ApiError(409, 'This student is already enrolled in that class.')
+    }
+    if (batch.maxStudents && await Enrollment.countDocuments({
+      organizationId, batchId: batch._id, billingEndedBefore: null,
+    }).session(session) >= batch.maxStudents) {
+      throw new ApiError(409, 'That class has reached its student limit.')
+    }
+
+    const enrollment = previous ?? new Enrollment({
+      ...assignment, monthlyFee: toPaise(batch.monthlyFee ?? 0) / 100, firstBillingMonth,
+    })
+    if (previous) {
+      if (previous.billingEndedBefore < firstBillingMonth) {
+        enrollment.billingGaps.push({ from: previous.billingEndedBefore, before: firstBillingMonth })
+      }
+      enrollment.billingEndedBefore = undefined
+    }
+    await enrollment.save({ session })
+
+    if (restoring) student.status = 'ACTIVE'
+    const credentials = restoring || !student.userId ? await createStudentLogin(student, passwordHash, session) : undefined
+    return { ...enrollment.toJSON(), credentials, restored: restoring }
+  })
+
+  res.status(201).json(new ApiResponse('Student enrolled. Monthly fee set from the class rate.', result))
+})
+
+router.post('/students/:studentId/login', async (req, res) => {
+  const id = parse(objectId, req.params.studentId)
+  const passwordHash = await bcrypt.hash(temporaryPassword, 12)
+  const credentials = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const student = await Student.findOne({ _id: id, organizationId, status: { $nin: ['BLOCKED', 'DELETED'] } }).session(session)
+    if (!student) throw new ApiError(404, 'Student not found.')
+    if (student.userId) throw new ApiError(409, 'This student already has a login.')
+    return createStudentLogin(student, passwordHash, session)
+  })
+  res.status(201).json(new ApiResponse('Student login created', credentials))
+})
+
+async function updateStudentStatus(req, res, status) {
+  const id = parse(objectId, req.params.studentId)
+  await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const student = await Student.findOne({ _id: id, organizationId, status: { $ne: 'DELETED' } }).session(session)
+    if (!student) throw new ApiError(404, 'Student not found.')
+    student.status = status
+    await student.save({ session })
+    if (student.userId) {
+      await User.updateOne({ _id: student.userId, role: 'STUDENT' }, {
+        $set: { status: status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE' },
+        $inc: { tokenVersion: 1 },
+      }, { session })
+    }
+    if (status === 'DELETED') {
+      await Enrollment.updateMany({ organizationId, studentId: id, billingEndedBefore: null }, {
+        $set: { billingEndedBefore: billingMonth() },
+      }, { session })
+    }
+  })
+  res.json(new ApiResponse(status === 'DELETED' ? 'Student deleted' : 'Student status updated', { status }))
+}
+
+router.patch('/students/:studentId/status', (req, res) => {
+  const { status } = parse(z.strictObject({ status: z.enum(['ACTIVE', 'BLOCKED']) }), req.body)
+  return updateStudentStatus(req, res, status)
+})
+
+router.delete('/students/:studentId', (req, res) => updateStudentStatus(req, res, 'DELETED'))
+
+router.post('/students/:enrollmentId/payments', async (req, res) => {
+  const enrollmentId = parse(objectId, req.params.enrollmentId)
+  const { billingMonth: period } = parse(paymentSchema, req.body)
+  const payment = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const enrollment = await Enrollment.findOne({ _id: enrollmentId, organizationId }).session(session)
+    if (!enrollment) throw new ApiError(404, 'Enrollment not found.')
+
+    const paidAt = new Date()
+    const collectionMonth = billingMonth(paidAt)
+    const amountPaise = toPaise(enrollment.monthlyFee)
+    if (!amountPaise || period >= collectionMonth || !isEnrollmentMonth(enrollment, period)) {
+      throw new ApiError(400, 'There is no fee due for that month.')
+    }
+    const charge = { organizationId, enrollmentId, billingMonth: period }
+    if (await FeePayment.exists(charge).session(session)) {
+      throw new ApiError(409, 'Payment for this month is already recorded.')
+    }
+    const [created] = await FeePayment.create([{
+      ...charge, amountPaise, collectionMonth, paidAt, recordedBy: req.user._id,
+    }], { session })
+    return created
+  })
+
+  res.status(201).json(new ApiResponse('Payment recorded', payment))
+})
+
+export default router

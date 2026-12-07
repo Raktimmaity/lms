@@ -1,0 +1,280 @@
+.student-shell {
+  --student-width: 30rem;
+  min-height: 100dvh;
+  max-width: var(--student-width);
+  margin-inline: auto;
+  color: #151338;
+  background: radial-gradient(ellipse at top right, #fdfbff, #f5f5fc 58%, #f8f7ff);
+  box-shadow: 0 0 3rem #21397313;
+}
+
+.student-top {
+  display: grid;
+  min-height: calc(58px + env(safe-area-inset-top));
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  padding: env(safe-area-inset-top) max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
+}
+
+.student-brand {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.student-brand strong, .student-brand small {
+  display: block;
+  line-height: 1.2;
+}
+
+.student-brand small { color: #48477e; font-size: .72rem; }
+
+.student-icon-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.student-icon-button:hover { background: #e9ecfc; }
+
+.student-main {
+  padding: 3px max(9px, env(safe-area-inset-right)) calc(5rem + env(safe-area-inset-bottom)) max(9px, env(safe-area-inset-left));
+}
+
+.student-greeting {
+  position: relative;
+  display: flex;
+  min-height: 83px;
+  align-items: flex-start;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 8px 23% 6px 5px;
+}
+
+.student-greeting-art {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: 27%;
+  max-width: 121px;
+  height: 75px;
+  border-radius: 80% 50% 0 0;
+  background: radial-gradient(ellipse at 80% 40%, #faf3d9, #e7f8ec 65%, #b5ebd9 92%);
+}
+
+.student-art-book {
+  position: absolute;
+  right: 6%;
+  bottom: 9%;
+  width: 49%;
+  height: 83%;
+  padding-top: 18%;
+  rotate: 9deg;
+  border-radius: 5px;
+  color: white;
+  background: linear-gradient(120deg, #3a5ecc, #283792);
+  box-shadow: inset -4px -2px #c3d6ff, inset -6px -4px #233580, 1px 3px 4px #17386855;
+  text-align: center;
+  font-size: clamp(.44rem, 2vw, .62rem);
+  font-weight: 700;
+}
+
+.student-leaf {
+  position: absolute;
+  left: 13%;
+  top: 16%;
+  width: 24%;
+  height: auto;
+  rotate: -66deg;
+  color: #27945c;
+  fill: #62d497;
+}
+
+.student-leaf-two { left: 29%; top: 32%; rotate: -8deg; }
+
+.student-plant-pot {
+  position: absolute;
+  left: 21%;
+  bottom: 13%;
+  width: 24%;
+  height: 33%;
+  clip-path: polygon(0 0, 100% 0, 84% 100%, 17% 100%);
+  border-top: 4px solid #ffcc4c;
+  background: linear-gradient(90deg, #ffd368, #f7981f);
+}
+
+.student-upcoming {
+  position: relative;
+  isolation: isolate;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  min-height: 122px;
+  padding: 13px min(20%, 72px) 15px 16px;
+  border-radius: 19px;
+  color: white;
+  background: linear-gradient(130deg, #2e72ec, #4932c4 63%, #3322a5);
+  box-shadow: inset 0 0 0 1px #4338b633, 0 4px 6px #293eb129;
+  text-align: left;
+  cursor: pointer;
+}
+
+.student-upcoming::before {
+  position: absolute;
+  z-index: -1;
+  right: -10%;
+  top: -5%;
+  width: 52%;
+  height: 158%;
+  rotate: 28deg;
+  border-radius: 48%;
+  background: linear-gradient(145deg, #9775ef50, #493abc33);
+  content: "";
+}
+
+.student-upcoming-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 100px;
+  padding: 3px 8px;
+  color: #1c2065;
+  background: #f1f5ff;
+  font-size: .69rem;
+  font-weight: 700;
+}
+
+.student-upcoming-art {
+  position: absolute;
+  z-index: -1;
+  right: 5%;
+  top: 9%;
+  width: 25%;
+  max-width: 96px;
+  height: auto;
+  rotate: 13deg;
+  color: #b3a1ff50;
+}
+
+.student-upcoming-arrow {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  color: #3834b9;
+  background: #fff;
+}
+
+.student-topic, .student-fee-tile {
+  display: flex;
+  min-width: 0;
+  min-height: 68px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: 1px solid var(--tile-border, #dce8fc);
+  border-radius: 15px;
+  background: var(--tile-background, #eaf4ff);
+  text-align: center;
+  font-size: clamp(.67rem, 2.9vw, .8rem);
+  line-height: 1.1;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.student-topic svg, .student-fee-tile svg { color: var(--tile-ink, #0666d0); }
+.student-fee-tile { width: min(42%, 9rem); gap: 5px; }
+.student-fee-tile strong { color: #076a4b; }
+.student-tone-blue { --tile-border: #cbe1ff; --tile-background: #e9f3ff; --tile-ink: #086cdf; }
+.student-tone-purple { --tile-border: #e3d6fc; --tile-background: #f1eafd; --tile-ink: #733be5; }
+.student-tone-orange { --tile-border: #ffe5cc; --tile-background: #fff5eb; --tile-ink: #c85a00; }
+.student-tone-green { --tile-border: #d0eddf; --tile-background: #ebf8f0; --tile-ink: #07874d; }
+.student-tone-pink { --tile-border: #fad8ee; --tile-background: #fbeef8; --tile-ink: #cc167b; }
+
+.student-word {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 13px 16px;
+  border-radius: 17px;
+  background: linear-gradient(140deg, #e7f6ed, #e0f3ed);
+}
+
+.student-word::after {
+  position: absolute;
+  z-index: -1;
+  right: -6%;
+  bottom: -29%;
+  width: 30%;
+  height: 75%;
+  rotate: -24deg;
+  border-radius: 50% 80% 70% 60%;
+  background: radial-gradient(ellipse at top right, #a7e9b7, #d0f3e78c);
+  content: "";
+}
+
+.student-panel {
+  border: 1px solid #e7eafa;
+  border-radius: 16px;
+  padding: 12px 14px;
+  background: #fff;
+  box-shadow: 0 2px 4px #1d387b09;
+}
+
+.student-page-title {
+  padding: 5px 3px;
+  font-size: 1.25rem;
+  font-weight: 750;
+}
+
+.student-bottom {
+  position: fixed;
+  z-index: 20;
+  inset-inline: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: space-around;
+  gap: 2px;
+  max-width: var(--student-width);
+  min-height: 63px;
+  margin-inline: auto;
+  padding: 3px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  border-top: 1px solid #e8e9f2;
+  background: #fcfcff;
+}
+
+.student-bottom button {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  align-content: center;
+  justify-items: center;
+  gap: 3px;
+  border-radius: 11px;
+  color: #444765;
+  font-size: .7rem;
+  cursor: pointer;
+}
+
+.student-bottom button[aria-current="page"] { color: #074ba2; font-weight: 700; }
+.student-bottom button[aria-current="page"] svg { fill: #dcecff; }
+
+@media (min-width: 390px) {
+  .student-greeting { min-height: 93px; }
+  .student-topic { min-height: 74px; }
+}

@@ -23,7 +23,7 @@ const schema = new mongoose.Schema({
   schedule: [lesson],
   timezone: { type: String, default: 'Asia/Kolkata' },
   monthlyFee: { type: Number, min: 0, default: 0 },
-  maxStudents: { type: Number, min: 1, required: true },
+  maxStudents: { type: Number, min: 1 },
   status: { type: String, enum: statuses, default: 'ACTIVE' },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true })

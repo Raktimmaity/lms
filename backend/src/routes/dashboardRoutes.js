@@ -2,6 +2,7 @@ import { Router } from 'express'
 import Organization from '../models/Organization.js'
 import Batch from '../models/Batch.js'
 import User from '../models/User.js'
+import Student from '../models/Student.js'
 import ApiResponse from '../utils/ApiResponse.js'
 
 const router = Router()
@@ -15,7 +16,7 @@ router.get('/dashboard', async (_req, res) => {
     User.countDocuments({ role: 'TEACHER' }),
     Batch.countDocuments(),
     Batch.countDocuments({ status: 'ACTIVE' }),
-    User.countDocuments({ role: 'STUDENT' }),
+    Student.countDocuments({ status: { $ne: 'DELETED' } }),
     Organization.find().sort({ createdAt: -1 }).limit(5).select('name organizationCode type status createdAt').lean(),
     Batch.find().sort({ createdAt: -1 }).limit(5).select('name batchCode type status organizationId createdAt')
       .populate('organizationId', 'name').lean(),

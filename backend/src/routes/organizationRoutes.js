@@ -62,7 +62,7 @@ router.post('/', async (req, res) => {
     return created
   })
   res.set('Cache-Control', 'no-store')
-  res.status(201).json(new ApiResponse('Organization and teacher login created', {
+  res.status(201).json(new ApiResponse('Organization login created', {
     ...organization.toJSON(),
     credentials: { loginId, temporaryPassword },
   }))

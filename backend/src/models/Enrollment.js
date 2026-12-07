@@ -1,0 +1,20 @@
+import mongoose from 'mongoose'
+
+const schema = new mongoose.Schema({
+  organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
+  studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
+  batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batch', required: true },
+  monthlyFee: { type: Number, min: 0, required: true, immutable: true },
+  firstBillingMonth: { type: String, required: true, immutable: true },
+  billingEndedBefore: String,
+  billingGaps: [{
+    _id: false,
+    from: { type: String, required: true },
+    before: { type: String, required: true },
+  }],
+}, { timestamps: true })
+
+schema.index({ organizationId: 1, studentId: 1, batchId: 1 }, { unique: true })
+schema.index({ organizationId: 1, batchId: 1 })
+
+export default mongoose.model('Enrollment', schema)

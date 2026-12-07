@@ -34,25 +34,41 @@ const fields = z.strictObject({
   studentAccess: z.enum(['SELECTED_CLASSES', 'ORGANIZATION']).default('SELECTED_CLASSES'),
   schedule, timezone: z.literal('Asia/Kolkata').default('Asia/Kolkata'),
   monthlyFee: z.number().min(0).max(1000000).default(0),
-  maxStudents: z.number().int().min(1).max(10000),
+  maxStudents: z.number().int().min(1).max(10000).optional(),
   status: status.default('ACTIVE'),
 })
-const complete = fields.superRefine((value, context) => {
-  if (value.type !== 'GRAMMAR_SPECIAL' && (!value.className || !value.board)) {
-    context.addIssue({ code: 'custom', path: ['className'], message: 'Class and board are required for this batch type.' })
-  }
+const scheduledBatch = fields.superRefine((value, context) => {
   if (value.type === 'GRAMMAR_SPECIAL' && value.studentAccess === 'SELECTED_CLASSES' && !value.eligibleClasses.length) {
     context.addIssue({ code: 'custom', path: ['eligibleClasses'], message: 'Enter at least one eligible class.' })
   }
 })
+const complete = scheduledBatch.superRefine((value, context) => {
+  if (value.type !== 'GRAMMAR_SPECIAL' && (!value.className || !value.board)) {
+    context.addIssue({ code: 'custom', path: ['className'], message: 'Class and board are required for this batch type.' })
+  }
+  if (value.maxStudents === undefined) {
+    context.addIssue({ code: 'custom', path: ['maxStudents'], message: 'Enter the maximum number of students.' })
+  }
+})
+const workspaceFields = fields.omit({
+  organizationId: true, teacherId: true, className: true, board: true, maxStudents: true,
+})
+
+export function createWorkspaceBatch(body, workspace) {
+  const values = parse(workspaceFields, body)
+  return saveBatch(null, {
+    ...values, organizationId: String(workspace.organizationId), teacherId: String(workspace.userId),
+  }, workspace.userId, workspace)
+}
+
 const query = z.strictObject({
   ...paging, organizationId: objectId.optional(), type: type.optional(), status: status.optional(),
   className: z.string().trim().max(80).optional(),
 })
 
-async function saveBatch(id, changes, creator) {
+export async function saveBatch(id, changes, creator, workspace) {
   return transaction(async (session) => {
-    const original = id ? await Batch.findById(id).session(session) : null
+    const original = id ? await Batch.findOne({ _id: id, ...(workspace && { organizationId: workspace.organizationId }) }).session(session) : null
     if (id && !original) throw new ApiError(404, 'Batch not found.')
 
     const previous = original && Object.fromEntries(Object.keys(fields.shape).map((key) => {
@@ -61,13 +77,18 @@ async function saveBatch(id, changes, creator) {
       if (key === 'schedule') return [key, value.map((row) => row.toObject())]
       return [key, value]
     }))
-    const values = parse(complete, { ...previous, ...changes })
+    const schema = workspace || (original && original.maxStudents === undefined) ? scheduledBatch : complete
+    const values = parse(schema, { ...previous, ...changes })
     if (values.type !== 'GRAMMAR_SPECIAL') {
       values.eligibleClasses = []
       values.studentAccess = 'SELECTED_CLASSES'
     }
 
     const organization = await lockOrganization(values.organizationId, session)
+    if (workspace && (organization.status !== 'ACTIVE' ||
+      !(await Membership.exists({ organizationId: organization._id, userId: workspace.userId, status: 'ACTIVE' }).session(session)))) {
+      throw new ApiError(403, 'This organization is unavailable to your account.')
+    }
     if (organization.status !== 'ACTIVE' && (!original || values.status === 'ACTIVE')) {
       throw new ApiError(409, 'Select an active organization.')
     }

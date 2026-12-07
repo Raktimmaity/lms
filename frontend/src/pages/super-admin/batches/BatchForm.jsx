@@ -15,7 +15,7 @@ const lesson = z.object({
 }).refine(({ startTime, endTime }) => startTime < endTime, { path: ['endTime'], message: 'End time must be after start time.' })
 
 const classes = (value) => [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
-const schema = z.object({
+const fields = z.object({
   organizationId: z.string().min(1, 'Choose an organization.'),
   name: z.string().trim().min(1, 'Enter a batch name.').max(120),
   type: z.enum(batchTypes),
@@ -27,26 +27,33 @@ const schema = z.object({
   monthlyFee: z.coerce.number().min(0).max(1000000),
   maxStudents: z.coerce.number().int().min(1).max(10000),
   status: z.enum(statuses),
-}).superRefine((value, context) => {
-  if (value.type !== 'GRAMMAR_SPECIAL') {
+})
+
+function validateClass(value, context) {
+  if (value.type !== 'GRAMMAR_SPECIAL' && 'className' in value) {
     for (const field of ['className', 'board']) {
       if (!value[field]) context.addIssue({ code: 'custom', path: [field], message: 'This field is required.' })
     }
-  } else if (value.studentAccess === 'SELECTED_CLASSES') {
+  } else if (value.type === 'GRAMMAR_SPECIAL' && value.studentAccess === 'SELECTED_CLASSES') {
     const entries = classes(value.eligibleClasses)
     if (!entries.length || entries.length > 30 || entries.some((entry) => entry.length > 80)) {
       context.addIssue({ code: 'custom', path: ['eligibleClasses'], message: 'Enter 1–30 comma-separated class names.' })
     }
   }
-})
+}
+
+const schema = fields.superRefine(validateClass)
+const workspaceSchema = fields.omit({
+  className: true, board: true, maxStudents: true,
+}).superRefine(validateClass)
 
 const root = '/super-admin/batches'
 const slot = (weekday = 'MONDAY') => ({ weekday, startTime: '', endTime: '' })
 
-export default function BatchForm({ item, initialOrganization = '' }) {
-  const organizations = useCatalog('/organizations')
+export default function BatchForm({ item, initialOrganization = '', workspace, onSaved, onCancel }) {
+  const organizations = useCatalog(workspace ? null : '/organizations')
   const defaults = {
-    organizationId: item?.organizationId?._id ?? initialOrganization,
+    organizationId: workspace?._id ?? item?.organizationId?._id ?? initialOrganization,
     name: item?.name ?? '', type: item?.type ?? 'REGULAR',
     className: item?.className ?? '', board: item?.board ?? '', teacherId: item?.teacherId?._id ?? '',
     schedule: item?.schedule ?? [slot()], eligibleClasses: item?.eligibleClasses.join(', ') ?? '',
@@ -55,19 +62,21 @@ export default function BatchForm({ item, initialOrganization = '' }) {
   }
 
   function allowsFees(id) {
+    if (workspace) return workspace.type !== 'SCHOOL'
     return organizations.data?.some((organization) => organization._id === id && organization.type !== 'SCHOOL')
   }
 
   const { register, control, getValues, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    defaults, schema, method: item ? 'patch' : 'post',
-    path: item ? `/batches/${item._id}` : '/batches',
-    payload: (values) => ({
+    defaults, schema: workspace ? workspaceSchema : schema, method: item ? 'patch' : 'post',
+    path: workspace ? `/organization/workspaces/${workspace._id}/batches` : item ? `/batches/${item._id}` : '/batches',
+    payload: ({ organizationId, teacherId, ...values }) => ({
       ...values,
-      teacherId: values.teacherId || null,
+      ...(!workspace && { organizationId, teacherId: teacherId || null }),
       eligibleClasses: values.type === 'GRAMMAR_SPECIAL' ? classes(values.eligibleClasses) : [],
-      monthlyFee: allowsFees(values.organizationId) ? values.monthlyFee : 0,
+      monthlyFee: allowsFees(organizationId) ? values.monthlyFee : 0,
     }),
-    redirect: (saved) => `${root}/${saved._id}`, message: item ? 'Batch updated.' : 'Batch created.',
+    redirect: (saved) => `${root}/${saved._id}`, onSaved,
+    message: workspace ? 'Class created.' : item ? 'Batch updated.' : 'Batch created.',
   })
 
   const organizationId = useWatch({ control, name: 'organizationId' })
@@ -75,7 +84,7 @@ export default function BatchForm({ item, initialOrganization = '' }) {
   const studentAccess = useWatch({ control, name: 'studentAccess' })
   const grammar = type === 'GRAMMAR_SPECIAL'
   const schedule = useFieldArray({ name: 'schedule', control })
-  const teachers = useCatalog(organizationId && `/teachers?organizationId=${organizationId}&membershipStatus=ACTIVE`)
+  const teachers = useCatalog(!workspace && organizationId && `/teachers?organizationId=${organizationId}&membershipStatus=ACTIVE`)
   const orgField = register('organizationId', {
     onChange: () => setValue('teacherId', ''),
   })
@@ -95,20 +104,22 @@ export default function BatchForm({ item, initialOrganization = '' }) {
 
   return (
     <>
-      <PageHeader title={item ? 'Edit batch' : 'Create batch'} />
+      <PageHeader title={workspace ? 'Create class' : item ? 'Edit batch' : 'Create batch'} />
       <Resource resource={organizations}>
         <Panel className="max-w-4xl">
           <form onSubmit={submit} noValidate className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Organization" {...orgField} options={recordsFor(eligibleOrganizations, 'Select organization')} error={errors.organizationId?.message} />
-              <Field label="Batch name" {...register('name')} error={errors.name?.message} />
-              <Field label="Batch type" {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />
+              {!workspace && <Field label="Organization" {...orgField} options={recordsFor(eligibleOrganizations, 'Select organization')} error={errors.organizationId?.message} />}
+              <Field label={workspace ? 'Class name' : 'Batch name'} {...register('name')} error={errors.name?.message} />
+              <Field label={workspace ? 'Class type' : 'Batch type'} {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />
               <Field label="Status" {...register('status')} options={optionsFor(statuses)} error={errors.status?.message} />
-              <Field label={grammar ? 'Class (optional)' : 'Class'} {...register('className')} error={errors.className?.message} />
-              <Field label={grammar ? 'Board (optional)' : 'Board'} {...register('board')} error={errors.board?.message} />
-              <Field label="Teacher" disabled={!organizationId || teachers.loading || Boolean(teachers.error)} {...register('teacherId')} options={recordsFor(eligibleTeachers, teachers.loading ? 'Loading teachers…' : 'Unassigned')} error={errors.teacherId?.message} />
-              <Field label="Maximum students" type="number" min="1" {...register('maxStudents')} error={errors.maxStudents?.message} />
-              {allowsFees(organizationId) && <Field label="Monthly fee (₹)" type="number" min="0" step="0.01" {...register('monthlyFee')} error={errors.monthlyFee?.message} />}
+              {!workspace && <>
+                <Field label={grammar ? 'Class (optional)' : 'Class'} {...register('className')} error={errors.className?.message} />
+                <Field label={grammar ? 'Board (optional)' : 'Board'} {...register('board')} error={errors.board?.message} />
+                <Field label="Teacher" disabled={!organizationId || teachers.loading || Boolean(teachers.error)} {...register('teacherId')} options={recordsFor(eligibleTeachers, teachers.loading ? 'Loading teachers…' : 'Unassigned')} error={errors.teacherId?.message} />
+                <Field label="Maximum students" type="number" min="1" {...register('maxStudents')} error={errors.maxStudents?.message} />
+              </>}
+              {allowsFees(organizationId) && <Field label={workspace ? 'Monthly fee per student (₹)' : 'Monthly fee (₹)'} type="number" min="0" step="0.01" {...register('monthlyFee')} error={errors.monthlyFee?.message} />}
               {grammar && <>
                 <Field label="Student access" {...register('studentAccess')} options={[
                   { value: 'SELECTED_CLASSES', label: 'Selected classes in this organization' },
@@ -130,8 +141,8 @@ export default function BatchForm({ item, initialOrganization = '' }) {
             </fieldset>
             {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
             <div className="flex flex-wrap gap-2">
-              <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save batch</PrimaryButton></div>
-              <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>
+              <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">{workspace ? 'Save class' : 'Save batch'}</PrimaryButton></div>
+              {workspace ? <Action quiet onClick={onCancel}>Cancel</Action> : <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>}
             </div>
           </form>
         </Panel>

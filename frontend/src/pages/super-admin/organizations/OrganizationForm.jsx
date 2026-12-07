@@ -21,7 +21,7 @@ const schema = z.object({
 
 const root = '/super-admin/organizations'
 const createSchema = schema.refine((values) => Boolean(values.mobile), {
-  path: ['mobile'], message: 'Enter a mobile number for the teacher login.',
+  path: ['mobile'], message: 'Enter a mobile number for the organization login.',
 })
 const fields = [
   { name: 'name', label: 'Organization name' },
@@ -45,14 +45,14 @@ function CredentialsDialog({ saved, onClose }) {
 
   return (
     <dialog ref={dialog} onClose={onClose} aria-labelledby="credentials-title" className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-border bg-white p-5 text-heading shadow-xl backdrop:bg-heading/50 sm:p-6">
-      <h2 id="credentials-title" className="text-xl font-bold">Teacher login created</h2>
+      <h2 id="credentials-title" className="text-xl font-bold">Organization login created</h2>
       <p className="mt-2 text-sm text-secondary wrap-anywhere">{saved.name}</p>
       <dl className="mt-4 space-y-3 rounded-xl bg-background p-4 text-sm">
         <div><dt className="font-medium text-secondary">Login ID</dt><dd className="mt-1 font-mono font-semibold">{saved.credentials.loginId}</dd></div>
         <div><dt className="font-medium text-secondary">Temporary password</dt><dd className="mt-1 font-mono font-semibold">{saved.credentials.temporaryPassword}</dd></div>
       </dl>
-      <p className="mt-4 text-sm text-secondary">Share these details privately. The teacher must change the password at first sign-in.</p>
-      {saved.status === 'INACTIVE' && <p className="mt-2 text-sm text-secondary">Activate this organization before the teacher can sign in.</p>}
+      <p className="mt-4 text-sm text-secondary">Use these details on the login page. The password must be changed at first sign-in.</p>
+      {saved.status === 'INACTIVE' && <p className="mt-2 text-sm text-secondary">Activate this organization to enable its login.</p>}
       <form method="dialog" className="mt-5 flex justify-end">
         <Action type="submit" autoFocus>View organization</Action>
       </form>
@@ -79,7 +79,7 @@ export default function OrganizationForm({ item }) {
         <form onSubmit={submit} noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
             {fields.map(({ name, ...field }) => <Field key={name} {...field} {...register(name)}
-              label={name === 'mobile' && !item ? 'Mobile number (teacher login ID)' : field.label} error={errors[name]?.message} />)}
+              label={name === 'mobile' && !item ? 'Mobile number (organization login ID)' : field.label} error={errors[name]?.message} />)}
           </div>
           {errors.root && <p className="mt-4 text-sm text-red-700" role="alert">{errors.root.message}</p>}
           <div className="mt-6 flex flex-wrap gap-2">

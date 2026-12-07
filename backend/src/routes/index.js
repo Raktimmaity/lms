@@ -6,6 +6,8 @@ import batchRoutes from './batchRoutes.js'
 import dashboardRoutes from './dashboardRoutes.js'
 import healthRoutes from './healthRoutes.js'
 import organizationRoutes from './organizationRoutes.js'
+import organizationWorkspaceRoutes from './organizationWorkspaceRoutes.js'
+import studentPortalRoutes from './studentPortalRoutes.js'
 import teacherRoutes from './teacherRoutes.js'
 
 export default function apiRoutes(env) {
@@ -17,6 +19,8 @@ export default function apiRoutes(env) {
   router.use('/health', healthRoutes)
   router.use('/auth', authRoutes(session))
   router.use('/organizations', admin, organizationRoutes)
+  router.use('/organization', session.authenticate, authorize('TEACHER'), requirePasswordChanged, requireCsrf, organizationWorkspaceRoutes)
+  router.use('/student', session.authenticate, authorize('STUDENT'), requirePasswordChanged, studentPortalRoutes)
   router.use('/teachers', admin, teacherRoutes)
   router.use('/batches', admin, batchRoutes)
   router.use('/super-admin', admin, dashboardRoutes)

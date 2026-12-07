@@ -18,5 +18,5 @@ export function homeFor(user) {
   if (!user) return '/login'
   if (user.mustChangePassword) return '/change-password'
   if (user.role === 'SUPER_ADMIN') return '/super-admin/dashboard'
-  return user.role === 'TEACHER' ? '/teacher' : '/student'
+  return user.role === 'TEACHER' ? '/organization/dashboard' : '/student'
 }
