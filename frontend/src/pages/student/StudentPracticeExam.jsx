@@ -254,9 +254,13 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, onReload }
 export default function StudentPracticeExam({ classTest = false }) {
   const { lessonId, homeworkId } = useParams()
   const [query] = useSearchParams()
+  const fromHome = query.get('from') === 'home'
+  const fromScores = classTest && query.get('from') === 'scores'
   const returnView = query.get('from') === 'learn' ? 'learn' : 'classes'
-  const backTo = classTest ? '/student' : `/student?view=${homeworkId ? 'homework' : returnView}`
-  const backLabel = classTest ? 'Back to dashboard' : homeworkId ? 'Back to homework' : 'Back to lessons'
+  const backTo = fromScores ? '/student?view=scores' : classTest || fromHome
+    ? '/student' : `/student?view=${homeworkId ? 'homework' : returnView}`
+  const backLabel = fromScores ? 'Back to exam scores' : classTest || fromHome
+    ? 'Back to dashboard' : homeworkId ? 'Back to homework' : 'Back to lessons'
   const endpoint = homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`
   const exam = useResource(endpoint)
 

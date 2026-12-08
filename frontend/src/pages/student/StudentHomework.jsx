@@ -4,22 +4,15 @@ import { Action, Resource } from '../../components/admin/ui.jsx'
 import FileTypeIcon from '../../components/common/FileTypeIcon.jsx'
 import { HomeworkAttachments, HomeworkFileViewer, HomeworkUpload } from '../../components/common/HomeworkFiles.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
+import { homeworkStatus, homeworkToday } from './homeworkStatus.js'
 
 const filters = ['All', 'Pending', 'Submitted', 'Overdue']
-const dateParts = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Kolkata' })
 const statusColors = {
   Pending: 'bg-yellow-100 text-yellow-900',
   Submitted: 'bg-emerald-100 text-emerald-800',
   Checked: 'bg-emerald-100 text-emerald-800',
   'Auto submitted': 'bg-amber-100 text-amber-900',
   Overdue: 'bg-red-100 text-red-800',
-}
-
-function homeworkStatus(assignment, today) {
-  if (assignment.submission?.autoSubmitted) return 'Auto submitted'
-  if (assignment.submission?.reviewedAt) return 'Checked'
-  if (assignment.submission) return 'Submitted'
-  return assignment.dueDate && assignment.dueDate < today ? 'Overdue' : 'Pending'
 }
 
 function AssignmentStatus({ status }) {
@@ -111,11 +104,10 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
   </dialog>
 }
 
-export default function StudentHomework({ resource }) {
-  const [filter, setFilter] = useState('All')
+export default function StudentHomework({ resource, initialFilter = 'All', submittedOnly = false }) {
+  const [filter, setFilter] = useState(submittedOnly ? 'Submitted' : initialFilter)
   const [selected, setSelected] = useState(null)
-  const parts = Object.fromEntries(dateParts.formatToParts(new Date()).map(({ type, value }) => [type, value]))
-  const today = `${parts.year}-${parts.month}-${parts.day}`
+  const today = homeworkToday()
   const assignments = resource.data?.homework ?? []
   const visible = assignments.filter((assignment) => {
     if (assignment.type === 'class-test') return false
@@ -124,14 +116,14 @@ export default function StudentHomework({ resource }) {
     return homeworkStatus(assignment, today) === filter
   })
 
-  return <section aria-labelledby="student-homework-title" className="space-y-3">
-    <h1 id="student-homework-title" className="student-page-title">Homework</h1>
-    <div role="group" aria-label="Filter homework by status" className="grid grid-cols-4 gap-1.5">
+  return <section aria-labelledby={submittedOnly ? 'student-submissions-title' : 'student-homework-title'} className="space-y-3">
+    {!submittedOnly && <h1 id="student-homework-title" className="student-page-title">Homework</h1>}
+    {!submittedOnly && <div role="group" aria-label="Filter homework by status" className="grid grid-cols-4 gap-1.5">
       {filters.map((label) => <button type="button" key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}
         className="min-h-11 rounded-xl border border-border bg-white px-1 text-xs font-semibold aria-pressed:border-primary-dark aria-pressed:bg-primary-dark aria-pressed:text-white min-[390px]:text-sm">
         {label}
       </button>)}
-    </div>
+    </div>}
     <Resource resource={resource}>
       {visible.length ? <ul className="space-y-2">
         {visible.map((assignment) => {
@@ -148,7 +140,8 @@ export default function StudentHomework({ resource }) {
           </li>
         })}
       </ul> : <p className="student-panel text-sm text-secondary">
-        {filter === 'All' ? 'No homework assigned yet.' : `No ${filter.toLowerCase()} homework.`}
+        {filter === 'All' ? 'No homework assigned yet.'
+          : filter === 'Submitted' ? 'No homework submitted yet.' : `No ${filter.toLowerCase()} homework.`}
       </p>}
     </Resource>
     {selected && <HomeworkDetails assignment={selected} status={homeworkStatus(selected, today)} onBack={() => setSelected(null)}

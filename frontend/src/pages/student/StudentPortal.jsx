@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, Trophy,
+import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, Ellipsis, Trophy,
   Clock3, GraduationCap, House, Leaf, LogOut, WalletCards } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -14,11 +14,30 @@ import { useResource } from '../../hooks/useResource.js'
 import { signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
 import { categories } from './categories.js'
+import { homeworkStatus, homeworkToday } from './homeworkStatus.js'
 import './studentPortal.css'
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' })
+const feeMonth = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const hour = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })
+const moreViews = [
+  { view: 'scores', label: 'Exam Scores', icon: Trophy },
+  { view: 'submissions', label: 'Submitted Homework', icon: ClipboardPenLine },
+  { view: 'fees', label: 'Fees', icon: WalletCards },
+  { view: 'profile', label: 'Profile', icon: CircleUserRound },
+]
+const studentViews = new Set(['classes', 'learn', 'homework', 'more', ...moreViews.map(({ view }) => view)])
+const feeStatuses = {
+  paid: { label: 'Paid', color: 'bg-emerald-100 text-emerald-800' },
+  pending: { label: 'Pending', color: 'bg-amber-100 text-amber-900' },
+  upcoming: { label: 'Upcoming', color: 'bg-blue-100 text-blue-800' },
+}
+
+function submittedExams(assignments = []) {
+  return assignments.filter(({ type, submission }) => type === 'class-test' && submission?.result)
+    .sort((a, b) => Date.parse(b.submission.createdAt) - Date.parse(a.submission.createdAt))
+}
 
 function formatTime(time) {
   const [hours, minutes] = time.split(':').map(Number)
@@ -51,11 +70,17 @@ function Greeting({ student, subject }) {
 }
 
 function Upcoming({ slot, onOpen }) {
-  return <button type="button" onClick={onOpen} className="student-upcoming">
+  const plan = slot.lessonPlan
+  return <button type="button" aria-haspopup="dialog" onClick={onOpen} className="student-upcoming">
     <GraduationCap className="student-upcoming-art" fill="currentColor" aria-hidden="true" />
     <span className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
-    <strong className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">{slot.name}</strong>
-    {slot.lessonPlan && <span className="mt-1 block text-xs wrap-anywhere">{slot.lessonPlan.topic}</span>}
+    <strong className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
+      {plan?.title ?? 'Lesson plan pending'}
+    </strong>
+    {plan && <span className="mt-2 block space-y-1 text-xs wrap-anywhere min-[390px]:text-sm">
+      <span className="block"><b>Chapter</b> {plan.chapter}</span>
+      <span className="block"><b>Topic</b> {plan.topic}</span>
+    </span>}
     <span className="mt-2 block text-xs min-[390px]:text-sm"><LessonDate value={slot.date} /> · {formatSlot(slot)}</span>
     <span className="student-upcoming-arrow"><ChevronRight size={22} aria-hidden="true" /></span>
   </button>
@@ -139,29 +164,34 @@ function DashboardClassTests({ tests }) {
 }
 
 function Home({ data, groups, onNavigate, onLearn, subject }) {
+  const [showUpcoming, setShowUpcoming] = useState(false)
   const word = data.resources.find(({ category }) => category === 'WORD_OF_DAY')
   const assignments = data.homework ?? []
-  const homeworkCount = assignments.filter(({ type }) => type !== 'class-test').length
+  const today = homeworkToday()
+  const homeworkCount = assignments.filter((assignment) => assignment.type !== 'class-test'
+    && homeworkStatus(assignment, today) === 'Pending').length
   const tests = useAvailableClassTests(assignments)
   const openTests = tests.filter(({ open }) => open).length
   const upcomingTests = tests.length - openTests
-  const recentTest = assignments.filter(({ type, submission }) => type === 'class-test' && submission?.result)
-    .sort((a, b) => Date.parse(b.submission.createdAt) - Date.parse(a.submission.createdAt))[0]
+  const [recentTest] = submittedExams(assignments)
   const score = recentTest?.submission.result
   return <div className="space-y-3">
     <Greeting student={data.student} subject={subject} />
-    {data.upcoming && <Upcoming slot={data.upcoming} onOpen={() => onNavigate('classes')} />}
-    <div className="flex flex-wrap gap-2">
-      {homeworkCount > 0 && <button type="button" onClick={() => onNavigate('homework')} className="student-quick-tile student-tone-pink">
+    {data.upcoming && <Upcoming slot={data.upcoming} onOpen={() => setShowUpcoming(true)} />}
+    {showUpcoming && data.upcoming &&
+      <UpcomingClassDetails slot={data.upcoming} fromHome onClose={() => setShowUpcoming(false)} />}
+    <div className="student-stats flex flex-wrap gap-2">
+      <button type="button" onClick={() => onNavigate('homework', 'Pending')} className="student-quick-tile student-tone-pink">
         <ClipboardPenLine size={24} aria-hidden="true" />
         <span className="text-xs font-semibold">Homework</span>
-        <strong className="text-sm text-pink-800">{homeworkCount} assigned</strong>
-      </button>}
-      {data.fees && <button type="button" onClick={() => onNavigate('fees')} className="student-quick-tile">
+        <strong className="text-sm text-pink-800">{homeworkCount} pending</strong>
+      </button>
+      <button type="button" disabled={!data.fees} onClick={() => onNavigate('fees')} className="student-quick-tile">
         <WalletCards size={24} aria-hidden="true" />
         <span className="text-xs font-semibold">Fees</span>
-        <strong className="text-sm text-emerald-800">{data.fees.pendingFees ? `${money.format(data.fees.pendingFees)} due` : 'Up to date'}</strong>
-      </button>}
+        <strong className="text-sm text-emerald-800">{data.fees?.pendingFees ? `${money.format(data.fees.pendingFees)} due`
+          : data.fees ? 'Up to date' : 'No fees'}</strong>
+      </button>
       {recentTest ? <Link to={`/student/class-tests/${recentTest._id}`} className="student-quick-tile student-tone-purple">
         <Trophy size={24} aria-hidden="true" />
         <span className="text-xs font-semibold">Recent Exam Score</span>
@@ -212,7 +242,7 @@ function LearningView({ resources, lessons, category, subject }) {
   </section>
 }
 
-function UpcomingClassDetails({ slot, onClose }) {
+function UpcomingClassDetails({ slot, onClose, fromHome = false }) {
   const dialog = useRef(null)
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
@@ -230,7 +260,7 @@ function UpcomingClassDetails({ slot, onClose }) {
   }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
     <div className="student-shell">
       <header className="student-top student-page-top sticky top-0 z-10">
-        <button type="button" className="student-icon-button" aria-label="Back to upcoming classes" onClick={close}>
+        <button type="button" className="student-icon-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={close}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
         <h2 id="student-class-details-title" className="font-bold">Class details</h2>
@@ -243,7 +273,6 @@ function UpcomingClassDetails({ slot, onClose }) {
             </span>
             <div className="min-w-0">
               <h3 className="text-xl leading-tight font-bold tracking-tight wrap-anywhere min-[420px]:text-2xl">{title}</h3>
-              {title !== slot.name && <p className="mt-1 text-sm font-medium text-blue-800 wrap-anywhere">{slot.name}</p>}
               {plan?.completedAt && <div className="mt-2"><LessonCompletionBadge /></div>}
             </div>
           </div>
@@ -286,7 +315,7 @@ function UpcomingClassDetails({ slot, onClose }) {
             </div>
           </section>
           <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`}
-            practicePath={`/student/practice/${plan._id}?from=classes`} inline />
+            practicePath={`/student/practice/${plan._id}?from=${fromHome ? 'home' : 'classes'}`} inline />
         </> : <p className="student-panel text-sm text-secondary">No lesson plan has been added for this class yet.</p>}
       </div>
     </div>
@@ -311,7 +340,9 @@ function ClassesView({ slots }) {
 }
 
 function FeesView({ fees }) {
-  return <section className="space-y-2"><h1 className="student-page-title">Fees</h1>
+  if (!fees) return <p className="student-panel text-sm text-secondary">No monthly fees are recorded.</p>
+
+  return <section aria-labelledby="student-fees-title" className="space-y-3">
     <div className="student-panel">
       <p className="text-sm font-semibold">Pending fees</p>
       <p className="mt-1 text-xl font-bold text-blue-800">{money.format(fees.pendingFees)}</p>
@@ -319,7 +350,68 @@ function FeesView({ fees }) {
         {fees.pendingFees ? 'Oldest due date' : 'Next due date'} {date.format(new Date(`${fees.nextDueDate}T00:00:00Z`))}
       </p>}
     </div>
+    <div className="student-panel space-y-2">
+      <h2 className="font-bold">Monthly fee status</h2>
+      {fees.history?.length ? <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm" aria-label="Monthly fee status">
+          <thead className="border-b border-border text-xs text-secondary">
+            <tr>
+              <th scope="col" className="py-2 pr-2">Month</th>
+              <th scope="col" className="py-2 pr-2 text-right">Amount</th>
+              <th scope="col" className="py-2 pl-2 text-right">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {fees.history.map(({ billingMonth, amount, status, enrollmentId, className }) => <tr key={`${enrollmentId}-${billingMonth}`}>
+              <th scope="row" className="py-2 pr-2 font-semibold">
+                {feeMonth.format(new Date(`${billingMonth}-01T00:00:00Z`))}
+                {className && <span className="block text-xs font-normal text-secondary wrap-anywhere">{className}</span>}
+              </th>
+              <td className="py-2 pr-2 text-right tabular-nums">{money.format(amount)}</td>
+              <td className="py-2 pl-2 text-right">
+                <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${feeStatuses[status].color}`}>
+                  {feeStatuses[status].label}
+                </span>
+              </td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div> : <p className="text-sm text-secondary">No monthly fee entries yet.</p>}
+    </div>
   </section>
+}
+
+function StudentMore({ onNavigate }) {
+  return <nav aria-label="More student options" className="space-y-2">
+    {moreViews.map(({ view, label, icon: Icon }) => <button key={view} type="button" onClick={() => onNavigate(view)}
+      className="student-panel flex min-h-14 w-full items-center gap-3 text-left font-semibold">
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-light text-primary-dark">
+        <Icon size={19} aria-hidden="true" />
+      </span>
+      <span className="flex-1">{label}</span>
+      <ChevronRight size={18} className="text-secondary" aria-hidden="true" />
+    </button>)}
+  </nav>
+}
+
+function ExamScores({ assignments }) {
+  const scores = submittedExams(assignments)
+  return scores.length ? <ul aria-label="Submitted exam scores" className="space-y-2">
+    {scores.map(({ _id, title, className, submission }) => <li key={_id}>
+      <Link to={`/student/class-tests/${_id}?from=scores`} className="student-panel flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="font-semibold wrap-anywhere">{title}</p>
+          <p className="text-xs text-secondary wrap-anywhere">
+            {className && `${className} · `}{date.format(new Date(submission.createdAt))}
+          </p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="font-bold tabular-nums text-primary-dark">{submission.result.score} / {submission.result.total}</p>
+          {submission.result.pendingGrading > 0 && <p className="text-xs text-secondary">Awaiting written marks</p>}
+        </div>
+      </Link>
+    </li>)}
+  </ul> : <p className="student-panel text-sm text-secondary">No exam scores yet.</p>
 }
 
 function studentInitials(name) {
@@ -354,11 +446,11 @@ function Profile({ data }) {
 export default function StudentPortal() {
   const resource = useResource('/student/portal')
   const [searchParams, setSearchParams] = useSearchParams()
-  const [view, setView] = useState(() => {
-    const page = searchParams.get('view')
-    return page === 'classes' || page === 'learn' ? page : 'home'
-  })
-  const [category, setCategory] = useState('')
+  const page = searchParams.get('view')
+  const view = studentViews.has(page) ? page : 'home'
+  const selection = searchParams.get('category')
+  const category = (view === 'learn' && Object.hasOwn(categories, selection))
+    || (view === 'homework' && selection === 'Pending') ? selection : ''
   const data = resource.data
   const subject = data?.organization.primarySubject || 'English'
   const lessonEntries = (data?.classes ?? []).flatMap(({ name, lessonPlans = [] }) =>
@@ -375,24 +467,25 @@ export default function StudentPortal() {
     ['learn', 'Learn', BookOpenText, Boolean(data?.resources.length || libraryLessons.length)],
     ['classes', 'Classes', CalendarDays, Boolean(data?.classes.length)],
     ['homework', 'Homework', ClipboardPenLine, true],
-    ['profile', 'Profile', CircleUserRound, true],
+    ['more', 'More', Ellipsis, true],
   ]
 
   function navigate(next, nextCategory = '') {
-    setCategory(nextCategory)
-    setView(next)
-    if (searchParams.has('view')) {
-      const params = new URLSearchParams(searchParams)
-      params.delete('view')
-      setSearchParams(params, { replace: true })
-    }
+    const params = new URLSearchParams(searchParams)
+    if (next === 'home') params.delete('view')
+    else params.set('view', next)
+    if (nextCategory) params.set('category', nextCategory)
+    else params.delete('category')
+    if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true })
     window.scrollTo(0, 0)
   }
 
-  const pageTitle = { classes: 'Upcoming Classes', profile: 'Profile' }[view]
+  const morePage = moreViews.find((item) => item.view === view)
+  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', more: 'More' }[view]
+  const backView = morePage ? 'more' : 'home'
   return <div className="student-shell">
     {pageTitle ? <header className="student-top student-page-top">
-      <button className="student-icon-button" type="button" aria-label="Back to home" onClick={() => navigate('home')}>
+      <button className="student-icon-button" type="button" aria-label={morePage ? 'Back to More' : 'Back to home'} onClick={() => navigate(backView)}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <h1 id={`student-${view}-title`} className="font-bold">{pageTitle}</h1>
@@ -404,18 +497,23 @@ export default function StudentPortal() {
       <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
     </header>}
     <main className="student-main">
-      {view === 'profile' ? <Profile data={data} /> : view === 'homework' ? <StudentHomework resource={resource} /> : <Resource resource={resource}>
+      {view === 'profile' ? <Profile data={data} /> : view === 'homework'
+        ? <StudentHomework key={category} resource={resource} initialFilter={category === 'Pending' ? 'Pending' : 'All'} />
+        : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
+        : view === 'more' ? <StudentMore onNavigate={navigate} />
+        : <Resource resource={resource}>
         {data && <>
           {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
           {view === 'learn' && <LearningView resources={data.resources} lessons={libraryLessons} category={category} subject={subject} />}
           {view === 'classes' && <ClassesView slots={upcomingSlots} />}
-          {view === 'fees' && data.fees && <FeesView fees={data.fees} />}
+          {view === 'fees' && <FeesView fees={data.fees} />}
+          {view === 'scores' && <ExamScores assignments={data.homework} />}
         </>}
       </Resource>}
     </main>
     <nav className="student-bottom" aria-label="Student navigation">
       {navigation.filter((item) => item[3]).map(([id, label, Icon]) => (
-        <PortalNavButton key={id} icon={Icon} label={label} active={view === id} onClick={() => navigate(id)} />
+        <PortalNavButton key={id} icon={Icon} label={label} active={view === id || (id === 'more' && Boolean(morePage))} onClick={() => navigate(id)} />
       ))}
     </nav>
   </div>

@@ -209,6 +209,28 @@
 
 .student-topic svg, .student-quick-tile svg { color: var(--tile-ink, #0666d0); }
 .student-quick-tile { width: min(42%, 9rem); gap: 5px; }
+.student-quick-tile:disabled { cursor: default; }
+
+@media (max-width: 639px) {
+  .student-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .student-stats .student-quick-tile {
+    width: 100%;
+    gap: 4px;
+    padding-inline: 3px;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .student-stats .student-quick-tile svg { width: 18px; height: 18px; }
+  .student-stats .student-quick-tile span { font-size: .625rem; line-height: 1.15; }
+  .student-stats .student-quick-tile strong { font-size: .6875rem; line-height: 1.15; }
+}
+
 .student-tone-blue { --tile-border: #cbe1ff; --tile-background: #e9f3ff; --tile-ink: #086cdf; }
 .student-tone-purple { --tile-border: #e3d6fc; --tile-background: #f1eafd; --tile-ink: #733be5; }
 .student-tone-orange { --tile-border: #ffe5cc; --tile-background: #fff5eb; --tile-ink: #c85a00; }

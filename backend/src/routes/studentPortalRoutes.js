@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { cacheRead } from '../middleware/readCache.js'
+import Batch from '../models/Batch.js'
 import FeePayment from '../models/FeePayment.js'
 import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
 import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js'
@@ -74,14 +75,15 @@ router.get('/portal', async (req, _res, next) => {
 
   const currentMonth = billingMonth()
   const { today, upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes, new Date(), Infinity)
-  const [resources, payments, plans, homework] = await Promise.all([
+  const feeEnrollments = enrollments.filter(({ monthlyFee }) => monthlyFee > 0)
+  const [resources, payments, plans, homework, feeClasses] = await Promise.all([
     classes.length ? StudyResource.find({
       organizationId, archivedAt: null, $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
     }).select('category title content createdAt').sort({ createdAt: -1, _id: -1 }).lean() : [],
-    FeePayment.find({
-      organizationId, enrollmentId: { $in: enrollments.map(({ _id }) => _id) },
+    feeEnrollments.length ? FeePayment.find({
+      organizationId, enrollmentId: { $in: feeEnrollments.map(({ _id }) => _id) },
       billingMonth: { $lt: currentMonth },
-    }).select('enrollmentId billingMonth').lean(),
+    }).select('enrollmentId billingMonth amountPaise').lean() : [],
     classes.length ? LessonPlan.find({
       organizationId, batchId: { $in: classes.map(({ _id }) => _id) },
       $or: [{ date: { $gte: today } }, ...lessonContentDetails.split(' ').map((field) => ({
@@ -91,16 +93,31 @@ router.get('/portal', async (req, _res, next) => {
     classes.length ? Homework.find({
       organizationId, deletedAt: null, batchId: { $in: classes.map(({ _id }) => _id) },
     }).select(homeworkDetails).sort({ createdAt: -1, _id: -1 }).lean() : [],
+    feeEnrollments.length ? Batch.find({
+      organizationId, _id: { $in: feeEnrollments.map(({ batchId }) => batchId) },
+    }).select('name').lean() : [],
   ])
 
   const paidByEnrollment = Map.groupBy(payments, ({ enrollmentId }) => String(enrollmentId))
-  const fees = enrollments.filter(({ monthlyFee }) => monthlyFee > 0).map((enrollment) => ({
-    monthlyFee: enrollment.monthlyFee,
-    ...enrollmentFees(enrollment, paidByEnrollment.get(String(enrollment._id))?.map((payment) => payment.billingMonth) ?? [], currentMonth),
-  }))
+  const feeClassNames = new Map(feeClasses.map(({ _id, name }) => [String(_id), name]))
+  const fees = feeEnrollments.map((enrollment) => {
+    const paid = new Map((paidByEnrollment.get(String(enrollment._id)) ?? [])
+      .map(({ billingMonth, amountPaise }) => [billingMonth, amountPaise / 100]))
+    const { feeHistory, ...summary } = enrollmentFees(enrollment, paid.keys(), currentMonth, true)
+    return {
+      ...summary,
+      feeHistory: feeHistory.map((item) => ({
+        ...item,
+        amount: paid.get(item.billingMonth) ?? item.amount,
+        enrollmentId: enrollment._id,
+        className: feeClassNames.get(String(enrollment.batchId)),
+      })),
+    }
+  })
   const feeSummary = fees.length ? {
     pendingFees: fees.reduce((total, fee) => total + Math.round(fee.pendingFees * 100), 0) / 100,
     nextDueDate: fees.map(({ nextFee }) => nextFee?.dueDate).filter(Boolean).sort()[0],
+    history: fees.flatMap(({ feeHistory }) => feeHistory).sort((a, b) => b.billingMonth.localeCompare(a.billingMonth)),
   } : null
 
   const byClass = Map.groupBy(plans.map(studentLessonSummary), ({ batchId }) => String(batchId))
