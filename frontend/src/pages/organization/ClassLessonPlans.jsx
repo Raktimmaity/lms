@@ -15,6 +15,7 @@ import { useCatalog, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
 import { HomeworkForm } from './Homework.jsx'
 import LessonContentFields, { maxMaterials } from './LessonContentFields.jsx'
+import { practiceQuestionsSchema } from './practiceQuestionsSchema.js'
 
 const dateLabel = new Intl.DateTimeFormat('en-IN', {
   weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
@@ -67,8 +68,6 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
   const [removed, setRemoved] = useState([])
   const materials = plan?.materials ?? []
   const slotsOn = (date) => sessions.filter((slot) => slot.date === date)
-  const prompt = z.string().trim().min(1, 'Enter a question.').max(500)
-  const answer = z.string().trim().min(1, 'Enter an answer.').max(250)
   const schema = z.object({
     date: z.iso.date('Choose a class date.'),
     startTime: z.string(),
@@ -80,10 +79,7 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel }) {
       title: z.string().trim().min(1, 'Enter the video title.').max(120),
       url: z.url({ protocol: /^https$/ }).max(2048),
     })).max(10),
-    questions: z.array(z.discriminatedUnion('type', [
-      z.object({ type: z.literal('mcq'), prompt, options: z.array(answer).length(4), correctOption: z.coerce.number().int().min(0).max(3) }),
-      z.object({ type: z.literal('fill'), prompt, answer }),
-    ])).max(20),
+    questions: practiceQuestionsSchema,
   }).superRefine(({ date, startTime }, context) => {
     if (plan) return
     const slots = slotsOn(date)

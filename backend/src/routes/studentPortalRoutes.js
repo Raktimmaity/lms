@@ -1,5 +1,4 @@
 import { Router } from 'express'
-import { z } from 'zod'
 import { cacheRead } from '../middleware/readCache.js'
 import FeePayment from '../models/FeePayment.js'
 import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
@@ -14,16 +13,11 @@ import { sendHomeworkFile } from '../utils/homeworkStorage.js'
 import { planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
+import { gradePractice, practiceQuestions, practiceSubmission } from '../utils/practice.js'
 import { objectId, parse } from '../utils/validation.js'
 import studentHomeworkRoutes from './studentHomeworkRoutes.js'
 
 const router = Router()
-const practiceSubmission = z.strictObject({
-  revision: z.string().max(40),
-  answers: z.record(objectId, z.union([z.number().int().min(0).max(3), z.string().trim().min(1).max(250)]))
-    .refine((answers) => Object.keys(answers).length <= 20, 'Too many answers submitted.'),
-})
-
 router.use('/homework', studentHomeworkRoutes)
 
 async function findStudentLesson(req, fields) {
@@ -58,7 +52,7 @@ router.get('/lesson-plans/:id/practice', async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice exam retrieved', {
     title: plan.title,
     revision,
-    questions: plan.questions.map(({ _id, type, prompt, options }) => ({ _id, type, prompt, options })),
+    questions: practiceQuestions(plan.questions),
   }))
 })
 
@@ -68,25 +62,8 @@ router.post('/lesson-plans/:id/practice', async (req, res) => {
   if (revision !== practice.revision) {
     throw new ApiError(409, 'This practice exam changed. Reopen it to get the latest questions.')
   }
-  const byId = new Map(practice.plan.questions.map((question) => [String(question._id), question]))
-  const normalize = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase()
-  const submitted = Object.keys(answers)
-  if (submitted.some((id) => !byId.has(id))) {
-    throw new ApiError(400, 'An answer does not match the practice exam.')
-  }
-  const review = [...byId].map(([questionId, question]) => {
-    const multipleChoice = question.type === 'mcq'
-    const correctAnswer = multipleChoice ? question.correctOption : question.answer
-    const answer = answers[questionId] ?? null
-    if (answer !== null && typeof answer !== (multipleChoice ? 'number' : 'string')) {
-      throw new ApiError(400, 'An answer does not match the practice exam.')
-    }
-    const correct = answer !== null && (multipleChoice ? answer === correctAnswer : normalize(answer) === normalize(correctAnswer))
-    return { questionId, answer, correctAnswer, correct }
-  })
-  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice exam graded', {
-    score: review.filter(({ correct }) => correct).length, total: review.length, answered: submitted.length, review,
-  }))
+  const result = gradePractice(practice.plan.questions, answers)
+  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice exam graded', result))
 })
 
 router.get('/portal', async (req, _res, next) => {
@@ -140,7 +117,7 @@ router.get('/portal', async (req, _res, next) => {
   const classNames = new Map(classes.map(({ _id, name }) => [String(_id), name]))
   const submissions = homework.length ? await HomeworkSubmission.find({
     organizationId, studentId: student._id, homeworkId: { $in: homework.map(({ _id }) => _id) },
-  }).select('homeworkId file remarks reviewedAt createdAt').lean() : []
+  }).select('homeworkId file remarks reviewedAt createdAt autoSubmitted result.score result.total').lean() : []
   const byHomework = new Map(submissions.map(({ homeworkId, file, ...item }) =>
     [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {

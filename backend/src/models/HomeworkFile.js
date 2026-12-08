@@ -14,6 +14,7 @@ export const lessonMaterialSchema = new mongoose.Schema({
 })
 
 export function homeworkFileDetails(file) {
+  if (!file) return null
   const { _id, format, name, size } = file
   return { _id, format, name, size }
 }

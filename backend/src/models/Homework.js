@@ -1,11 +1,12 @@
 import mongoose from 'mongoose'
 import { homeworkFileDetails, homeworkFileSchema } from './HomeworkFile.js'
+import { questionSchema } from './LessonPlan.js'
 
-export const homeworkDetails = 'batchId lessonPlanId lessonTitle chapter topic title instructions dueDate createdAt attachments'
+export const homeworkDetails = 'type batchId lessonPlanId lessonTitle chapter topic title instructions dueDate createdAt attachments'
 
 export function publicHomework(item) {
-  const value = item.toJSON?.() ?? item
-  return { ...value, attachments: (value.attachments ?? []).map(homeworkFileDetails) }
+  const { questions, attachments, ...details } = item.toJSON?.() ?? item
+  return { ...details, attachments: (attachments ?? []).map(homeworkFileDetails) }
 }
 
 const schema = new mongoose.Schema({
@@ -19,6 +20,8 @@ const schema = new mongoose.Schema({
   instructions: String,
   dueDate: String,
   attachments: [homeworkFileSchema],
+  type: { type: String, enum: ['file', 'practice'], default: 'file' },
+  questions: { type: [questionSchema], default: undefined },
   deletedAt: Date,
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true })

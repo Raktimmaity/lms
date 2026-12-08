@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ClipboardList } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Action, Resource } from '../../components/admin/ui.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
@@ -13,7 +13,7 @@ function answerLabel(question, answer) {
   return question.type === 'mcq' ? `${optionLabels[answer]} ${question.options[answer]}` : answer
 }
 
-function ExamResult({ result, questions, backTo }) {
+function ExamResult({ result, questions, backTo, backLabel }) {
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus() }, [])
   const reviewById = new Map((result.review ?? []).map((item) => [item.questionId, item]))
@@ -22,7 +22,9 @@ function ExamResult({ result, questions, backTo }) {
     <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm sm:p-8" aria-live="polite">
       <CheckCircle2 size={36} className="mx-auto text-emerald-700" aria-hidden="true" />
       <div>
-        <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">Exam submitted</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">
+          {result.autoSubmitted ? 'Auto submitted' : 'Exam submitted'}
+        </h2>
         <p className="mt-2 text-sm font-semibold text-slate-600">Your score</p>
         <p className="mt-1 text-4xl font-bold tabular-nums text-blue-900">{result.score} / {result.total}</p>
       </div>
@@ -30,7 +32,7 @@ function ExamResult({ result, questions, backTo }) {
         <div><dt className="text-slate-600">Answered</dt><dd className="font-bold">{result.answered}</dd></div>
         <div><dt className="text-slate-600">Unanswered</dt><dd className="font-bold">{result.total - result.answered}</dd></div>
       </dl>
-      <Action to={backTo}>Back to lessons</Action>
+      <Action to={backTo}>{backLabel}</Action>
     </section>
     {reviewById.size > 0 && <section aria-labelledby="exam-review-title" className="space-y-3">
       <h2 id="exam-review-title" className="px-1 text-lg font-bold">Answer review</h2>
@@ -61,12 +63,15 @@ function ExamResult({ result, questions, backTo }) {
   </div>
 }
 
-function ExamAttempt({ exam, endpoint, backTo, onReload }) {
+function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, onReload }) {
   const [current, setCurrent] = useState(0)
   const [answers, setAnswers] = useState({})
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
-  const [result, setResult] = useState(null)
+  const [result, setResult] = useState(exam.result ?? null)
+  const [autoSubmitting, setAutoSubmitting] = useState(false)
+  const inFlight = useRef(false)
+  const automaticAttempt = useRef(null)
   const questionHeading = useRef(null)
   const question = exam.questions[current]
   const validAnswers = Object.fromEntries(Object.entries(answers).filter(([, answer]) => typeof answer !== 'string' || answer.trim()))
@@ -82,26 +87,52 @@ function ExamAttempt({ exam, endpoint, backTo, onReload }) {
     setAnswers((currentAnswers) => ({ ...currentAnswers, [question._id]: answer }))
   }
 
-  async function submit() {
-    if (submitting) return
-    const remaining = total - answered
-    const confirmation = remaining === 0 ? 'Submit your exam?'
-      : `Submit your exam with ${remaining} unanswered ${remaining === 1 ? 'question' : 'questions'}?`
-    if (!window.confirm(confirmation)) return
+  async function submit(automatic = false) {
+    if (inFlight.current || result) return
+    const autoSubmitted = isHomework && (automatic || Boolean(automaticAttempt.current))
+    if (autoSubmitted) {
+      automaticAttempt.current ??= validAnswers
+      setAutoSubmitting(true)
+    } else {
+      const remaining = total - answered
+      const confirmation = remaining === 0 ? 'Submit your exam?'
+        : `Submit your exam with ${remaining} unanswered ${remaining === 1 ? 'question' : 'questions'}?`
+      if (!window.confirm(confirmation)) return
+    }
 
+    inFlight.current = true
     setSubmitting(true)
     setError(null)
     try {
-      setResult(await request(endpoint, { method: 'post', data: { answers: validAnswers, revision: exam.revision } }))
+      setResult(await request(endpoint, {
+        method: 'post',
+        ...(autoSubmitted && { adapter: 'fetch', fetchOptions: { keepalive: true } }),
+        data: {
+          answers: automaticAttempt.current ?? validAnswers,
+          revision: exam.revision,
+          ...(isHomework && { autoSubmitted }),
+        },
+      }))
       window.scrollTo(0, 0)
     } catch (reason) {
       setError(reason)
     } finally {
+      inFlight.current = false
       setSubmitting(false)
     }
   }
 
-  if (result) return <ExamResult result={result} questions={exam.questions} backTo={backTo} />
+  const onVisibilityChange = useEffectEvent(() => {
+    if (document.hidden || automaticAttempt.current) void submit(true)
+  })
+  useEffect(() => {
+    if (!isHomework || result) return
+    const handleVisibilityChange = () => onVisibilityChange()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [isHomework, result])
+
+  if (result) return <ExamResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} />
 
   return <div className="space-y-4 select-none" onCopy={(event) => event.preventDefault()}
     onContextMenu={(event) => event.preventDefault()} onDragStart={(event) => event.preventDefault()}>
@@ -109,10 +140,11 @@ function ExamAttempt({ exam, endpoint, backTo, onReload }) {
       <div className="min-w-0">
         <h2 className="text-xl font-bold wrap-anywhere">{exam.title}</h2>
         <p className="mt-1 text-sm font-medium text-blue-900">{answered} of {total} answered</p>
+        {isHomework && <p className="mt-1 text-sm text-blue-900">Switching tabs submits your current answers automatically.</p>}
       </div>
       <Link to={backTo} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-900 hover:underline"
         onClick={(event) => {
-          if ((answered > 0 || submitting) && !window.confirm('Leave this exam and discard your answers?')) event.preventDefault()
+          if (submitting || (answered > 0 && !window.confirm('Leave this exam and discard your answers?'))) event.preventDefault()
         }}>
         <ArrowLeft size={17} aria-hidden="true" /> Exit exam
       </Link>
@@ -127,7 +159,7 @@ function ExamAttempt({ exam, endpoint, backTo, onReload }) {
             {question.type === 'mcq' ? 'Multiple choice' : 'Fill in the blank'}
           </span>
         </div>
-        <fieldset key={question._id} disabled={submitting} className="mt-4 space-y-2">
+        <fieldset key={question._id} disabled={submitting || autoSubmitting} className="mt-4 space-y-2">
           <legend className="mb-3 text-base font-semibold whitespace-pre-wrap wrap-anywhere">{question.prompt}</legend>
           {question.type === 'mcq' ? question.options.map((option, index) => <label key={index}
             className={`flex min-h-12 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-sm ${answers[question._id] === index
@@ -170,33 +202,36 @@ function ExamAttempt({ exam, endpoint, backTo, onReload }) {
         {error && <p role="alert" className="text-sm text-red-700">{error.message}</p>}
         {error?.status === 409
           ? <Action quiet onClick={onReload}>Reload exam</Action>
-          : <PrimaryButton loading={submitting} loadingLabel="Submitting…" onClick={submit}>Submit exam</PrimaryButton>}
+          : <PrimaryButton loading={submitting} loadingLabel="Submitting…" onClick={() => submit()}>
+            {autoSubmitting ? 'Retry submission' : 'Submit exam'}
+          </PrimaryButton>}
       </aside>
     </div>
   </div>
 }
 
 export default function StudentPracticeExam() {
-  const { lessonId } = useParams()
+  const { lessonId, homeworkId } = useParams()
   const [query] = useSearchParams()
   const returnView = query.get('from') === 'learn' ? 'learn' : 'classes'
-  const backTo = `/student?view=${returnView}`
-  const endpoint = `/student/lesson-plans/${lessonId}/practice`
+  const backTo = `/student?view=${homeworkId ? 'homework' : returnView}`
+  const backLabel = homeworkId ? 'Back to homework' : 'Back to lessons'
+  const endpoint = homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`
   const exam = useResource(endpoint)
 
   return <div className="min-h-dvh bg-slate-100 text-slate-950">
     <header className="bg-slate-950 text-white">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
         <span className="grid size-10 place-items-center rounded-xl bg-blue-800"><ClipboardList size={22} aria-hidden="true" /></span>
-        <h1 className="text-lg font-bold">Practice exam</h1>
+        <h1 className="text-lg font-bold">{homeworkId ? 'Practice homework' : 'Practice exam'}</h1>
       </div>
     </header>
     <main className="mx-auto max-w-6xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
       {exam.error && <Link className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-900 hover:underline"
-        to={backTo}><ArrowLeft size={17} aria-hidden="true" /> Back to lessons</Link>}
+        to={backTo}><ArrowLeft size={17} aria-hidden="true" /> {backLabel}</Link>}
       <Resource resource={exam}>
-        {exam.data && <ExamAttempt key={`${lessonId}/${exam.data.revision}`} exam={exam.data}
-          endpoint={endpoint} backTo={backTo} onReload={exam.retry} />}
+        {exam.data && <ExamAttempt key={`${endpoint}/${exam.data.revision}`} exam={exam.data}
+          endpoint={endpoint} backTo={backTo} backLabel={backLabel} isHomework={Boolean(homeworkId)} onReload={exam.retry} />}
       </Resource>
     </main>
   </div>

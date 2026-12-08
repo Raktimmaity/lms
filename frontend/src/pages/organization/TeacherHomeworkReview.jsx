@@ -60,9 +60,10 @@ function Submission({ item, number, path, onReviewed }) {
   const menu = useRef(null)
   const menuId = useId()
   const studentName = item.studentId?.name ?? 'Student'
-  const status = item.reviewedAt ? 'Checked' : item.file ? 'Submitted' : 'Not submitted'
-  const statusColor = item.reviewedAt ? 'bg-green-100 text-green-800'
-    : item.file ? 'bg-primary-light text-primary-dark' : 'bg-slate-100 text-slate-700'
+  const submitted = Boolean(item.file || item.result)
+  const status = item.autoSubmitted ? 'Auto submitted' : item.reviewedAt ? 'Checked' : submitted ? 'Submitted' : 'Not submitted'
+  const statusColor = item.autoSubmitted ? 'bg-amber-100 text-amber-900' : item.reviewedAt ? 'bg-green-100 text-green-800'
+    : submitted ? 'bg-primary-light text-primary-dark' : 'bg-slate-100 text-slate-700'
 
   function positionMenu(event) {
     const trigger = event.currentTarget.getBoundingClientRect()
@@ -78,7 +79,9 @@ function Submission({ item, number, path, onReviewed }) {
         {status}
       </span>
     </td>
-    <td className="px-2">{item.file ? <>
+    <td className="px-2">{item.result ? <span className="whitespace-nowrap font-semibold tabular-nums">
+      {item.result.score} / {item.result.total}
+    </span> : item.file ? <>
       <button type="button" aria-haspopup="dialog" onClick={() => setPreview(true)}
         className="flex min-h-11 items-center gap-1.5 text-left font-semibold text-primary-dark underline underline-offset-2">
         <FileTypeIcon file={item.file} />
@@ -86,7 +89,7 @@ function Submission({ item, number, path, onReviewed }) {
       </button>
       {preview && <HomeworkFileViewer path={`${path}/file`} file={item.file} onClose={() => setPreview(false)} />}
     </> : <span className="text-secondary">—</span>}</td>
-    <td className="w-11">{item.file && <>
+    <td className="w-11">{submitted && <>
       <button type="button" className="org-icon-button" aria-label={`Actions for ${studentName}`}
         popoverTarget={menuId} onClick={positionMenu}><EllipsisVertical size={20} aria-hidden="true" /></button>
       <div id={menuId} ref={menu} popover="auto"
@@ -122,7 +125,7 @@ export default function TeacherHomeworkReview({ assignment, path }) {
                 <th scope="col" className="px-2 py-3">SL</th>
                 <th scope="col" className="px-2 py-3">Student name</th>
                 <th scope="col" className="px-2 py-3">Status</th>
-                <th scope="col" className="px-2 py-3">Uploaded file</th>
+                <th scope="col" className="px-2 py-3">{assignment.type === 'practice' ? 'Score' : 'Uploaded file'}</th>
                 <th scope="col"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>

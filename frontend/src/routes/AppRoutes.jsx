@@ -85,6 +85,7 @@ export default function AppRoutes() {
       <Route element={<RoleGate role="STUDENT" />}>
         <Route path="/student" element={<StudentPortal />} />
         <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
+        <Route path="/student/homework/:homeworkId/practice" element={<StudentPracticeExam />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

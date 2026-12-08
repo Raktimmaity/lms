@@ -12,12 +12,13 @@ import ApiResponse from '../utils/ApiResponse.js'
 import { lessonClock } from '../utils/lessonSchedule.js'
 import { discardHomeworkFile, parseHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
+import { practiceQuestion } from '../utils/practice.js'
 import { classStudentIds } from '../utils/studentWorkspace.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
-const homeworkQuery = pageQuery.extend({ batchId: objectId.optional() })
+const homeworkQuery = pageQuery.extend({ batchId: objectId.optional(), lessonPlanId: objectId.optional() })
 const maxAttachments = 5
 const multipart = multer({
   defParamCharset: 'utf8',
@@ -29,7 +30,12 @@ const detailsSchema = z.strictObject({
   instructions: z.string().trim().min(1, 'Enter the homework instructions.').max(5000),
   dueDate: z.union([z.iso.date(), z.literal('')]).optional(),
 })
-const schema = detailsSchema.extend({ batchId: objectId, lessonPlanId: objectId })
+const fileSchema = detailsSchema.extend({ batchId: objectId, lessonPlanId: objectId, type: z.literal('file').default('file') })
+const practiceSchema = fileSchema.extend({
+  type: z.literal('practice'),
+  instructions: z.string().trim().max(5000).optional(),
+  questions: z.array(practiceQuestion).min(1).max(20),
+})
 const editSchema = detailsSchema.partial().extend({
   instructions: z.string().trim().max(5000).optional(),
   removeAttachmentIds: z.array(objectId).max(maxAttachments).default([]),
@@ -87,9 +93,14 @@ router.get('/homework/classes', async (req, res) => {
 })
 
 router.get('/homework', async (req, res) => {
-  const { batchId, ...page } = parse(homeworkQuery, req.query)
+  const { batchId, lessonPlanId, ...page } = parse(homeworkQuery, req.query)
   const organizationId = req.organizationId
-  const results = await paginate(Homework, { organizationId, deletedAt: null, ...(batchId && { batchId }) }, page, homeworkDetails)
+  const results = await paginate(Homework, {
+    organizationId,
+    deletedAt: null,
+    ...(batchId && { batchId }),
+    ...(lessonPlanId && { lessonPlanId }),
+  }, page, homeworkDetails)
   const [counts] = await Promise.all([
     results.items.length ? HomeworkSubmission.aggregate([
       { $match: { organizationId, homeworkId: { $in: results.items.map(({ _id }) => _id) } } },
@@ -105,7 +116,9 @@ router.get('/homework', async (req, res) => {
 })
 
 router.post('/homework', readAssignment, async (req, res) => {
-  const { batchId, lessonPlanId, ...details } = parse(schema, req.body)
+  const practice = req.body?.type === 'practice'
+  const { batchId, lessonPlanId, ...details } = parse(practice ? practiceSchema : fileSchema, req.body)
+  if (practice && req.files?.length) throw new ApiError(400, 'Practice homework uses questions.')
   validateDueDate(details.dueDate)
   if (req.files?.length) await findLesson(req.organizationId, batchId, lessonPlanId)
   const homework = await withAttachments(req.files, (attachments) => transaction(async (session) => {
@@ -144,6 +157,7 @@ router.patch('/homework/:id', readAssignment, async (req, res) => {
   const selected = new Set(removeAttachmentIds.map((id) => id.toLowerCase()))
 
   function checkChanges(homework, uploadCount) {
+    if (homework.type === 'practice' && uploadCount) throw new ApiError(400, 'Practice homework uses questions.')
     const retained = homework.attachments.filter(({ _id }) => !selected.has(String(_id)))
     if (retained.length + uploadCount > maxAttachments) throw new ApiError(409, 'Keep up to five PDF attachments per homework.')
     if (changes.dueDate !== homework.dueDate) validateDueDate(changes.dueDate)
@@ -178,6 +192,7 @@ router.delete('/homework/:id', async (req, res) => {
 
 router.post('/homework/:id/attachments', readHomeworkFile, async (req, res) => {
   const homework = await findHomework(req)
+  if (homework.type === 'practice') throw new ApiError(400, 'Practice homework uses questions.')
   const full = () => new ApiError(409, 'This homework already has five attachments.')
   if (homework.attachments.length >= maxAttachments) throw full()
   const file = await storeHomeworkFile(validateHomeworkFile(req, { pdfOnly: true }))
@@ -223,7 +238,7 @@ router.get('/homework/:id/submissions', async (req, res) => {
   }
   const [submitted, pending, pendingTotal] = await Promise.all([
     submittedLimit ? HomeworkSubmission.find({ ...scope, studentId: { $in: submittedIds } })
-      .select('studentId file remarks reviewedAt createdAt').sort({ createdAt: -1, _id: -1 })
+      .select('studentId file remarks reviewedAt createdAt autoSubmitted result.score result.total').sort({ createdAt: -1, _id: -1 })
       .skip(offset).limit(submittedLimit).lean() : [],
     pendingLimit && eligibleIds.length ? Student.find(pendingScope).select('name').sort({ nameKey: 1, _id: 1 })
       .skip(Math.max(0, offset - submittedTotal)).limit(pendingLimit).lean() : [],
@@ -244,7 +259,7 @@ router.get('/homework/:id/submissions/:submissionId/file', async (req, res) => {
   const submission = await HomeworkSubmission.findOne({
     _id: parse(objectId, req.params.submissionId), homeworkId: homework._id, organizationId: req.organizationId,
   })
-  if (!submission) throw new ApiError(404, 'Submission not found.')
+  if (!submission?.file) throw new ApiError(404, 'Submission file not found.')
   await sendHomeworkFile(res, submission.file)
 })
 

@@ -8,6 +8,7 @@ import ApiResponse from '../utils/ApiResponse.js'
 import { discardHomeworkFile, parseLessonMaterial, sendHomeworkFile, storeHomeworkFile } from '../utils/homeworkStorage.js'
 import { availableLessonSessions, isUpcomingSession, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
+import { practiceQuestion } from '../utils/practice.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
@@ -32,15 +33,6 @@ function youtubeVideoId(link) {
     path.length === 3 && path[1] === 'embed') return path[2]
 }
 
-const answer = z.string().trim().min(1, 'Enter an answer.').max(250)
-const prompt = z.string().trim().min(1, 'Enter a question.').max(500)
-const question = z.discriminatedUnion('type', [
-  z.strictObject({
-    type: z.literal('mcq'), prompt, options: z.array(answer).length(4),
-    correctOption: z.number().int().min(0).max(3),
-  }),
-  z.strictObject({ type: z.literal('fill'), prompt, answer }),
-])
 const schema = z.strictObject({
   date: z.iso.date(),
   lessonPlanId: objectId.optional(),
@@ -54,7 +46,7 @@ const schema = z.strictObject({
     url: z.string().trim().max(2048).transform((link) => youtubeVideoId(link) ?? '')
       .pipe(z.string().regex(/^[\w-]{11}$/, 'Enter a valid HTTPS YouTube video link.')),
   }).transform(({ title, url }) => ({ title, videoId: url }))).max(10).optional(),
-  questions: z.array(question).max(20).optional(),
+  questions: z.array(practiceQuestion).max(20).optional(),
   removeMaterialIds: z.array(objectId).max(maxMaterials).default([]),
 })
 

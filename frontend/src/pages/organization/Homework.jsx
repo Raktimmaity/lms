@@ -12,6 +12,8 @@ import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useCatalog, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
+import PracticeQuestionFields from './PracticeQuestionFields.jsx'
+import { practiceQuestionsSchema } from './practiceQuestionsSchema.js'
 import TeacherHomeworkReview from './TeacherHomeworkReview.jsx'
 
 const schema = z.object({
@@ -24,6 +26,14 @@ const schema = z.object({
 const editSchema = schema.omit({ batchId: true, lessonPlanId: true }).extend({
   instructions: z.string().trim().max(5000),
 })
+const createSchema = z.discriminatedUnion('type', [
+  schema.extend({ type: z.literal('file') }),
+  schema.extend({
+    type: z.literal('practice'),
+    instructions: z.string().trim().max(5000),
+    questions: practiceQuestionsSchema.min(1, 'Add at least one practice question.'),
+  }),
+])
 const maxAttachments = 5
 
 export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved, onCancel }) {
@@ -33,6 +43,7 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
   const existing = assignment?.attachments ?? []
 
   function homeworkPayload(values) {
+    if (values.type === 'practice' || assignment?.type === 'practice') return values
     if (existing.length - removed.length + files.length > maxAttachments) {
       throw new Error('Keep up to five PDF attachments per homework.')
     }
@@ -50,10 +61,11 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
   }
 
   const { register, control, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    schema: assignment ? editSchema : schema,
+    schema: assignment ? editSchema : createSchema,
     defaults: {
       batchId: assignment ? '' : initialBatchId ?? '', lessonPlanId: lesson?._id ?? '',
       title: assignment?.title ?? '', instructions: assignment?.instructions ?? '', dueDate: assignment?.dueDate ?? '',
+      type: assignment?.type ?? 'file', questions: [],
     },
     path: `${path}/homework${assignment ? `/${assignment._id}` : ''}`,
     method: assignment ? 'patch' : 'post', payload: homeworkPayload, timeout: 90000,
@@ -62,8 +74,12 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
   })
   const batchId = useWatch({ control, name: 'batchId' })
   const selectedPlanId = useWatch({ control, name: 'lessonPlanId' })
+  const isPractice = useWatch({ control, name: 'type' }) === 'practice'
   const plans = useResource(batchId && !lesson ? `${path}/batches/${batchId}/lesson-plans` : null)
   const selected = assignment ?? lesson ?? plans.data?.find(({ _id }) => _id === selectedPlanId)
+  const assignedHomework = useCatalog(!assignment && batchId && selected
+    ? `${path}/homework?batchId=${batchId}&lessonPlanId=${selected._id}`
+    : null)
   const planOptions = [
     { value: '', label: 'Select a lesson plan' },
     ...(plans.data ?? []).map((plan) => ({ value: plan._id, label: `${plan.title} · ${plan.date} ${plan.startTime}` })),
@@ -90,11 +106,31 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
             <div className="min-w-0"><dt className="text-xs font-semibold text-primary-dark">Topic</dt>
               <dd className="mt-1 wrap-anywhere">{selected.topic}</dd></div>
           </dl>
+          {!assignment && <section aria-label="Homework already assigned" aria-live="polite"
+            className="space-y-2 rounded-xl border border-border p-3">
+            <h2 className="text-sm font-semibold">Homework already assigned</h2>
+            <Resource resource={assignedHomework}>
+              {assignedHomework.data?.length ? <ul className="space-y-2">
+                {assignedHomework.data.map((homework) => <li key={homework._id} className="rounded-lg bg-background p-2 text-sm">
+                  <p className="font-semibold wrap-anywhere">{homework.title}</p>
+                  <p className="text-xs text-secondary">
+                    {homework.type === 'practice' ? 'Practice' : 'File upload'} ·{' '}
+                    {homework.dueDate ? <>Due <LessonDate value={homework.dueDate} /></> : 'No due date'}
+                  </p>
+                </li>)}
+              </ul> : <p className="text-sm text-secondary">No homework assigned to this lesson yet.</p>}
+            </Resource>
+          </section>}
+          {!assignment && <Field label="Homework type" {...register('type', { onChange: () => setFiles([]) })} options={[
+            { value: 'file', label: 'File upload' },
+            { value: 'practice', label: 'Practice test' },
+          ]} />}
           <Field label="Homework title" {...register('title')} error={errors.title?.message} />
-          <Field label={assignment ? 'Instructions (optional)' : 'Instructions'} multiline rows={4}
+          <Field label={assignment || isPractice ? 'Instructions (optional)' : 'Instructions'} multiline rows={4}
             {...register('instructions')} error={errors.instructions?.message} />
           <Field label="Due date (optional)" type="date" {...register('dueDate')} error={errors.dueDate?.message} />
-          <fieldset className="space-y-2 rounded-xl border border-border p-3">
+          {isPractice ? !assignment && <PracticeQuestionFields control={control} register={register}
+            errors={errors} lessonQuestions={selected.questions} /> : <fieldset className="space-y-2 rounded-xl border border-border p-3">
             <legend className="px-1 text-sm font-semibold">Attachments</legend>
             {existing.map((file) => {
               const markedForDeletion = removed.includes(file._id)
@@ -116,7 +152,7 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
                 onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
             </label>
             <p className="text-xs text-secondary">Up to five PDFs, 8 MB each.</p>
-          </fieldset>
+          </fieldset>}
         </>}
         {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
         {assignment ? <PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save Changes</PrimaryButton>

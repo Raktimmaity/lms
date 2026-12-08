@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 import { homeworkFileDetails, lessonMaterialSchema } from './HomeworkFile.js'
 
 const videoSchema = new mongoose.Schema({ title: String, videoId: String })
-const questionSchema = new mongoose.Schema({
+export const questionSchema = new mongoose.Schema({
   type: String,
   prompt: String,
   options: { type: [String], default: undefined },
