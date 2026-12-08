@@ -16,7 +16,7 @@ function answerLabel(question, answer) {
   return Array.isArray(answer) ? answer.map(label).join(', ') : label(answer)
 }
 
-function ExamResult({ result, questions, backTo, backLabel }) {
+function ExamResult({ result, questions, backTo, backLabel, showReview }) {
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus() }, [])
   const reviewById = new Map((result.review ?? []).map((item) => [item.questionId, item]))
@@ -38,7 +38,7 @@ function ExamResult({ result, questions, backTo, backLabel }) {
       </dl>
       <Action to={backTo}>{backLabel}</Action>
     </section>
-    {reviewById.size > 0 && <section aria-labelledby="exam-review-title" className="space-y-3">
+    {showReview && reviewById.size > 0 && <section aria-labelledby="exam-review-title" className="space-y-3">
       <h2 id="exam-review-title" className="px-1 text-lg font-bold">Answer review</h2>
       {questions.map((question, index) => {
         const review = reviewById.get(question._id)
@@ -155,7 +155,8 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, onReload }
     return () => window.clearInterval(timer)
   }, [deadline, result])
 
-  if (result) return <ExamResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} />
+  if (result) return <ExamResult result={result} questions={exam.questions}
+    backTo={backTo} backLabel={backLabel} showReview={!exam.endsAt} />
 
   return <div className="space-y-4 select-none" onCopy={(event) => event.preventDefault()}
     onContextMenu={(event) => event.preventDefault()} onDragStart={(event) => event.preventDefault()}>
@@ -176,6 +177,10 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, onReload }
         <ArrowLeft size={17} aria-hidden="true" /> Exit exam
       </Link>
     </div>
+    {exam.instructions && <section aria-label="Test instructions" className="rounded-xl border border-slate-200 bg-white p-4">
+      <h3 className="text-sm font-bold">Instructions</h3>
+      <p className="mt-1 text-sm whitespace-pre-wrap wrap-anywhere">{exam.instructions}</p>
+    </section>}
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
       <section aria-labelledby="practice-question-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
@@ -250,8 +255,8 @@ export default function StudentPracticeExam({ classTest = false }) {
   const { lessonId, homeworkId } = useParams()
   const [query] = useSearchParams()
   const returnView = query.get('from') === 'learn' ? 'learn' : 'classes'
-  const backTo = `/student?view=${homeworkId ? 'homework' : returnView}`
-  const backLabel = homeworkId ? 'Back to homework' : 'Back to lessons'
+  const backTo = classTest ? '/student' : `/student?view=${homeworkId ? 'homework' : returnView}`
+  const backLabel = classTest ? 'Back to dashboard' : homeworkId ? 'Back to homework' : 'Back to lessons'
   const endpoint = homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`
   const exam = useResource(endpoint)
 

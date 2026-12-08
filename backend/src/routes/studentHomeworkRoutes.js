@@ -42,7 +42,7 @@ function practiceResult({ result, autoSubmitted }, homework) {
   const { review, ...summary } = result.toObject()
   return {
     ...summary,
-    ...(homework.type !== 'class-test' || Date.now() > testEnd(homework) + timerSubmissionGraceMs ? { review } : {}),
+    ...(homework.type !== 'class-test' && { review }),
     autoSubmitted: Boolean(autoSubmitted),
   }
 }
@@ -64,7 +64,7 @@ router.get('/:id/practice', async (req, res) => {
     questions: timed ? homework.questions.map(({ _id, type, prompt, options, points }) => ({
       _id, type, prompt, points, options: type === 'boolean' ? ['True', 'False'] : options,
     })) : practiceQuestions(homework.questions),
-    ...(timed && { endsAt: testEnd(homework), serverNow: now }),
+    ...(timed && { endsAt: testEnd(homework), serverNow: now, instructions: homework.instructions }),
     result: submission?.result ? practiceResult(submission, homework) : null,
   }))
 })

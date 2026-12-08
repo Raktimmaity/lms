@@ -7,7 +7,7 @@ import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm } from '../../components/admin/forms.js'
 import { recordsFor } from '../../components/admin/options.js'
 import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
-import { testSchedule } from '../../components/common/classTest.js'
+import { testSchedule, testStartInput } from '../../components/common/classTest.js'
 import FileTypeIcon from '../../components/common/FileTypeIcon.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
@@ -28,6 +28,8 @@ const schema = z.object({
 const editSchema = schema.omit({ batchId: true, lessonPlanId: true }).extend({
   instructions: z.string().trim().max(5000),
 })
+const testStart = z.iso.datetime({ local: true, precision: -1, error: 'Choose the test start date and time.' })
+const editTestSchema = editSchema.omit({ dueDate: true }).extend({ startsAt: testStart.optional() })
 const createSchema = z.discriminatedUnion('type', [
   schema.extend({ type: z.literal('file') }),
   schema.extend({
@@ -38,7 +40,7 @@ const createSchema = z.discriminatedUnion('type', [
   schema.omit({ lessonPlanId: true, dueDate: true }).extend({
     type: z.literal('class-test'),
     instructions: z.string().trim().max(5000),
-    startsAt: z.iso.datetime({ local: true, precision: -1, error: 'Choose the test start date and time.' }),
+    startsAt: testStart,
     durationMinutes: z.number().int().min(1).max(360),
     questions: classTestQuestionsSchema,
   }),
@@ -50,9 +52,16 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, classTe
   const [files, setFiles] = useState([])
   const [removed, setRemoved] = useState([])
   const existing = assignment?.attachments ?? []
+  const editingTest = assignment?.type === 'class-test'
+  const savedStart = editingTest ? testStartInput(assignment.startsAt) : ''
+  const [canReschedule] = useState(() => editingTest && Date.parse(assignment.startsAt) > Date.now())
 
   function homeworkPayload(values) {
-    if (values.type === 'class-test') return { ...values, startsAt: new Date(`${values.startsAt}:00+05:30`).toISOString() }
+    if (values.type === 'class-test' || editingTest) {
+      const { startsAt, ...details } = values
+      return startsAt && (!editingTest || startsAt !== savedStart)
+        ? { ...details, startsAt: new Date(`${startsAt}:00+05:30`).toISOString() } : details
+    }
     if (values.type === 'practice' || (assignment?.type && assignment.type !== 'file')) return values
     if (existing.length - removed.length + files.length > maxAttachments) {
       throw new Error('Keep up to five PDF attachments per homework.')
@@ -71,11 +80,11 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, classTe
   }
 
   const { register, control, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    schema: assignment ? editSchema : createSchema,
+    schema: editingTest ? editTestSchema : assignment ? editSchema : createSchema,
     defaults: {
       batchId: assignment ? '' : initialBatchId ?? '', lessonPlanId: lesson?._id ?? '',
       title: assignment?.title ?? '', instructions: assignment?.instructions ?? '', dueDate: assignment?.dueDate ?? '',
-      type: assignment?.type ?? (classTests ? 'class-test' : 'file'), questions: [], startsAt: '', durationMinutes: 30,
+      type: assignment?.type ?? (classTests ? 'class-test' : 'file'), questions: [], startsAt: savedStart, durationMinutes: 30,
     },
     path: `${path}/homework${assignment ? `/${assignment._id}` : ''}`,
     method: assignment ? 'patch' : 'post', payload: homeworkPayload, timeout: 90000,
@@ -147,11 +156,11 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, classTe
           <Field label={isClassTest ? 'Test title' : 'Homework title'} {...register('title')} error={errors.title?.message} />
           <Field label={assignment || hasQuestions ? 'Instructions (optional)' : 'Instructions'} multiline rows={4}
             {...register('instructions')} error={errors.instructions?.message} />
-          {isClassTest ? assignment ? <p className="text-sm text-secondary">{testSchedule(assignment)}</p>
+          {isClassTest ? assignment && !canReschedule ? <p className="text-sm text-secondary">{testSchedule(assignment)}</p>
             : <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Scheduled start (IST)" type="datetime-local" {...register('startsAt')} error={errors.startsAt?.message} />
-              <Field label="Duration (minutes)" type="number" min={1} max={360}
-                {...register('durationMinutes', { valueAsNumber: true })} error={errors.durationMinutes?.message} />
+              {!assignment && <Field label="Duration (minutes)" type="number" min={1} max={360}
+                {...register('durationMinutes', { valueAsNumber: true })} error={errors.durationMinutes?.message} />}
             </div> : <Field label="Due date (optional)" type="date" {...register('dueDate')} error={errors.dueDate?.message} />}
           {!assignment && isClassTest && <ClassTestQuestions control={control} register={register} errors={errors} />}
           {!assignment && type === 'practice' && <PracticeQuestionFields control={control} register={register}

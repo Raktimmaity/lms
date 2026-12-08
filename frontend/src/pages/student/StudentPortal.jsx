@@ -1,10 +1,11 @@
-import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine,
+import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, Trophy,
   Clock3, GraduationCap, House, Leaf, LogOut, WalletCards } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Resource } from '../../components/admin/ui.jsx'
 import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
+import { testSchedule } from '../../components/common/classTest.js'
 import LessonSummary, { LessonCompletionBadge, LessonDate } from '../../components/common/LessonSummary.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
@@ -87,23 +88,98 @@ function WordOfDay({ word }) {
   </section>
 }
 
+function useAvailableClassTests(assignments) {
+  const [now, setNow] = useState(Date.now)
+  const tests = (assignments ?? []).filter(({ type, submission }) => type === 'class-test' && !submission)
+    .map((test) => {
+      const start = Date.parse(test.startsAt)
+      return { test, start, end: start + test.durationMinutes * 60_000, open: start <= now }
+    })
+    .filter(({ end }) => end > now).sort((a, b) => a.start - b.start)
+  const nextChange = Math.min(...tests.map(({ start, end }) => now < start ? start : end))
+
+  useEffect(() => {
+    if (!Number.isFinite(nextChange)) return
+    const refreshTime = () => setNow(Date.now())
+    const timeout = window.setTimeout(refreshTime, Math.max(0, Math.min(nextChange - Date.now(), 2_147_483_647)))
+    document.addEventListener('visibilitychange', refreshTime)
+    return () => {
+      window.clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', refreshTime)
+    }
+  }, [nextChange, now])
+
+  return tests
+}
+
+function DashboardClassTests({ tests }) {
+  if (!tests.length) return null
+
+  return <section aria-labelledby="dashboard-class-tests" className="space-y-2">
+    <h2 id="dashboard-class-tests" className="text-lg font-bold">Class Tests</h2>
+    <ul className="space-y-2">
+      {tests.map(({ test, open }) => (
+        <li key={test._id} className="student-panel flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-light text-primary-dark">
+            <ClipboardPenLine size={20} aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold wrap-anywhere">{test.title}</h3>
+            {test.className && <p className="text-xs text-secondary wrap-anywhere">{test.className}</p>}
+            <p className="mt-1 text-xs text-secondary">{testSchedule(test)}</p>
+          </div>
+          {open ? <Link to={`/student/class-tests/${test._id}`} aria-label={`Open test: ${test.title}`}
+            className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-primary-dark px-3 text-xs font-semibold text-white">
+            Open test
+          </Link> : <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Scheduled</span>}
+        </li>
+      ))}
+    </ul>
+  </section>
+}
+
 function Home({ data, groups, onNavigate, onLearn, subject }) {
   const word = data.resources.find(({ category }) => category === 'WORD_OF_DAY')
+  const assignments = data.homework ?? []
+  const homeworkCount = assignments.filter(({ type }) => type !== 'class-test').length
+  const tests = useAvailableClassTests(assignments)
+  const openTests = tests.filter(({ open }) => open).length
+  const upcomingTests = tests.length - openTests
+  const recentTest = assignments.filter(({ type, submission }) => type === 'class-test' && submission?.result)
+    .sort((a, b) => Date.parse(b.submission.createdAt) - Date.parse(a.submission.createdAt))[0]
+  const score = recentTest?.submission.result
   return <div className="space-y-3">
     <Greeting student={data.student} subject={subject} />
     {data.upcoming && <Upcoming slot={data.upcoming} onOpen={() => onNavigate('classes')} />}
-    {(data.homework?.length > 0 || data.fees) && <div className="flex flex-wrap gap-2">
-      {data.homework?.length > 0 && <button type="button" onClick={() => onNavigate('homework')} className="student-quick-tile student-tone-pink">
+    <div className="flex flex-wrap gap-2">
+      {homeworkCount > 0 && <button type="button" onClick={() => onNavigate('homework')} className="student-quick-tile student-tone-pink">
         <ClipboardPenLine size={24} aria-hidden="true" />
         <span className="text-xs font-semibold">Homework</span>
-        <strong className="text-sm text-pink-800">{data.homework.length} assigned</strong>
+        <strong className="text-sm text-pink-800">{homeworkCount} assigned</strong>
       </button>}
       {data.fees && <button type="button" onClick={() => onNavigate('fees')} className="student-quick-tile">
         <WalletCards size={24} aria-hidden="true" />
         <span className="text-xs font-semibold">Fees</span>
         <strong className="text-sm text-emerald-800">{data.fees.pendingFees ? `${money.format(data.fees.pendingFees)} due` : 'Up to date'}</strong>
       </button>}
-    </div>}
+      {recentTest ? <Link to={`/student/class-tests/${recentTest._id}`} className="student-quick-tile student-tone-purple">
+        <Trophy size={24} aria-hidden="true" />
+        <span className="text-xs font-semibold">Recent Exam Score</span>
+        <strong className="text-sm text-violet-900">{score.score} / {score.total}</strong>
+        {score.pendingGrading > 0 && <span className="text-xs text-secondary">Awaiting written marks</span>}
+      </Link> : <div className="student-quick-tile student-tone-purple">
+        <Trophy size={24} aria-hidden="true" />
+        <span className="text-xs font-semibold">Recent Exam Score</span>
+        <span className="text-xs text-secondary">No exams taken yet</span>
+      </div>}
+      <div className="student-quick-tile student-tone-blue">
+        <CalendarDays size={24} aria-hidden="true" />
+        <span className="text-xs font-semibold">Upcoming Exams</span>
+        <strong className="text-sm text-blue-900">{upcomingTests} scheduled</strong>
+        {openTests > 0 && <span className="text-xs font-semibold text-blue-800">{openTests} open now</span>}
+      </div>
+    </div>
+    <DashboardClassTests tests={tests} />
     {groups.length > 0 && <Explore groups={groups} onOpen={onLearn} subject={subject} />}
     {word && <WordOfDay word={word} />}
   </div>

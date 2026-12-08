@@ -39,14 +39,16 @@ const practiceSchema = fileSchema.extend({
   instructions: z.string().trim().max(5000).optional(),
   questions: z.array(practiceQuestion).min(1).max(20),
 })
+const testStart = z.iso.datetime().transform((value) => new Date(value))
 const classTestSchema = practiceSchema.omit({ lessonPlanId: true, dueDate: true }).extend({
   type: z.literal('class-test'),
-  startsAt: z.iso.datetime().transform((value) => new Date(value)),
+  startsAt: testStart,
   durationMinutes: z.number().int().min(1).max(360),
   questions: testQuestions,
 })
 const editSchema = detailsSchema.partial().extend({
   instructions: z.string().trim().max(5000).optional(),
+  startsAt: testStart.optional(),
   removeAttachmentIds: z.array(objectId).max(maxAttachments).default([]),
 })
 
@@ -177,6 +179,14 @@ router.patch('/homework/:id', readAssignment, async (req, res) => {
   const selected = new Set(removeAttachmentIds.map((id) => id.toLowerCase()))
 
   function checkChanges(homework, uploadCount) {
+    if (changes.startsAt) {
+      if (homework.type !== 'class-test') throw new ApiError(400, 'Only class tests have a scheduled start.')
+      if (changes.startsAt.getTime() !== homework.startsAt.getTime()) {
+        const now = Date.now()
+        if (homework.startsAt.getTime() <= now) throw new ApiError(409, 'Reschedule the test before it starts.')
+        if (changes.startsAt.getTime() <= now) throw new ApiError(400, 'Choose a future test start time.')
+      }
+    }
     if (homework.type !== 'file' && uploadCount) throw new ApiError(400, 'Tests use questions instead of attachments.')
     const retained = homework.attachments.filter(({ _id }) => !selected.has(String(_id)))
     if (retained.length + uploadCount > maxAttachments) throw new ApiError(409, 'Keep up to five PDF attachments per homework.')

@@ -117,7 +117,7 @@ router.get('/portal', async (req, _res, next) => {
   const classNames = new Map(classes.map(({ _id, name }) => [String(_id), name]))
   const submissions = homework.length ? await HomeworkSubmission.find({
     organizationId, studentId: student._id, homeworkId: { $in: homework.map(({ _id }) => _id) },
-  }).select('homeworkId file remarks reviewedAt createdAt autoSubmitted result.score result.total').lean() : []
+  }).select('homeworkId file remarks reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').lean() : []
   const byHomework = new Map(submissions.map(({ homeworkId, file, ...item }) =>
     [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {
