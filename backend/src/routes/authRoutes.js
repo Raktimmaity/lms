@@ -3,13 +3,17 @@ import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import User from '../models/User.js'
-import { accountIsActive, requireCsrf } from '../middleware/auth.js'
+import Organization from '../models/Organization.js'
+import { canSignInToOrganization, requireCsrf } from '../middleware/auth.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { mobile, parse, password } from '../utils/validation.js'
 
 const credential = z.string().min(1).refine((value) => Buffer.byteLength(value) <= 72)
-const loginSchema = z.strictObject({ identifier: z.string().trim().min(1).max(80), password: credential })
+const organizationCodeSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{1,120}$/, 'Invalid organization login link.')
+const loginSchema = z.strictObject({
+  identifier: z.string().trim().min(1).max(80), password: credential, organizationCode: organizationCodeSchema.optional(),
+})
 const changeSchema = z.strictObject({ currentPassword: credential, newPassword: password })
 const dummyHash = bcrypt.hashSync('timing-placeholder', 12)
 
@@ -26,11 +30,18 @@ export default function authRoutes(session) {
     next()
   })
 
+  router.get('/organizations/:code', async (req, res) => {
+    const organizationCode = parse(organizationCodeSchema, req.params.code)
+    const organization = await Organization.findOne({ organizationCode, status: 'ACTIVE' }).select('name -_id').lean()
+    if (!organization) throw new ApiError(404, 'This organization login link is unavailable.')
+    res.json(new ApiResponse('Organization login retrieved', { name: organization.name }))
+  })
+
   router.post('/login', loginLimit, async (req, res) => {
     if (req.get('X-LMS-Client') !== 'web' || !req.is('application/json')) {
       throw new ApiError(403, 'Use the application login form.')
     }
-    const { identifier, password } = parse(loginSchema, req.body)
+    const { identifier, password, organizationCode } = parse(loginSchema, req.body)
     let user = await User.findOne({ username: identifier.toLowerCase() }).select('+passwordHash +tokenVersion')
     if (!user) {
       const normalized = mobile.safeParse(identifier)
@@ -44,15 +55,27 @@ export default function authRoutes(session) {
     }
 
     const correct = await bcrypt.compare(password, user?.passwordHash ?? dummyHash)
-    if (!correct || !(await accountIsActive(user))) throw new ApiError(401, 'Invalid username or password.')
+    if (!correct || user?.status !== 'ACTIVE') throw new ApiError(401, 'Invalid username or password.')
+    const organization = organizationCode && await Organization.findOne({ organizationCode, status: 'ACTIVE' })
+      .select('organizationCode teacherAccountId')
+    if (organizationCode && !(await canSignInToOrganization(user, organization))) {
+      throw new ApiError(401, 'Invalid username or password for this organization.')
+    }
+    if (!organizationCode && user.role !== 'SUPER_ADMIN') {
+      throw new ApiError(403, 'Sign in using your organization’s login link.')
+    }
     user.lastLogin = new Date()
     await user.save()
-    res.json(new ApiResponse('Signed in', { user, csrfToken: session.issue(res, user) }))
+    res.json(new ApiResponse('Signed in', {
+      user, csrfToken: session.issue(res, user, organization), organizationCode: organization?.organizationCode,
+    }))
   })
 
   router.use(session.authenticate, requireCsrf)
   router.get('/me', (req, res) => {
-    res.json(new ApiResponse('Session restored', { user: req.user, csrfToken: req.csrfToken }))
+    res.json(new ApiResponse('Session restored', {
+      user: req.user, csrfToken: req.csrfToken, organizationCode: req.loginOrganization?.organizationCode,
+    }))
   })
 
   router.post('/logout', async (req, res) => {
@@ -74,7 +97,9 @@ export default function authRoutes(session) {
       { returnDocument: 'after' },
     ).select('+tokenVersion')
     if (!updated) throw new ApiError(401, 'Your session expired. Sign in again.')
-    res.json(new ApiResponse('Password updated', { user: updated, csrfToken: session.issue(res, updated) }))
+    res.json(new ApiResponse('Password updated', {
+      user: updated, csrfToken: session.issue(res, updated, req.loginOrganization), organizationCode: req.loginOrganization?.organizationCode,
+    }))
   })
 
   return router

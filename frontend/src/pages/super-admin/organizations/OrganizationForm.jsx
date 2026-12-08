@@ -6,6 +6,7 @@ import { Field } from '../../../components/admin/fields.jsx'
 import { organizationTypes, statuses, useSaveForm } from '../../../components/admin/forms.js'
 import { Action, PageHeader, Panel } from '../../../components/admin/ui.jsx'
 import PrimaryButton from '../../../components/common/PrimaryButton.jsx'
+import OrganizationLoginLink from './OrganizationLoginLink.jsx'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter an organization name.').max(120),
@@ -53,7 +54,8 @@ function CredentialsDialog({ saved, onClose }) {
         <div><dt className="font-medium text-secondary">Login ID</dt><dd className="mt-1 font-mono font-semibold">{saved.credentials.loginId}</dd></div>
         <div><dt className="font-medium text-secondary">Temporary password</dt><dd className="mt-1 font-mono font-semibold">{saved.credentials.temporaryPassword}</dd></div>
       </dl>
-      <p className="mt-4 text-sm text-secondary">Use these details on the login page. The password must be changed at first sign-in.</p>
+      <div className="mt-4"><OrganizationLoginLink code={saved.organizationCode} /></div>
+      <p className="mt-3 text-sm text-secondary">Share the link with teachers and students. The temporary password must be changed at first sign-in.</p>
       {saved.status === 'INACTIVE' && <p className="mt-2 text-sm text-secondary">Activate this organization to enable its login.</p>}
       <form method="dialog" className="mt-5 flex justify-end">
         <Action type="submit" autoFocus>View organization</Action>

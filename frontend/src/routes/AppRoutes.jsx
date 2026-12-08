@@ -26,14 +26,14 @@ const CreateTeacher = lazy(() => import('../pages/super-admin/teachers/CreateTea
 const TeacherList = lazy(() => import('../pages/super-admin/teachers/TeacherList.jsx'))
 
 function RoleGate({ role }) {
-  const user = useSelector((state) => state.auth.user)
-  if (!user || user.mustChangePassword || user.role !== role) return <Navigate to={homeFor(user)} replace />
+  const { user, organizationCode } = useSelector((state) => state.auth)
+  if (!user || user.mustChangePassword || user.role !== role) return <Navigate to={homeFor(user, organizationCode)} replace />
   return <Outlet />
 }
 
 export default function AppRoutes() {
   const dispatch = useDispatch()
-  const { user, status } = useSelector((state) => state.auth)
+  const { user, status, organizationCode } = useSelector((state) => state.auth)
   useEffect(() => {
     if (status !== 'loading') return
     const controller = new AbortController()
@@ -51,7 +51,7 @@ export default function AppRoutes() {
     <main className="grid min-h-dvh place-items-center p-4">
       <Panel><p role="alert" className="mb-4">Unable to reach the server.</p>
         <Action onClick={() => dispatch(sessionLoading())}>Retry</Action>
-        <span className="ml-2"><Action quiet to="/login" onClick={() => dispatch(clearSession())}>Go to login</Action></span>
+        <span className="ml-2"><Action quiet to={homeFor(null, organizationCode)} onClick={() => dispatch(clearSession())}>Go to login</Action></span>
       </Panel>
     </main>
   )
@@ -59,8 +59,8 @@ export default function AppRoutes() {
   return (
     <Suspense fallback={<main role="status" className="p-6 text-sm text-secondary">Loading page?</main>}>
     <Routes>
-      <Route path="/" element={<Navigate to={homeFor(user)} replace />} />
-      <Route path="/login" element={user ? <Navigate to={homeFor(user)} replace /> : <LoginPage />} />
+      <Route path="/" element={<Navigate to={homeFor(user, organizationCode)} replace />} />
+      <Route path="/login/:code?" element={<LoginPage />} />
       <Route path="/change-password" element={<ChangePassword />} />
       <Route element={<RoleGate role="SUPER_ADMIN" />}>
         <Route path="/super-admin" element={<SuperAdminLayout />}>

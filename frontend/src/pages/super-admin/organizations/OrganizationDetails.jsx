@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { toggleStatus } from '../../../components/admin/forms.js'
 import { Action, PageHeader, Panel, Resource, Rows, Status } from '../../../components/admin/ui.jsx'
 import { useResource } from '../../../hooks/useResource.js'
+import OrganizationLoginLink from './OrganizationLoginLink.jsx'
 
 const root = '/super-admin'
 
@@ -25,6 +26,7 @@ export default function OrganizationDetails() {
             ['Email', item.email], ['Mobile', item.mobile], ['Address', item.address],
             ['Statistics', `${item.teacherCount} active teachers · ${item.activeBatchCount} active batches · ${item.batchCount} total batches`],
           ]} />
+          <div className="mt-5"><OrganizationLoginLink code={item.organizationCode} /></div>
           <div className="mt-5"><Action quiet onClick={() => toggleStatus('/organizations', item, organization.retry)}>{item.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</Action></div>
         </Panel>
         <div className="grid gap-4 xl:grid-cols-2">

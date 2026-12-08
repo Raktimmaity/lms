@@ -21,10 +21,10 @@ const schema = z.object({
 export default function ChangePassword() {
   const dispatch = useDispatch()
   const navigate = useNavigate()
-  const { user } = useSelector((state) => state.auth)
+  const { user, organizationCode } = useSelector((state) => state.auth)
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(schema) })
 
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <Navigate to={homeFor(user, organizationCode)} replace />
 
   async function save({ currentPassword, newPassword }) {
     try {

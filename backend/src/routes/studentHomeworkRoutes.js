@@ -11,8 +11,8 @@ import { objectId, parse } from '../utils/validation.js'
 
 const router = Router()
 
-async function assignmentAccess(userId, id, session) {
-  const { student, organizationId, classes } = await studentWorkspace(userId, session)
+async function assignmentAccess(req, id, session) {
+  const { student, organizationId, classes } = await studentWorkspace(req.user._id, session, req.loginOrganization._id)
   const homework = await Homework.findOne({
     _id: id, organizationId, deletedAt: null, batchId: { $in: classes.map(({ _id }) => _id) },
   }).session(session ?? null)
@@ -25,14 +25,14 @@ function submissionFilter({ homework, organizationId, studentId }) {
 }
 
 router.get('/:id/attachments/:attachmentId', async (req, res) => {
-  const { homework } = await assignmentAccess(req.user._id, parse(objectId, req.params.id))
+  const { homework } = await assignmentAccess(req, parse(objectId, req.params.id))
   const file = homework.attachments.id(parse(objectId, req.params.attachmentId))
   if (!file) throw new ApiError(404, 'Attachment not found.')
   await sendHomeworkFile(res, file)
 })
 
 router.get('/:id/submission/file', async (req, res) => {
-  const scope = await assignmentAccess(req.user._id, parse(objectId, req.params.id))
+  const scope = await assignmentAccess(req, parse(objectId, req.params.id))
   const submission = await HomeworkSubmission.findOne(submissionFilter(scope))
   if (!submission) throw new ApiError(404, 'Submission not found.')
   await sendHomeworkFile(res, submission.file)
@@ -40,7 +40,7 @@ router.get('/:id/submission/file', async (req, res) => {
 
 router.post('/:id/submission', readHomeworkFile, async (req, res) => {
   const id = parse(objectId, req.params.id)
-  const scope = await assignmentAccess(req.user._id, id)
+  const scope = await assignmentAccess(req, id)
   const filters = submissionFilter(scope)
   if (await HomeworkSubmission.exists(filters)) throw new ApiError(409, 'You have already submitted this homework.')
   const file = await storeHomeworkFile(validateHomeworkFile(req))
@@ -48,7 +48,7 @@ router.post('/:id/submission', readHomeworkFile, async (req, res) => {
   try {
     submission = await transaction(async (session) => {
       await lockOrganization(scope.organizationId, session)
-      const current = await assignmentAccess(req.user._id, id, session)
+      const current = await assignmentAccess(req, id, session)
       const filter = submissionFilter(current)
       if (await HomeworkSubmission.exists(filter).session(session)) {
         throw new ApiError(409, 'You have already submitted this homework.')

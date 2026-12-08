@@ -28,9 +28,10 @@ export async function classStudentIds(organizationId, batchId) {
   return Enrollment.distinct('studentId', { organizationId, batchId: { $in: batchIds }, billingEndedBefore: null })
 }
 
-export async function studentWorkspace(userId, session = null) {
+export async function studentWorkspace(userId, session = null, loginOrganizationId) {
   const student = await Student.findOne({
     userId, status: { $nin: ['BLOCKED', 'DELETED'] },
+    ...(loginOrganizationId && { organizationId: loginOrganizationId }),
   }).select('name organizationId').session(session).lean()
   if (!student) throw new ApiError(403, 'Ask your organization to enable access to your student portal.')
 

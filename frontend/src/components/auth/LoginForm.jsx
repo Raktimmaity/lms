@@ -10,7 +10,7 @@ import PrimaryButton from '../common/PrimaryButton.jsx'
 import { loginSchema } from './loginSchema.js'
 import PasswordField from './PasswordField.jsx'
 
-export default function LoginForm() {
+export default function LoginForm({ organizationCode }) {
   const dispatch = useDispatch()
   const submissionPending = useRef(false)
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
@@ -26,7 +26,7 @@ export default function LoginForm() {
     try {
       await handleSubmit(async (values) => {
         try {
-          dispatch(setSession(await signIn(values)))
+          dispatch(setSession(await signIn({ ...values, ...(organizationCode && { organizationCode }) })))
         } catch (error) {
           setError('root', { message: error.message })
         }

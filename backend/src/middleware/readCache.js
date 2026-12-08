@@ -25,7 +25,7 @@ export function cacheRead(req, res, next) {
 
   const scope = req.studentContext?.classes.map(({ _id }) => String(_id)).sort().join(',') ?? ''
   const key = JSON.stringify([
-    req.user._id, req.user.role, req.organizationId ?? req.studentContext?.organizationId,
+    req.user._id, req.user.role, req.loginOrganization?._id, req.organizationId ?? req.studentContext?.organizationId,
     req.studentContext?.student._id, scope, req.originalUrl,
   ])
   const cached = entries.get(key)

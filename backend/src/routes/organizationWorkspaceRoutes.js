@@ -35,7 +35,9 @@ const dashboardQuery = pageQuery.extend({
 })
 
 router.get('/workspaces', cacheRead, async (req, res) => {
-  const membershipIds = await Membership.distinct('organizationId', { userId: req.user._id, status: 'ACTIVE' })
+  const membershipIds = await Membership.distinct('organizationId', {
+    userId: req.user._id, status: 'ACTIVE', organizationId: req.loginOrganization._id,
+  })
   const dedicated = await Organization.findOne({ teacherAccountId: req.user._id }).select('_id').lean()
   const organizations = await Organization.find({
     _id: { $in: membershipIds },
@@ -50,6 +52,7 @@ router.get('/workspaces', cacheRead, async (req, res) => {
 
 router.use('/workspaces/:organizationId', async (req, _res, next) => {
   const organizationId = parse(objectId, req.params.organizationId)
+  if (!req.loginOrganization._id.equals(organizationId)) throw new ApiError(403, 'This organization is unavailable to your account.')
   const organization = await requireOrganizationAccess(req.user, organizationId)
   const owned = await Organization.exists({ teacherAccountId: req.user._id, _id: { $ne: organizationId } })
   if (owned || (organization.teacherAccountId && !organization.teacherAccountId.equals(req.user._id))) {

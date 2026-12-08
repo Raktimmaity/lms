@@ -28,7 +28,7 @@ router.use('/homework', studentHomeworkRoutes)
 
 async function findStudentLesson(req, fields) {
   const id = parse(objectId, req.params.id)
-  const { organizationId, classes } = await studentWorkspace(req.user._id)
+  const { organizationId, classes } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
   return LessonPlan.findOne({
     _id: id, organizationId, batchId: { $in: classes.map(({ _id }) => _id) },
   }).select(fields)
@@ -90,7 +90,7 @@ router.post('/lesson-plans/:id/practice', async (req, res) => {
 })
 
 router.get('/portal', async (req, _res, next) => {
-  req.studentContext = await studentWorkspace(req.user._id)
+  req.studentContext = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
   next()
 }, cacheRead, async (req, res) => {
   const { student, organization, organizationId, enrollments, enrolledClasses, classes } = req.studentContext
