@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardPenLine,
+  ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardList, ClipboardPenLine,
   Ellipsis, House, Info, Layers3, LayoutGrid, List, LogOut, Pencil, Plus, ReceiptText, Settings, Star, Trash2, UsersRound, WalletCards, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -31,7 +31,7 @@ const metrics = [
   { label: 'Monthly Collection', icon: WalletCards, tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
   { label: 'Pending Fees', icon: ReceiptText, tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
 ]
-const dashboardViews = new Set(['classes', 'lesson-plans', ...metrics.map(({ view }) => view)])
+const dashboardViews = new Set(['classes', 'lesson-plans', 'class-tests', ...metrics.map(({ view }) => view)])
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const quickActionsDelay = 180
 
@@ -313,7 +313,8 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
     return <LessonPlansMenu path={path} onChanged={dashboard.retry} onBack={() => onView('home')}
       adding={view === 'add-lesson-plan'} onAdd={() => onView('add-lesson-plan')} onCloseAdd={() => onView('lesson-plans')} />
   }
-  if (view === 'homework') return <Homework path={path} onChanged={dashboard.retry} onBack={() => onView('home')} />
+  if (view === 'homework' || view === 'class-tests') return <Homework key={view} path={path}
+    classTests={view === 'class-tests'} onChanged={dashboard.retry} onBack={() => onView('home')} />
   if (view === 'monthly-collection') return <MonthlyCollection path={path} />
   if (view === 'upcoming-classes') return <Resource resource={dashboard}>
     <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
@@ -371,7 +372,7 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
   </div>
 }
 
-function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onAddLessonPlan, onHomework, onDetails, onSubject }) {
+function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onAddLessonPlan, onHomework, onClassTests, onDetails, onSubject }) {
   const dialog = useRef(null)
   const quickActions = panel === 'actions'
   useEffect(() => {
@@ -417,6 +418,7 @@ function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, 
       {organization && <button type="button" onClick={onSubject} className="org-menu-action"><Settings size={18} aria-hidden="true" /> Primary subject</button>}
       {organization && <button type="button" onClick={onLessonPlans} className="org-menu-action"><ClipboardPenLine size={18} aria-hidden="true" /> Lesson Plans</button>}
       {organization && <button type="button" onClick={onHomework} className="org-menu-action"><ClipboardPenLine size={18} aria-hidden="true" /> Homework</button>}
+      {organization && <button type="button" onClick={onClassTests} className="org-menu-action"><ClipboardList size={18} aria-hidden="true" /> Class Tests</button>}
       {organization && <button type="button" onClick={onLearning} className="org-menu-action"><BookOpen size={18} aria-hidden="true" /> Learning content</button>}
       <Link to="/change-password" className="org-menu-action"><Settings size={18} aria-hidden="true" /> Change password</Link>
       <button type="button" className="org-menu-action" onClick={() => signOut().catch((error) => toast.error(error.message))}>
@@ -430,7 +432,7 @@ function BottomNavigation({ view, panel, onView, onPanel }) {
   let activeTab = 0
   if (['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
   if (['students', 'pending-fees', 'add-student', 'student-profile'].includes(view)) activeTab = 3
-  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'add-lesson-plan', 'homework', 'monthly-collection'].includes(view)) activeTab = 4
+  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'add-lesson-plan', 'homework', 'class-tests', 'monthly-collection'].includes(view)) activeTab = 4
 
   return <nav className="org-bottom-nav" aria-label="Organization navigation" style={{ '--org-active-tab': activeTab }}>
     <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
@@ -520,7 +522,7 @@ export default function OrganizationDashboard() {
   }
 
   return <div className="org-app" style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
-    {['homework', 'lesson-plans', 'add-lesson-plan'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
+    {['homework', 'class-tests', 'lesson-plans', 'add-lesson-plan'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
@@ -579,6 +581,7 @@ export default function OrganizationDashboard() {
       onLessonPlans={() => { setPanel(null); showView('lesson-plans') }}
       onAddLessonPlan={() => { setPanel(null); showView('add-lesson-plan') }}
       onHomework={() => { setPanel(null); showView('homework') }}
+      onClassTests={() => { setPanel(null); showView('class-tests') }}
       onSubject={() => { setPanel(null); showView('subject') }}
       onLearning={() => { setPanel(null); showView('learning') }} />}
   </div>

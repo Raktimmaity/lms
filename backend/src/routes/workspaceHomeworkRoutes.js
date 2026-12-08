@@ -9,6 +9,7 @@ import LessonPlan from '../models/LessonPlan.js'
 import Student from '../models/Student.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { testQuestions, testScore } from '../utils/classTest.js'
 import { lessonClock } from '../utils/lessonSchedule.js'
 import { discardHomeworkFile, parseHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
@@ -18,7 +19,9 @@ import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
-const homeworkQuery = pageQuery.extend({ batchId: objectId.optional(), lessonPlanId: objectId.optional() })
+const assignmentPageQuery = pageQuery.extend({ kind: z.enum(['homework', 'class-test']).optional() })
+const homeworkQuery = assignmentPageQuery.extend({ batchId: objectId.optional(), lessonPlanId: objectId.optional() })
+const assignmentType = (kind) => kind ? { type: kind === 'class-test' ? 'class-test' : { $ne: 'class-test' } } : {}
 const maxAttachments = 5
 const multipart = multer({
   defParamCharset: 'utf8',
@@ -35,6 +38,12 @@ const practiceSchema = fileSchema.extend({
   type: z.literal('practice'),
   instructions: z.string().trim().max(5000).optional(),
   questions: z.array(practiceQuestion).min(1).max(20),
+})
+const classTestSchema = practiceSchema.omit({ lessonPlanId: true, dueDate: true }).extend({
+  type: z.literal('class-test'),
+  startsAt: z.iso.datetime().transform((value) => new Date(value)),
+  durationMinutes: z.number().int().min(1).max(360),
+  questions: testQuestions,
 })
 const editSchema = detailsSchema.partial().extend({
   instructions: z.string().trim().max(5000).optional(),
@@ -79,11 +88,11 @@ async function findLesson(organizationId, batchId, lessonPlanId, session = null)
 }
 
 router.get('/homework/classes', async (req, res) => {
-  const page = parse(pageQuery, req.query)
+  const { kind, ...page } = parse(assignmentPageQuery, req.query)
   const organizationId = req.organizationId
   const results = await paginate(Batch, { organizationId }, page, 'name status')
   const counts = results.items.length ? await Homework.aggregate([
-    { $match: { organizationId, batchId: { $in: results.items.map(({ _id }) => _id) }, deletedAt: null } },
+    { $match: { organizationId, batchId: { $in: results.items.map(({ _id }) => _id) }, deletedAt: null, ...assignmentType(kind) } },
     { $group: { _id: '$batchId', count: { $sum: 1 } } },
   ]) : []
   const byClass = new Map(counts.map(({ _id, count }) => [String(_id), count]))
@@ -93,11 +102,12 @@ router.get('/homework/classes', async (req, res) => {
 })
 
 router.get('/homework', async (req, res) => {
-  const { batchId, lessonPlanId, ...page } = parse(homeworkQuery, req.query)
+  const { batchId, lessonPlanId, kind, ...page } = parse(homeworkQuery, req.query)
   const organizationId = req.organizationId
   const results = await paginate(Homework, {
     organizationId,
     deletedAt: null,
+    ...assignmentType(kind),
     ...(batchId && { batchId }),
     ...(lessonPlanId && { lessonPlanId }),
   }, page, homeworkDetails)
@@ -116,20 +126,30 @@ router.get('/homework', async (req, res) => {
 })
 
 router.post('/homework', readAssignment, async (req, res) => {
+  const classTest = req.body?.type === 'class-test'
   const practice = req.body?.type === 'practice'
-  const { batchId, lessonPlanId, ...details } = parse(practice ? practiceSchema : fileSchema, req.body)
-  if (practice && req.files?.length) throw new ApiError(400, 'Practice homework uses questions.')
+  const { batchId, lessonPlanId, ...details } = parse(classTest ? classTestSchema : practice ? practiceSchema : fileSchema, req.body)
+  if ((classTest || practice) && req.files?.length) throw new ApiError(400, 'Tests use questions instead of attachments.')
   validateDueDate(details.dueDate)
   if (req.files?.length) await findLesson(req.organizationId, batchId, lessonPlanId)
   const homework = await withAttachments(req.files, (attachments) => transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
     validateDueDate(details.dueDate)
-    const lesson = await findLesson(organizationId, batchId, lessonPlanId, session)
+    let lessonDetails
+    if (classTest) {
+      if (details.startsAt.getTime() <= Date.now()) throw new ApiError(400, 'Choose a future test start time.')
+      if (!(await Batch.exists({ _id: batchId, organizationId, status: 'ACTIVE' }).session(session))) {
+        throw new ApiError(404, 'Select an active class in this organization.')
+      }
+    } else {
+      const lesson = await findLesson(organizationId, batchId, lessonPlanId, session)
+      lessonDetails = { lessonTitle: lesson.title, chapter: lesson.chapter, topic: lesson.topic }
+    }
 
     const [created] = await Homework.create([{
       ...details, dueDate: details.dueDate || undefined, attachments,
       organizationId, batchId, lessonPlanId, createdBy: req.user._id,
-      lessonTitle: lesson.title, chapter: lesson.chapter, topic: lesson.topic,
+      ...lessonDetails,
     }], { session })
     return created
   }))
@@ -157,7 +177,7 @@ router.patch('/homework/:id', readAssignment, async (req, res) => {
   const selected = new Set(removeAttachmentIds.map((id) => id.toLowerCase()))
 
   function checkChanges(homework, uploadCount) {
-    if (homework.type === 'practice' && uploadCount) throw new ApiError(400, 'Practice homework uses questions.')
+    if (homework.type !== 'file' && uploadCount) throw new ApiError(400, 'Tests use questions instead of attachments.')
     const retained = homework.attachments.filter(({ _id }) => !selected.has(String(_id)))
     if (retained.length + uploadCount > maxAttachments) throw new ApiError(409, 'Keep up to five PDF attachments per homework.')
     if (changes.dueDate !== homework.dueDate) validateDueDate(changes.dueDate)
@@ -192,7 +212,7 @@ router.delete('/homework/:id', async (req, res) => {
 
 router.post('/homework/:id/attachments', readHomeworkFile, async (req, res) => {
   const homework = await findHomework(req)
-  if (homework.type === 'practice') throw new ApiError(400, 'Practice homework uses questions.')
+  if (homework.type !== 'file') throw new ApiError(400, 'Tests use questions instead of attachments.')
   const full = () => new ApiError(409, 'This homework already has five attachments.')
   if (homework.attachments.length >= maxAttachments) throw full()
   const file = await storeHomeworkFile(validateHomeworkFile(req, { pdfOnly: true }))
@@ -238,7 +258,7 @@ router.get('/homework/:id/submissions', async (req, res) => {
   }
   const [submitted, pending, pendingTotal] = await Promise.all([
     submittedLimit ? HomeworkSubmission.find({ ...scope, studentId: { $in: submittedIds } })
-      .select('studentId file remarks reviewedAt createdAt autoSubmitted result.score result.total').sort({ createdAt: -1, _id: -1 })
+      .select('studentId file remarks reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').sort({ createdAt: -1, _id: -1 })
       .skip(offset).limit(submittedLimit).lean() : [],
     pendingLimit && eligibleIds.length ? Student.find(pendingScope).select('name').sort({ nameKey: 1, _id: 1 })
       .skip(Math.max(0, offset - submittedTotal)).limit(pendingLimit).lean() : [],
@@ -261,6 +281,51 @@ router.get('/homework/:id/submissions/:submissionId/file', async (req, res) => {
   })
   if (!submission?.file) throw new ApiError(404, 'Submission file not found.')
   await sendHomeworkFile(res, submission.file)
+})
+
+async function findTestResult(req, session = null) {
+  const homework = await findHomework(req, session)
+  if (homework.type !== 'class-test') throw new ApiError(404, 'Class test not found.')
+  const submission = await HomeworkSubmission.findOne({
+    _id: parse(objectId, req.params.submissionId), homeworkId: homework._id, organizationId: req.organizationId,
+  }).session(session)
+  if (!submission?.result) throw new ApiError(404, 'Test submission not found.')
+  return { homework, submission }
+}
+
+router.get('/homework/:id/submissions/:submissionId/grade', async (req, res) => {
+  const { homework, submission } = await findTestResult(req)
+  const written = new Set(homework.questions.filter(({ type }) => type === 'short' || type === 'long').map(({ _id }) => String(_id)))
+  const prompts = new Map(homework.questions.map(({ _id, prompt }) => [String(_id), prompt]))
+  const items = submission.result.review.filter(({ questionId, answer }) => written.has(questionId) && answer !== null)
+    .map(({ questionId, answer, points, earned }) => ({ questionId, prompt: prompts.get(questionId), answer, points, earned }))
+  res.json(new ApiResponse('Written answers retrieved', items))
+})
+
+router.patch('/homework/:id/submissions/:submissionId/grade', async (req, res) => {
+  const schema = z.strictObject({
+    marks: z.record(objectId, z.number().int().min(0).max(100))
+      .refine((marks) => Object.keys(marks).length > 0 && Object.keys(marks).length <= 20),
+  })
+  const { marks } = parse(schema, req.body)
+  const result = await transaction(async (session) => {
+    await lockWorkspace(req.organizationId, req.user._id, session)
+    const { homework, submission } = await findTestResult(req, session)
+    const written = new Set(homework.questions.filter(({ type }) => type === 'short' || type === 'long').map(({ _id }) => String(_id)))
+    for (const [id, earned] of Object.entries(marks)) {
+      const item = submission.result.review.find(({ questionId }) => questionId === id)
+      if (!item || !written.has(id) || item.answer === null || earned > item.points) {
+        throw new ApiError(400, 'Enter marks within the points available for each written answer.')
+      }
+      item.earned = earned
+      item.correct = earned === item.points
+    }
+    const score = testScore(submission.result.review)
+    submission.result.set(score)
+    await submission.save({ session })
+    return score
+  })
+  res.json(new ApiResponse('Marks saved', result))
 })
 
 async function reviewSubmission(req, changes) {

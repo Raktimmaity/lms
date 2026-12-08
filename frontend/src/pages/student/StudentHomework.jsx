@@ -1,6 +1,7 @@
 import { ArrowLeft, CalendarDays, Check, ChevronRight, FileText } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Action, Resource } from '../../components/admin/ui.jsx'
+import { testSchedule } from '../../components/common/classTest.js'
 import FileTypeIcon from '../../components/common/FileTypeIcon.jsx'
 import { HomeworkAttachments, HomeworkFileViewer, HomeworkUpload } from '../../components/common/HomeworkFiles.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
@@ -19,6 +20,9 @@ function homeworkStatus(assignment, today) {
   if (assignment.submission?.autoSubmitted) return 'Auto submitted'
   if (assignment.submission?.reviewedAt) return 'Checked'
   if (assignment.submission) return 'Submitted'
+  if (assignment.type === 'class-test') {
+    return Date.now() >= Date.parse(assignment.startsAt) + assignment.durationMinutes * 60_000 ? 'Overdue' : 'Pending'
+  }
   return assignment.dueDate && assignment.dueDate < today ? 'Overdue' : 'Pending'
 }
 
@@ -39,9 +43,14 @@ function AssignmentSummary({ assignment, status }) {
         {assignment.submission?.result
           ? `Score: ${assignment.submission.result.score} / ${assignment.submission.result.total}` : 'Practice test'}
       </span>}
+      {assignment.type === 'class-test' && <span className="block text-xs font-semibold text-primary-dark">
+        {assignment.submission?.result
+          ? `Score: ${assignment.submission.result.score} / ${assignment.submission.result.total}` : 'Class test'}
+      </span>}
       <span className="flex items-center gap-1.5 text-xs text-slate-700">
         <CalendarDays size={15} className="shrink-0" aria-hidden="true" />
-        {assignment.dueDate ? <>Due: <LessonDate value={assignment.dueDate} /></> : 'No due date'}
+        {assignment.type === 'class-test' ? testSchedule(assignment)
+          : assignment.dueDate ? <>Due: <LessonDate value={assignment.dueDate} /></> : 'No due date'}
       </span>
     </span>
   </span>
@@ -53,6 +62,7 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
   const path = `/student/homework/${assignment._id}`
   const { submission } = assignment
   const isPractice = assignment.type === 'practice'
+  const isClassTest = assignment.type === 'class-test'
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
   }, [])
@@ -66,7 +76,9 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
           dialog.current.close()
           onBack()
         }}><ArrowLeft size={23} aria-hidden="true" /></button>
-        <h2 id="student-homework-details-title" className="font-bold">{submission || isPractice ? 'Homework Details' : 'Submit Homework'}</h2>
+        <h2 id="student-homework-details-title" className="font-bold">
+          {isClassTest ? 'Class test' : submission || isPractice ? 'Homework Details' : 'Submit Homework'}
+        </h2>
       </header>
       <div className="space-y-5 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] min-[390px]:px-4">
         <section className="student-panel flex flex-wrap items-start justify-between gap-2">
@@ -82,9 +94,13 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
         </div>}
         <section className="space-y-2">
           <h3 className="font-bold">Your Submission</h3>
-          {isPractice ? <div className="student-panel space-y-3">
-            {!submission && <p className="text-sm text-secondary">Switching tabs during the test will submit your answers automatically.</p>}
-            <Action to={`${path}/practice`}>{submission ? 'View results' : 'Start practice test'}</Action>
+          {isPractice || isClassTest ? <div className="student-panel space-y-3">
+            {!submission && <p className="text-sm text-secondary">{isClassTest
+              ? 'The test opens at the scheduled time and submits your answers when time runs out.'
+              : 'Switching tabs during the test will submit your answers automatically.'}</p>}
+            <Action to={isClassTest ? `/student/class-tests/${assignment._id}` : `${path}/practice`}>
+              {submission ? 'View results' : isClassTest ? 'Open class test' : 'Start practice test'}
+            </Action>
             {submission?.remarks && <p className="whitespace-pre-wrap wrap-anywhere text-sm">
               <strong>Teacher’s remarks</strong> {submission.remarks}
             </p>}

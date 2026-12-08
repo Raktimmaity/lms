@@ -86,6 +86,7 @@ export default function AppRoutes() {
         <Route path="/student" element={<StudentPortal />} />
         <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
         <Route path="/student/homework/:homeworkId/practice" element={<StudentPracticeExam />} />
+        <Route path="/student/class-tests/:homeworkId" element={<StudentPracticeExam classTest />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

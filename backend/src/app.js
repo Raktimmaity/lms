@@ -30,6 +30,7 @@ export default function createApp(env) {
     handler: (req, res, next) => next(new ApiError(429, 'Too many requests. Try again later.')),
   }))
   app.post('/api/organization/workspaces/:organizationId/homework', express.json({ limit: '256kb' }))
+  app.post('/api/student/homework/:id/practice', express.json({ limit: '384kb' }))
   app.use(express.json({ limit: '100kb' }))
   app.use(express.urlencoded({ extended: false, limit: '100kb' }))
   app.use(cookieParser())

@@ -89,7 +89,7 @@ router.get('/workspaces/:organizationId/dashboard', async (req, res) => {
     Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className classTypeName schedule').lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
-    Homework.countDocuments({ ...filter, deletedAt: null }),
+    Homework.countDocuments({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }),
   ])
   const upcoming = await attachUpcomingPlans(req.organizationId,
     summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))

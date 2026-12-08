@@ -1,0 +1,66 @@
+import { z } from 'zod'
+import ApiError from './ApiError.js'
+import { objectId } from './validation.js'
+
+const prompt = z.string().trim().min(1).max(500)
+const answer = z.string().trim().min(1).max(250)
+const points = z.number().int().min(1).max(100)
+const option = z.number().int().min(0).max(3)
+const options = z.array(answer).length(4)
+const multiple = z.array(option).min(1).max(4).refine((indices) => new Set(indices).size === indices.length)
+export const testQuestions = z.array(z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('mcq'), prompt, points, options, correctOption: option }),
+  z.strictObject({ type: z.literal('multiple'), prompt, points, options, correctOptions: multiple }),
+  z.strictObject({ type: z.literal('boolean'), prompt, points, correctOption: z.number().int().min(0).max(1) }),
+  z.strictObject({ type: z.literal('fill'), prompt, points, answer }),
+  z.strictObject({ type: z.literal('short'), prompt, points }),
+  z.strictObject({ type: z.literal('long'), prompt, points }),
+])).min(1).max(20)
+
+export const testSubmission = z.strictObject({
+  revision: objectId,
+  answers: z.record(objectId, z.union([option, multiple, z.string().trim().min(1).max(3000)]))
+    .refine((answers) => Object.keys(answers).length <= 20),
+  autoSubmitted: z.boolean().default(false),
+})
+
+export const testEnd = (test) => new Date(test.startsAt).getTime() + test.durationMinutes * 60_000
+
+export function testScore(review) {
+  return {
+    score: review.reduce((total, item) => total + (item.earned ?? 0), 0),
+    total: review.reduce((total, item) => total + item.points, 0),
+    answered: review.filter(({ answer }) => answer !== null).length,
+    pendingGrading: review.filter(({ earned }) => earned === null).length,
+  }
+}
+
+export function gradeClassTest(questions, answers) {
+  const questionIds = new Set(questions.map(({ _id }) => String(_id)))
+  const mismatch = () => new ApiError(400, 'An answer does not match the test question.')
+  if (Object.keys(answers).some((id) => !questionIds.has(id))) throw mismatch()
+  const normalize = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase()
+  const review = questions.map((question) => {
+    const { _id, type, points } = question
+    const questionId = String(_id)
+    const answer = answers[questionId] ?? null
+    const written = type === 'short' || type === 'long'
+    const correctAnswer = type === 'multiple' ? question.correctOptions
+      : type === 'fill' ? question.answer : question.correctOption ?? null
+    let earned = 0
+    if (answer !== null) {
+      if (written || type === 'fill') {
+        if (typeof answer !== 'string' || answer.length > (type === 'long' ? 3000 : type === 'short' ? 500 : 250)) throw mismatch()
+        earned = written ? null : normalize(answer) === normalize(correctAnswer) ? points : 0
+      } else if (type === 'multiple') {
+        if (!Array.isArray(answer)) throw mismatch()
+        earned = answer.length === correctAnswer.length && answer.every((choice) => correctAnswer.includes(choice)) ? points : 0
+      } else {
+        if (typeof answer !== 'number' || (type === 'boolean' && answer > 1)) throw mismatch()
+        earned = answer === correctAnswer ? points : 0
+      }
+    }
+    return { questionId, answer, correctAnswer, correct: earned === null ? null : earned === points, points, earned }
+  })
+  return { ...testScore(review), review }
+}

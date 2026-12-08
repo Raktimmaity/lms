@@ -7,13 +7,15 @@ import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm } from '../../components/admin/forms.js'
 import { recordsFor } from '../../components/admin/options.js'
 import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
+import { testSchedule } from '../../components/common/classTest.js'
 import FileTypeIcon from '../../components/common/FileTypeIcon.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useCatalog, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
+import ClassTestQuestions from './ClassTestQuestions.jsx'
 import PracticeQuestionFields from './PracticeQuestionFields.jsx'
-import { practiceQuestionsSchema } from './practiceQuestionsSchema.js'
+import { classTestQuestionsSchema, practiceQuestionsSchema } from './practiceQuestionsSchema.js'
 import TeacherHomeworkReview from './TeacherHomeworkReview.jsx'
 
 const schema = z.object({
@@ -33,17 +35,25 @@ const createSchema = z.discriminatedUnion('type', [
     instructions: z.string().trim().max(5000),
     questions: practiceQuestionsSchema.min(1, 'Add at least one practice question.'),
   }),
+  schema.omit({ lessonPlanId: true, dueDate: true }).extend({
+    type: z.literal('class-test'),
+    instructions: z.string().trim().max(5000),
+    startsAt: z.iso.datetime({ local: true, precision: -1, error: 'Choose the test start date and time.' }),
+    durationMinutes: z.number().int().min(1).max(360),
+    questions: classTestQuestionsSchema,
+  }),
 ])
 const maxAttachments = 5
 
-export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved, onCancel }) {
+export function HomeworkForm({ path, assignment, initialBatchId, lesson, classTests = false, onSaved, onCancel }) {
   const classes = useCatalog(assignment || lesson ? null : `${path}/class-options`)
   const [files, setFiles] = useState([])
   const [removed, setRemoved] = useState([])
   const existing = assignment?.attachments ?? []
 
   function homeworkPayload(values) {
-    if (values.type === 'practice' || assignment?.type === 'practice') return values
+    if (values.type === 'class-test') return { ...values, startsAt: new Date(`${values.startsAt}:00+05:30`).toISOString() }
+    if (values.type === 'practice' || (assignment?.type && assignment.type !== 'file')) return values
     if (existing.length - removed.length + files.length > maxAttachments) {
       throw new Error('Keep up to five PDF attachments per homework.')
     }
@@ -65,19 +75,23 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
     defaults: {
       batchId: assignment ? '' : initialBatchId ?? '', lessonPlanId: lesson?._id ?? '',
       title: assignment?.title ?? '', instructions: assignment?.instructions ?? '', dueDate: assignment?.dueDate ?? '',
-      type: assignment?.type ?? 'file', questions: [],
+      type: assignment?.type ?? (classTests ? 'class-test' : 'file'), questions: [], startsAt: '', durationMinutes: 30,
     },
     path: `${path}/homework${assignment ? `/${assignment._id}` : ''}`,
     method: assignment ? 'patch' : 'post', payload: homeworkPayload, timeout: 90000,
     onSaved: (saved) => onSaved(saved, classes.data?.find(({ _id }) => _id === saved.batchId)),
-    message: assignment ? 'Homework updated.' : 'Homework published.',
+    message: classTests ? assignment ? 'Class test updated.' : 'Class test scheduled.'
+      : assignment ? 'Homework updated.' : 'Homework published.',
   })
   const batchId = useWatch({ control, name: 'batchId' })
   const selectedPlanId = useWatch({ control, name: 'lessonPlanId' })
-  const isPractice = useWatch({ control, name: 'type' }) === 'practice'
-  const plans = useResource(batchId && !lesson ? `${path}/batches/${batchId}/lesson-plans` : null)
+  const type = useWatch({ control, name: 'type' })
+  const isClassTest = type === 'class-test'
+  const hasQuestions = type !== 'file'
+  const plans = useResource(batchId && !lesson && !isClassTest ? `${path}/batches/${batchId}/lesson-plans` : null)
   const selected = assignment ?? lesson ?? plans.data?.find(({ _id }) => _id === selectedPlanId)
-  const assignedHomework = useCatalog(!assignment && batchId && selected
+  const canComplete = Boolean(isClassTest ? assignment || batchId : selected)
+  const assignedHomework = useCatalog(!assignment && !isClassTest && batchId && selected
     ? `${path}/homework?batchId=${batchId}&lessonPlanId=${selected._id}`
     : null)
   const planOptions = [
@@ -90,12 +104,19 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
       {assignment || lesson || classes.data?.length ? <form noValidate onSubmit={submit} className={assignment ? 'space-y-5' : 'space-y-3'}>
         {!assignment && !lesson && <Field label="Class" {...register('batchId', { onChange: () => setValue('lessonPlanId', '') })}
           options={recordsFor(classes.data, 'Select a class')} error={errors.batchId?.message} />}
-        {batchId && !lesson && <Resource resource={plans}>
+        {!assignment && !classTests && <Field label="Homework type" {...register('type', { onChange: () => {
+          setFiles([])
+          setValue('questions', [])
+        } })} options={[
+          { value: 'file', label: 'File upload' },
+          { value: 'practice', label: 'Practice test' },
+        ]} />}
+        {batchId && !lesson && !isClassTest && <Resource resource={plans}>
           {plans.data?.length ? <Field label="Lesson plan" {...register('lessonPlanId')}
             options={planOptions} error={errors.lessonPlanId?.message} />
             : <p className="text-sm text-secondary">Add a lesson plan for this class before assigning homework.</p>}
         </Resource>}
-        {selected && <>
+        {selected && !isClassTest && <>
           <dl aria-live="polite" className="grid grid-cols-2 gap-3 rounded-xl bg-primary-light p-3 text-sm">
             {lesson && <div className="col-span-2 min-w-0">
               <dt className="text-xs font-semibold text-primary-dark">Lesson plan</dt>
@@ -121,16 +142,21 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
               </ul> : <p className="text-sm text-secondary">No homework assigned to this lesson yet.</p>}
             </Resource>
           </section>}
-          {!assignment && <Field label="Homework type" {...register('type', { onChange: () => setFiles([]) })} options={[
-            { value: 'file', label: 'File upload' },
-            { value: 'practice', label: 'Practice test' },
-          ]} />}
-          <Field label="Homework title" {...register('title')} error={errors.title?.message} />
-          <Field label={assignment || isPractice ? 'Instructions (optional)' : 'Instructions'} multiline rows={4}
+        </>}
+        {canComplete && <>
+          <Field label={isClassTest ? 'Test title' : 'Homework title'} {...register('title')} error={errors.title?.message} />
+          <Field label={assignment || hasQuestions ? 'Instructions (optional)' : 'Instructions'} multiline rows={4}
             {...register('instructions')} error={errors.instructions?.message} />
-          <Field label="Due date (optional)" type="date" {...register('dueDate')} error={errors.dueDate?.message} />
-          {isPractice ? !assignment && <PracticeQuestionFields control={control} register={register}
-            errors={errors} lessonQuestions={selected.questions} /> : <fieldset className="space-y-2 rounded-xl border border-border p-3">
+          {isClassTest ? assignment ? <p className="text-sm text-secondary">{testSchedule(assignment)}</p>
+            : <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Scheduled start (IST)" type="datetime-local" {...register('startsAt')} error={errors.startsAt?.message} />
+              <Field label="Duration (minutes)" type="number" min={1} max={360}
+                {...register('durationMinutes', { valueAsNumber: true })} error={errors.durationMinutes?.message} />
+            </div> : <Field label="Due date (optional)" type="date" {...register('dueDate')} error={errors.dueDate?.message} />}
+          {!assignment && isClassTest && <ClassTestQuestions control={control} register={register} errors={errors} />}
+          {!assignment && type === 'practice' && <PracticeQuestionFields control={control} register={register}
+            errors={errors} lessonQuestions={selected.questions} />}
+          {!hasQuestions && <fieldset className="space-y-2 rounded-xl border border-border p-3">
             <legend className="px-1 text-sm font-semibold">Attachments</legend>
             {existing.map((file) => {
               const markedForDeletion = removed.includes(file._id)
@@ -157,12 +183,15 @@ export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved
         {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
         {assignment ? <PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save Changes</PrimaryButton>
           : <div className="flex flex-wrap gap-2">
-            <div className="min-w-32"><PrimaryButton type="submit" disabled={!selected} loading={isSubmitting} loadingLabel="Saving…">Publish homework</PrimaryButton></div>
+            <div className="min-w-32"><PrimaryButton type="submit" disabled={!canComplete} loading={isSubmitting} loadingLabel="Saving…">
+              {isClassTest ? 'Schedule class test' : 'Publish homework'}
+            </PrimaryButton></div>
             <Action quiet disabled={isSubmitting} onClick={onCancel}>Cancel</Action>
           </div>}
       </form> : <>
-        <p className="mb-3 text-sm text-secondary">Create an active class and a lesson plan before adding homework.</p>
-        <Action quiet onClick={onCancel}>Back to homework</Action>
+        <p className="mb-3 text-sm text-secondary">{classTests ? 'Create an active class before scheduling a test.'
+          : 'Create an active class and a lesson plan before adding homework.'}</p>
+        <Action quiet onClick={onCancel}>{classTests ? 'Back to class tests' : 'Back to homework'}</Action>
       </>}
     </Panel>
   </Resource>
@@ -199,16 +228,17 @@ function HomeworkCardActions({ title, disabled, onEdit, onDelete }) {
 }
 
 function HomeworkDetails({ assignment, path }) {
+  const isClassTest = assignment.type === 'class-test'
   return <div className="space-y-3">
     <Panel className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="min-w-0 text-xl font-bold leading-tight wrap-anywhere">{assignment.title}</h2>
         <p className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-3 py-1.5 text-xs font-semibold text-primary-dark">
           <CalendarDays size={16} aria-hidden="true" />
-          {assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
+          {isClassTest ? testSchedule(assignment) : assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
         </p>
       </div>
-      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-background p-3 text-sm">
+      {!isClassTest && <dl className="grid grid-cols-2 gap-3 rounded-xl bg-background p-3 text-sm">
         <div className="col-span-2 min-w-0">
           <dt className="text-xs font-semibold text-secondary">Lesson plan</dt>
           <dd className="mt-1 wrap-anywhere">{assignment.lessonTitle}</dd>
@@ -221,7 +251,7 @@ function HomeworkDetails({ assignment, path }) {
           <dt className="text-xs font-semibold text-secondary">Topic</dt>
           <dd className="mt-1 wrap-anywhere">{assignment.topic}</dd>
         </div>
-      </dl>
+      </dl>}
     </Panel>
     {assignment.instructions && <Panel className="space-y-2">
       <h3 className="font-bold">Instructions</h3>
@@ -231,21 +261,24 @@ function HomeworkDetails({ assignment, path }) {
   </div>
 }
 
-export default function Homework({ path, onChanged, onBack }) {
+export default function Homework({ path, onChanged, onBack, classTests = false }) {
   const [editor, setEditor] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [classPage, setClassPage] = useState(1)
   const [classroom, setClassroom] = useState(null)
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState(null)
-  const classes = useResource(`${path}/homework/classes?page=${classPage}`)
-  const assignments = useResource(classroom ? `${path}/homework?batchId=${classroom._id}&page=${page}` : null)
+  const kind = classTests ? 'class-test' : 'homework'
+  const classes = useResource(`${path}/homework/classes?kind=${kind}&page=${classPage}`)
+  const assignments = useResource(classroom ? `${path}/homework?kind=${kind}&batchId=${classroom._id}&page=${page}` : null)
   const selected = assignments.data?.items.find(({ _id }) => _id === selectedId)
-  const heading = editor ? editor._id ? 'Edit homework' : 'Add homework'
-    : selectedId ? 'Homework details' : classroom?.name ?? 'Homework'
-  const backLabel = editor && selectedId ? 'Back to homework details'
-    : selectedId || (editor && classroom) ? 'Back to class homework'
-    : classroom || editor ? 'Back to homework classes' : 'Back to home'
+  const itemLabel = classTests ? 'class test' : 'homework'
+  const listLabel = classTests ? 'Class Tests' : 'Homework'
+  const addLabel = classTests ? 'Create class test' : 'Add homework'
+  const heading = editor ? editor._id ? `Edit ${itemLabel}` : addLabel
+    : selectedId ? classTests ? 'Class test details' : 'Homework details' : classroom?.name ?? listLabel
+  const backLabel = editor && selectedId ? `Back to ${itemLabel} details`
+    : classroom || editor ? `Back to ${listLabel.toLowerCase()}` : 'Back to home'
 
   function goBack() {
     if (editor) setEditor(null)
@@ -287,7 +320,7 @@ export default function Homework({ path, onChanged, onBack }) {
       assignments.retry()
       classes.retry()
       onChanged()
-      toast.success('Homework deleted.')
+      toast.success(classTests ? 'Class test deleted.' : 'Homework deleted.')
     } catch (error) {
       toast.error(error.message)
     } finally {
@@ -302,21 +335,22 @@ export default function Homework({ path, onChanged, onBack }) {
         aria-label={backLabel}
         onClick={goBack}><ArrowLeft size={23} aria-hidden="true" /></button>
       <h1 id="homework-title" className="min-w-0 flex-1 font-bold wrap-anywhere">{heading}</h1>
-      {!editor && !selectedId && (!classroom || classroom.status === 'ACTIVE') && <Action onClick={() => setEditor({})}>
-        <Plus size={17} aria-hidden="true" /> Add Homework
+      {!editor && !selectedId && (!classroom || classroom.status === 'ACTIVE') && <Action aria-label={addLabel} onClick={() => setEditor({})}>
+        <Plus size={classTests ? 21 : 17} aria-hidden="true" /> {!classTests && 'Add Homework'}
       </Action>}
     </header>
     {editor ? <HomeworkForm key={editor._id ?? 'new'} path={path} assignment={editor._id ? editor : undefined}
-      initialBatchId={classroom?._id} onCancel={() => setEditor(null)} onSaved={saveAssignment} /> : classroom ? <>
+      classTests={classTests} initialBatchId={classroom?._id} onCancel={() => setEditor(null)} onSaved={saveAssignment} /> : classroom ? <>
       <Resource resource={assignments}>
         {selectedId ? selected ? <HomeworkDetails assignment={selected} path={`${path}/homework/${selected._id}`} />
-          : <Panel><p className="text-sm text-secondary">This homework is no longer available.</p></Panel>
-          : assignments.data?.items.length ? <ul aria-label="Homework assignments" className="space-y-2">
+          : <Panel><p className="text-sm text-secondary">This {itemLabel} is no longer available.</p></Panel>
+          : assignments.data?.items.length ? <ul aria-label={listLabel} className="space-y-2">
             {assignments.data.items.map((assignment) => <li key={assignment._id} className="org-class-list relative overflow-visible!">
               <button type="button" onClick={() => openAssignment(assignment._id)}
                 className="block w-full space-y-3 rounded-[inherit] p-4 text-left hover:bg-primary-light/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
                 <span className="block pr-8 font-bold text-primary-dark wrap-anywhere">{assignment.title}</span>
-                <span className="grid gap-2 text-sm sm:grid-cols-2">
+                {assignment.type === 'class-test' ? <span className="block text-sm font-semibold">Class test</span>
+                  : <span className="grid gap-2 text-sm sm:grid-cols-2">
                   <span className="min-w-0 wrap-anywhere">
                     <span className="block text-xs font-semibold text-secondary">Chapter</span>
                     {assignment.chapter}
@@ -325,11 +359,12 @@ export default function Homework({ path, onChanged, onBack }) {
                     <span className="block text-xs font-semibold text-secondary">Topic</span>
                     {assignment.topic}
                   </span>
-                </span>
+                </span>}
                 <span className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs font-semibold">
                   <span className="inline-flex items-center gap-1.5 text-secondary">
                     <CalendarDays size={16} aria-hidden="true" />
-                    {assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
+                    {assignment.type === 'class-test' ? testSchedule(assignment)
+                      : assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-2.5 py-1 text-primary-dark">
                     <ClipboardCheck size={16} aria-hidden="true" />
@@ -340,18 +375,18 @@ export default function Homework({ path, onChanged, onBack }) {
               <HomeworkCardActions title={assignment.title} disabled={Boolean(deleting)}
                 onEdit={() => setEditor(assignment)} onDelete={() => deleteHomework(assignment)} />
             </li>)}
-          </ul> : <Panel><p className="text-sm text-secondary">No homework published yet.</p></Panel>}
+          </ul> : <Panel><p className="text-sm text-secondary">{classTests ? 'No class tests scheduled yet.' : 'No homework published yet.'}</p></Panel>}
       </Resource>
       {!selectedId && <Pagination list={{ data: assignments.data, page, setPage }} />}
     </> : <>
       <Resource resource={classes}>
         {classes.data?.items.length ? <div className="org-class-list overflow-x-auto">
-          <table aria-label="Classes with homework counts" className="w-full text-left text-xs sm:text-sm">
+          <table aria-label={`Classes with ${listLabel.toLowerCase()} counts`} className="w-full text-left text-xs sm:text-sm">
             <thead className="border-b border-border bg-primary-light text-primary-dark">
               <tr>
                 <th scope="col" className="px-3 py-3">SL</th>
                 <th scope="col" className="px-3 py-3">Class</th>
-                <th scope="col" className="px-3 py-3 text-right">Active Homework</th>
+                <th scope="col" className="px-3 py-3 text-right">{classTests ? 'Class Tests' : 'Active Homework'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

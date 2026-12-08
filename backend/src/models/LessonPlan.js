@@ -7,6 +7,8 @@ export const questionSchema = new mongoose.Schema({
   prompt: String,
   options: { type: [String], default: undefined },
   correctOption: Number,
+  correctOptions: { type: [Number], default: undefined },
+  points: Number,
   answer: String,
 })
 
