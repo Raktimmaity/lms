@@ -1,11 +1,19 @@
 .student-shell {
   --student-width: 30rem;
+  --student-bottom-inset: env(safe-area-inset-bottom, 0px);
   min-height: 100dvh;
   max-width: var(--student-width);
   margin-inline: auto;
   color: #151338;
   background: radial-gradient(ellipse at top right, #fdfbff, #f5f5fc 58%, #f8f7ff);
   box-shadow: 0 0 3rem #21397313;
+}
+
+@media (pointer: coarse) {
+  .student-shell {
+    /* Some mobile browsers report zero while system navigation overlays the page. */
+    --student-bottom-inset: max(32px, env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .student-top {
@@ -54,7 +62,7 @@
 .student-icon-button:hover { background: #e9ecfc; }
 
 .student-main {
-  padding: 3px max(9px, env(safe-area-inset-right)) calc(5rem + env(safe-area-inset-bottom)) max(9px, env(safe-area-inset-left));
+  padding: 3px max(9px, env(safe-area-inset-right)) calc(5rem + var(--student-bottom-inset)) max(9px, env(safe-area-inset-left));
 }
 
 .student-greeting {
@@ -262,9 +270,9 @@
   justify-content: space-around;
   gap: 2px;
   max-width: var(--student-width);
-  min-height: 64px;
+  min-height: calc(64px + var(--student-bottom-inset));
   margin-inline: auto;
-  padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + var(--student-bottom-inset)) max(4px, env(safe-area-inset-left));
   border-top: 1px solid #e8e9f2;
   background: var(--color-surface);
 }

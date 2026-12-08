@@ -8,7 +8,8 @@ export default function AuthLayout({ children, showBrand = true }) {
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute -z-10 overflow-hidden bg-linear-to-br from-indigo-brand via-primary to-primary-dark ${showBrand
-          ? 'inset-x-0 top-0 h-76 rounded-b-[2.75rem] sm:inset-0 sm:h-auto sm:rounded-none' : 'inset-0'}`}
+          ? 'inset-x-0 top-0 h-76 rounded-b-[2.75rem] sm:inset-0 sm:h-auto sm:rounded-none'
+          : 'inset-x-0 top-0 h-[62%] rounded-b-[2.75rem]'}`}
       >
         <div className="absolute -top-65 -right-42 size-140 rounded-full bg-white/10 sm:-right-16 sm:size-185" />
         <div className="absolute -top-49 -right-42 size-118 rounded-full border border-white/20 sm:-right-16 sm:size-160" />
