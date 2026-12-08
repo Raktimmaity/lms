@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react'
+import { useEffect } from 'react'
 import { useSelector } from 'react-redux'
 import { Navigate, useParams } from 'react-router-dom'
 import { Resource } from '../../components/admin/ui.jsx'
@@ -11,6 +12,13 @@ export default function LoginPage() {
   const { code } = useParams()
   const { user, organizationCode } = useSelector((state) => state.auth)
   const organization = useResource(code ? `/auth/organizations/${encodeURIComponent(code)}` : null)
+  const title = organization.data?.name
+  useEffect(() => {
+    if (!title) return
+    const previous = document.title
+    document.title = title
+    return () => { document.title = previous }
+  }, [title])
   if (user && (!code || organizationCode === code)) return <Navigate to={homeFor(user)} replace />
 
   return (
@@ -21,7 +29,7 @@ export default function LoginPage() {
             referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.hidden = true }}
             className="mx-auto mb-4 size-20 rounded-2xl border border-border bg-white p-2 object-contain" />}
           <h1 id="login-title" className="text-2xl font-bold tracking-tight wrap-anywhere">
-            {code ? organization.data?.name ?? 'Organization login' : 'Super Admin Login'}
+            {code ? title ?? 'Organization login' : 'Super Admin Login'}
           </h1>
           {!code && <p className="mt-2 text-sm text-secondary">Teachers and students sign in using their organization’s link.</p>}
         </header>
