@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { authorize, requireCsrf, requirePasswordChanged, sessionTools } from '../middleware/auth.js'
+import { cacheRead } from '../middleware/readCache.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import authRoutes from './authRoutes.js'
 import batchRoutes from './batchRoutes.js'
@@ -13,7 +14,7 @@ import teacherRoutes from './teacherRoutes.js'
 export default function apiRoutes(env) {
   const router = Router()
   const session = sessionTools(env)
-  const admin = [session.authenticate, authorize('SUPER_ADMIN'), requirePasswordChanged, requireCsrf]
+  const admin = [session.authenticate, authorize('SUPER_ADMIN'), requirePasswordChanged, requireCsrf, cacheRead]
 
   router.get('/', (_req, res) => res.json(new ApiResponse('Welcome to the English Tuition LMS API')))
   router.use('/health', healthRoutes)

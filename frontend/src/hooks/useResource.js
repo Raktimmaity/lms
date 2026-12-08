@@ -1,15 +1,35 @@
-import { useEffect, useState } from 'react'
-import { request } from '../services/api.js'
+import { useEffect, useRef, useState } from 'react'
+import { clearCachedRequest, readCachedRequest, request } from '../services/api.js'
+
+function catalogPage(path, page) {
+  return `${path}${path.includes('?') ? '&' : '?'}limit=100&page=${page}`
+}
+
+function readCachedCatalog(path) {
+  if (!path) return
+  const items = []
+  for (let page = 1; ; page++) {
+    const data = readCachedRequest(catalogPage(path, page))?.data
+    if (!data) return
+    items.push(...data.items)
+    if (page * data.limit >= data.total) return items
+  }
+}
 
 export function useResource(path) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState(null)
+  const reload = useRef(null)
 
   useEffect(() => {
     if (!path) return
     const controller = new AbortController()
-    request(path, { signal: controller.signal }).then(
-      (data) => setResult({ path, revision, data }),
+    const refresh = reload.current === path
+    reload.current = null
+    request(path, { signal: controller.signal, refresh }).then(
+      (data) => {
+        if (!controller.signal.aborted) setResult({ path, revision, data })
+      },
       (error) => {
         if (!controller.signal.aborted) setResult({ path, revision, error })
       },
@@ -17,21 +37,30 @@ export function useResource(path) {
     return () => controller.abort()
   }, [path, revision])
 
-  const current = result && result.path === path && result.revision === revision ? result : null
-  return { data: current?.data, error: current?.error, loading: Boolean(path && !current), retry: () => setRevision((value) => value + 1) }
+  const current = result && result.path === path && result.revision === revision ? result : readCachedRequest(path)
+  return {
+    data: current?.data, error: current?.error, loading: Boolean(path && !current),
+    retry() {
+      clearCachedRequest(path)
+      reload.current = path
+      setRevision((value) => value + 1)
+    },
+  }
 }
 
 export function useCatalog(path) {
   const [result, setResult] = useState(null)
   const [revision, setRevision] = useState(0)
+  const reload = useRef(null)
   useEffect(() => {
     if (!path) return
     const controller = new AbortController()
+    const refresh = reload.current === path
+    reload.current = null
     async function load() {
       const items = []
-      const separator = path.includes('?') ? '&' : '?'
       for (let page = 1; !controller.signal.aborted; page++) {
-        const response = await request(`${path}${separator}limit=100&page=${page}`, { signal: controller.signal })
+        const response = await request(catalogPage(path, page), { signal: controller.signal, refresh })
         items.push(...response.items)
         if (page * response.limit >= response.total) break
       }
@@ -43,7 +72,15 @@ export function useCatalog(path) {
     return () => controller.abort()
   }, [path, revision])
   const current = result && result.path === path && result.revision === revision ? result : null
-  return { data: current?.items, error: current?.error, loading: Boolean(path && !current), retry: () => setRevision((value) => value + 1) }
+  const cached = current ? undefined : readCachedCatalog(path)
+  return {
+    data: current?.items ?? cached, error: current?.error, loading: Boolean(path && !current && !cached),
+    retry() {
+      if (path) clearCachedRequest(catalogPage(path, 1))
+      reload.current = path
+      setRevision((value) => value + 1)
+    },
+  }
 }
 
 export function useList(path, initial = {}) {

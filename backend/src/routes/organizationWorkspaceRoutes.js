@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { requireOrganizationAccess } from '../middleware/auth.js'
+import { cacheRead } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
@@ -33,7 +34,7 @@ const dashboardQuery = pageQuery.extend({
   allUpcoming: z.literal('true').optional(),
 })
 
-router.get('/workspaces', async (req, res) => {
+router.get('/workspaces', cacheRead, async (req, res) => {
   const membershipIds = await Membership.distinct('organizationId', { userId: req.user._id, status: 'ACTIVE' })
   const dedicated = await Organization.findOne({ teacherAccountId: req.user._id }).select('_id').lean()
   const organizations = await Organization.find({
@@ -57,7 +58,7 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
   req.organizationId = organization._id
   req.hiddenBuiltInClassTypes = organization.hiddenBuiltInClassTypes ?? []
   next()
-})
+}, cacheRead)
 
 router.use('/workspaces/:organizationId', workspaceStudentRoutes)
 router.use('/workspaces/:organizationId', workspaceLearningRoutes)

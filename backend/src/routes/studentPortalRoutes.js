@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import { cacheRead } from '../middleware/readCache.js'
 import FeePayment from '../models/FeePayment.js'
 import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
 import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js'
@@ -88,8 +89,11 @@ router.post('/lesson-plans/:id/practice', async (req, res) => {
   }))
 })
 
-router.get('/portal', async (req, res) => {
-  const { student, organization, organizationId, enrollments, enrolledClasses, classes } = await studentWorkspace(req.user._id)
+router.get('/portal', async (req, _res, next) => {
+  req.studentContext = await studentWorkspace(req.user._id)
+  next()
+}, cacheRead, async (req, res) => {
+  const { student, organization, organizationId, enrollments, enrolledClasses, classes } = req.studentContext
 
   const currentMonth = billingMonth()
   const { today, upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes, new Date(), Infinity)

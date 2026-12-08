@@ -5,6 +5,7 @@ import { rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import errorMiddleware from './middleware/errorMiddleware.js'
 import notFoundMiddleware from './middleware/notFoundMiddleware.js'
+import { cacheTtlHeader, invalidateReadsAfterWrite } from './middleware/readCache.js'
 import apiRoutes from './routes/index.js'
 import ApiError from './utils/ApiError.js'
 
@@ -18,6 +19,7 @@ export default function createApp(env) {
   app.use(cors({
     origin: [env.CLIENT_URL],
     credentials: true,
+    exposedHeaders: [cacheTtlHeader],
   }))
 
   app.use('/api', rateLimit({
@@ -31,7 +33,7 @@ export default function createApp(env) {
   app.use(express.urlencoded({ extended: false, limit: '100kb' }))
   app.use(cookieParser())
 
-  app.use('/api', apiRoutes(env))
+  app.use('/api', invalidateReadsAfterWrite, apiRoutes(env))
   app.use(notFoundMiddleware)
   app.use(errorMiddleware)
 
