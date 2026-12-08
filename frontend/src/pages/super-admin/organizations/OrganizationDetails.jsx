@@ -1,14 +1,70 @@
 import { pretty } from '../../../components/admin/options.js'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import toast from 'react-hot-toast'
 import { toggleStatus } from '../../../components/admin/forms.js'
 import { Action, PageHeader, Panel, Resource, Rows, Status } from '../../../components/admin/ui.jsx'
 import { useResource } from '../../../hooks/useResource.js'
+import { request } from '../../../services/api.js'
 import OrganizationLoginLink from './OrganizationLoginLink.jsx'
 
 const root = '/super-admin'
 
+function DeleteOrganizationDialog({ item, onClose, onDeleted }) {
+  const dialog = useRef(null)
+  const [confirmation, setConfirmation] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const matches = confirmation.trim() === item.organizationCode
+
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+  }, [])
+
+  async function remove(event) {
+    event.preventDefault()
+    if (!matches || pending) return
+    setPending(true)
+    setError('')
+    try {
+      await request(`/organizations/${item._id}`, { method: 'delete', data: { confirmation: confirmation.trim() } })
+      toast.success('Organization permanently deleted.')
+      onDeleted()
+    } catch (reason) {
+      setError(reason.message)
+      setPending(false)
+    }
+  }
+
+  return <dialog ref={dialog} aria-labelledby="delete-organization-title" onClose={onClose}
+    onCancel={(event) => { if (pending) event.preventDefault() }}
+    className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-border bg-white p-5 text-heading shadow-xl backdrop:bg-heading/60">
+    <h2 id="delete-organization-title" className="text-xl font-bold">Delete {item.name}?</h2>
+    <p className="my-3 text-sm text-secondary">
+      This permanently deletes the organization, its records, and the accounts that belong only to it. Shared teacher accounts are kept.
+    </p>
+    <form className="space-y-3" onSubmit={remove}>
+      <label className="block text-sm">
+        Type <strong className="break-all">{item.organizationCode}</strong> to confirm.
+        <input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={pending}
+          autoComplete="off" spellCheck={false} className="mt-2 block min-h-11 w-full rounded-lg border border-border px-3" />
+      </label>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Action quiet disabled={pending} onClick={() => { dialog.current.close(); onClose() }}>Cancel</Action>
+        <button type="submit" disabled={!matches || pending}
+          className="min-h-11 rounded-xl bg-red-700 px-4 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50">
+          {pending ? 'Deleting…' : 'Permanently delete'}
+        </button>
+      </div>
+    </form>
+  </dialog>
+}
+
 export default function OrganizationDetails() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const [showDelete, setShowDelete] = useState(false)
   const organization = useResource(`/organizations/${id}`)
   const teachers = useResource(`/teachers?organizationId=${id}&limit=5`)
   const batches = useResource(`/batches?organizationId=${id}&limit=5`)
@@ -58,6 +114,15 @@ export default function OrganizationDetails() {
             </div>
           </Panel>
         </div>
+        <Panel className="border-red-200!">
+          <h2 className="font-bold">Permanently delete organization</h2>
+          <button type="button" aria-haspopup="dialog" onClick={() => setShowDelete(true)}
+            className="mt-3 min-h-11 rounded-xl border border-red-200 px-4 text-sm font-semibold text-red-700 hover:bg-red-50">
+            Delete organization
+          </button>
+        </Panel>
+        {showDelete && <DeleteOrganizationDialog item={item} onClose={() => setShowDelete(false)}
+          onDeleted={() => navigate(`${root}/organizations`, { replace: true })} />}
       </div>}
     </Resource>
   )

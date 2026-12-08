@@ -8,6 +8,7 @@ import User, { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { code, lockOrganization, transaction } from '../utils/management.js'
+import { deleteOrganization } from '../utils/deleteOrganization.js'
 import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, parsePatch, primarySubject } from '../utils/validation.js'
 
 const router = Router()
@@ -118,6 +119,13 @@ router.patch('/:id/status', async (req, res) => {
   const updated = await Organization.findByIdAndUpdate(id, changes, { returnDocument: 'after' })
   if (!updated) throw new ApiError(404, 'Organization not found.')
   res.json(new ApiResponse('Organization status updated', updated))
+})
+
+router.delete('/:id', async (req, res) => {
+  const id = parse(objectId, req.params.id)
+  const { confirmation } = parse(z.strictObject({ confirmation: z.string().trim().min(1).max(120) }), req.body)
+  await deleteOrganization(id, confirmation)
+  res.json(new ApiResponse('Organization permanently deleted'))
 })
 
 export default router

@@ -12,12 +12,14 @@ async function main() {
     return
   }
 
-  const [{ default: createApp }, { connectDatabase, disconnectDatabase }] = await Promise.all([
+  const [{ default: createApp }, { connectDatabase, disconnectDatabase }, { startOrganizationFileCleanup }] = await Promise.all([
     import('./src/app.js'),
     import('./src/config/database.js'),
+    import('./src/utils/organizationFileCleanup.js'),
   ])
   const server = createServer(createApp(env))
   let stopping = false
+  let stopFileCleanup
 
   const startup = (async () => {
     try {
@@ -38,6 +40,7 @@ async function main() {
       const listening = once(server, 'listening')
       server.listen(env.PORT, '0.0.0.0')
       await listening
+      if (!stopping) stopFileCleanup = startOrganizationFileCleanup()
       console.info(`English Tuition LMS API listening on port ${env.PORT}.`)
     } catch (error) {
       console.error(error.code === 'EADDRINUSE'
@@ -58,6 +61,7 @@ async function main() {
 
     try {
       await startup
+      stopFileCleanup?.()
       if (server.listening) {
         await new Promise((resolve, reject) => {
           server.close((error) => error ? reject(error) : resolve())

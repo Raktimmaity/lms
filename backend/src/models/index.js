@@ -10,7 +10,8 @@ import LessonPlan from './LessonPlan.js'
 import Homework from './Homework.js'
 import HomeworkSubmission from './HomeworkSubmission.js'
 import ClassType from './ClassType.js'
+import OrganizationFileCleanup from './OrganizationFileCleanup.js'
 
 export async function initializeModels() {
-  await Promise.all([User, Organization, OrganizationMembership, Batch, Student, Enrollment, FeePayment, StudyResource, LessonPlan, Homework, HomeworkSubmission, ClassType].map((Model) => Model.init()))
+  await Promise.all([User, Organization, OrganizationMembership, Batch, Student, Enrollment, FeePayment, StudyResource, LessonPlan, Homework, HomeworkSubmission, ClassType, OrganizationFileCleanup].map((Model) => Model.init()))
 }

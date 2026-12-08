@@ -94,8 +94,10 @@ export async function storeHomeworkFile({ buffer, format, name }, { lesson = fal
 export async function discardHomeworkFile(file, { lesson = false } = {}) {
   try {
     await storage().uploader.destroy(file.publicId, lesson ? rawDelivery : delivery)
+    return true
   } catch {
     console.warn('Could not clean up a file upload.')
+    return false
   }
 }
 
