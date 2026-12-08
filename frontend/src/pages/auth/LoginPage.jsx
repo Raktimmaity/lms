@@ -23,16 +23,19 @@ export default function LoginPage() {
 
   return (
     <AuthLayout showBrand={!code}>
+      {code && <header className="mb-6 w-full max-w-[440px] self-end text-center text-white">
+        {organization.data?.logo && <img key={organization.data.logo} src={organization.data.logo} alt=""
+          referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.hidden = true }}
+          className="mx-auto mb-3 size-20 rounded-2xl bg-white p-2 object-contain shadow-lg" />}
+        <h1 id="login-title" className="text-2xl font-bold tracking-tight wrap-anywhere sm:text-3xl">
+          {title ?? 'Organization login'}
+        </h1>
+      </header>}
       <section aria-labelledby="login-title" className="w-full max-w-[440px] rounded-[1.75rem] border border-white/75 bg-surface p-5 shadow-[0_20px_60px_-22px_rgba(15,23,42,0.34)] min-[360px]:p-6 sm:p-8">
-        <header className={`mb-7 ${code ? 'text-center' : ''}`}>
-          {code && organization.data?.logo && <img key={organization.data.logo} src={organization.data.logo} alt=""
-            referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.hidden = true }}
-            className="mx-auto mb-4 size-20 rounded-2xl border border-border bg-white p-2 object-contain" />}
-          <h1 id="login-title" className="text-2xl font-bold tracking-tight wrap-anywhere">
-            {code ? title ?? 'Organization login' : 'Super Admin Login'}
-          </h1>
-          {!code && <p className="mt-2 text-sm text-secondary">Teachers and students sign in using their organization’s link.</p>}
-        </header>
+        {!code && <header className="mb-7">
+          <h1 id="login-title" className="text-2xl font-bold tracking-tight">Super Admin Login</h1>
+          <p className="mt-2 text-sm text-secondary">Teachers and students sign in using their organization’s link.</p>
+        </header>}
         <Resource resource={organization}>
           <LoginForm key={code ?? 'admin'} organizationCode={code} />
         </Resource>
