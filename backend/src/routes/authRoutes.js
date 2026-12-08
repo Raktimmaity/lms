@@ -32,9 +32,9 @@ export default function authRoutes(session) {
 
   router.get('/organizations/:code', async (req, res) => {
     const organizationCode = parse(organizationCodeSchema, req.params.code)
-    const organization = await Organization.findOne({ organizationCode, status: 'ACTIVE' }).select('name -_id').lean()
+    const organization = await Organization.findOne({ organizationCode, status: 'ACTIVE' }).select('name logo -_id').lean()
     if (!organization) throw new ApiError(404, 'This organization login link is unavailable.')
-    res.json(new ApiResponse('Organization login retrieved', { name: organization.name }))
+    res.json(new ApiResponse('Organization login retrieved', { name: organization.name, logo: organization.logo }))
   })
 
   router.post('/login', loginLimit, async (req, res) => {
