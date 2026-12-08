@@ -16,10 +16,14 @@ import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
 import { gradePractice, practiceQuestions, practiceSubmission } from '../utils/practice.js'
 import { objectId, parse } from '../utils/validation.js'
+import { wordOfDay } from '../utils/wordOfDay.js'
 import studentHomeworkRoutes from './studentHomeworkRoutes.js'
 
 const router = Router()
 router.use('/homework', studentHomeworkRoutes)
+router.get('/word-of-the-day', async (_req, res) => {
+  res.json(new ApiResponse('Word of the day retrieved', await wordOfDay()))
+})
 
 async function findStudentLesson(req, fields) {
   const id = parse(objectId, req.params.id)

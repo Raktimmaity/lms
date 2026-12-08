@@ -237,28 +237,6 @@
 .student-tone-green { --tile-border: #d0eddf; --tile-background: #ebf8f0; --tile-ink: #07874d; }
 .student-tone-pink { --tile-border: #fad8ee; --tile-background: #fbeef8; --tile-ink: #cc167b; }
 
-.student-word {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  padding: 13px 16px;
-  border-radius: 17px;
-  background: linear-gradient(140deg, #e7f6ed, #e0f3ed);
-}
-
-.student-word::after {
-  position: absolute;
-  z-index: -1;
-  right: -6%;
-  bottom: -29%;
-  width: 30%;
-  height: 75%;
-  rotate: -24deg;
-  border-radius: 50% 80% 70% 60%;
-  background: radial-gradient(ellipse at top right, #a7e9b7, #d0f3e78c);
-  content: "";
-}
-
 .student-panel {
   border: 1px solid #e7eafa;
   border-radius: 16px;

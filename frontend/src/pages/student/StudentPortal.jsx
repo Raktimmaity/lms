@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, Ellipsis, Trophy,
-  Clock3, GraduationCap, House, Leaf, LogOut, WalletCards } from 'lucide-react'
+  Clock3, GraduationCap, House, Languages, Leaf, LogOut, Volume2, WalletCards } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -105,11 +105,78 @@ function Explore({ groups, onOpen, subject }) {
   </section>
 }
 
-function WordOfDay({ word }) {
-  return <section className="student-word">
-    <h2 className="flex items-center gap-2 text-sm font-bold"><Leaf size={18} stroke="#17814f" fill="#87d7a3" aria-hidden="true" /> Word of the Day</h2>
-    <p className="my-1 text-xl font-bold wrap-anywhere">{word.title}</p>
-    <p className="text-sm whitespace-pre-wrap wrap-anywhere">{word.content}</p>
+function WordOfDay() {
+  const resource = useResource('/student/word-of-the-day')
+  const [speechError, setSpeechError] = useState('')
+  const word = resource.data
+
+  function readAloud() {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setSpeechError('Read aloud is unavailable in this browser.')
+      return
+    }
+    setSpeechError('')
+    window.speechSynthesis.cancel()
+    const speech = new SpeechSynthesisUtterance(word.word)
+    speech.lang = 'en-GB'
+    speech.rate = 0.85
+    speech.onerror = ({ error }) => {
+      if (error !== 'canceled' && error !== 'interrupted') setSpeechError('Read aloud is unavailable right now.')
+    }
+    window.speechSynthesis.speak(speech)
+  }
+
+  return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-sm">
+    <div className="relative isolate overflow-hidden bg-linear-to-br from-emerald-50 via-teal-50 to-cyan-50 p-4 sm:p-5">
+      <div aria-hidden="true" className="pointer-events-none absolute -z-10 inset-y-0 right-0 w-44 text-emerald-700 sm:w-52">
+        <BookOpen strokeWidth={0.9} className="absolute -right-6 -bottom-9 size-37 -rotate-12 opacity-[.13]" />
+        <Languages strokeWidth={1.1} className="absolute top-2 right-20 size-14 rotate-12 opacity-[.11]" />
+      </div>
+      <div className="space-y-3">
+        <h2 id="student-daily-word" className="flex items-center gap-2 text-sm font-semibold text-emerald-950">
+          <Leaf size={17} className="text-emerald-700" aria-hidden="true" /> Word of the Day
+        </h2>
+        {word ? <>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="min-w-0 text-3xl leading-tight font-bold tracking-tight text-emerald-950 wrap-anywhere">{word.word}</h3>
+            <button type="button" onClick={readAloud} aria-label={`Pronounce ${word.word}`}
+              className="grid size-11 shrink-0 place-items-center rounded-full bg-emerald-800 text-white shadow-sm transition-colors hover:bg-emerald-900">
+              <Volume2 size={20} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="text-sm leading-relaxed text-slate-700 wrap-anywhere">{word.definition}</p>
+          {speechError && <p role="status" className="text-xs text-secondary">{speechError}</p>}
+        </> : resource.error ? <button type="button" onClick={resource.retry} className="min-h-11 text-sm font-semibold text-emerald-900 underline">
+          Retry loading the daily word
+        </button> : <p role="status" className="text-sm text-secondary">Loading today’s word…</p>}
+      </div>
+    </div>
+    {word && <div className="space-y-3 p-4 sm:p-5">
+      <dl className="grid grid-cols-2 gap-2.5 text-sm">
+        {[['Bengali', 'bn', word.bengali], ['Hindi', 'hi', word.hindi]].map(([label, lang, meaning]) => (
+          <div key={lang} className="min-w-0 rounded-2xl bg-slate-50 p-3">
+            <dt className="text-xs font-semibold text-secondary">{label}</dt>
+            <dd lang={lang} className="mt-1 leading-relaxed font-medium wrap-anywhere">{meaning}</dd>
+          </div>
+        ))}
+        {[
+          ['Synonyms', word.synonyms, 'bg-emerald-50 text-emerald-900'],
+          ['Antonyms', word.antonyms, 'bg-violet-50 text-violet-900'],
+        ].map(([label, words, color]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-xs font-semibold text-secondary">{label}</dt>
+            <dd className="mt-1.5">
+              {words.length ? <ul className="flex flex-wrap gap-1.5">
+                {words.map((item) => <li key={item} className={`max-w-full rounded-full px-2.5 py-1 text-xs font-medium wrap-anywhere ${color}`}>{item}</li>)}
+              </ul> : <span className="text-xs text-secondary">None listed</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {word.online && <p className="border-t border-border pt-2 text-xs text-secondary">
+        Daily word from <a className="underline" href="https://www.merriam-webster.com/word-of-the-day" target="_blank" rel="noreferrer">Merriam-Webster</a>
+      </p>}
+    </div>}
   </section>
 }
 
@@ -165,7 +232,6 @@ function DashboardClassTests({ tests }) {
 
 function Home({ data, groups, onNavigate, onLearn, subject }) {
   const [showUpcoming, setShowUpcoming] = useState(false)
-  const word = data.resources.find(({ category }) => category === 'WORD_OF_DAY')
   const assignments = data.homework ?? []
   const today = homeworkToday()
   const homeworkCount = assignments.filter((assignment) => assignment.type !== 'class-test'
@@ -209,9 +275,9 @@ function Home({ data, groups, onNavigate, onLearn, subject }) {
         {openTests > 0 && <span className="text-xs font-semibold text-blue-800">{openTests} open now</span>}
       </div>
     </div>
+    <WordOfDay />
     <DashboardClassTests tests={tests} />
     {groups.length > 0 && <Explore groups={groups} onOpen={onLearn} subject={subject} />}
-    {word && <WordOfDay word={word} />}
   </div>
 }
 
