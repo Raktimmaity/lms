@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm, weekdays } from '../../components/admin/forms.js'
 import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
+import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
 import LessonSummary, { LessonCompletionBadge, LessonDate } from '../../components/common/LessonSummary.jsx'
 import { formatTime } from '../../components/common/formatTime.js'
@@ -18,19 +19,6 @@ import LessonContentFields, { maxMaterials } from './LessonContentFields.jsx'
 const dateLabel = new Intl.DateTimeFormat('en-IN', {
   weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 })
-
-function LessonDayBadge({ date }) {
-  const parts = Object.fromEntries(dateLabel.formatToParts(new Date(`${date}T00:00:00Z`))
-    .map(({ type, value }) => [type, value]))
-  return <time dateTime={date} aria-label={dateLabel.format(new Date(`${date}T00:00:00Z`))}
-    className="relative z-1 w-14 shrink-0 overflow-hidden rounded-xl border border-border bg-white text-center shadow-sm">
-    <span aria-hidden="true" className="block bg-primary px-1 py-1 text-xs leading-none font-bold text-white uppercase">{parts.month}</span>
-    <span aria-hidden="true" className="block px-0.5 py-1">
-      <span className="block text-xl leading-none font-bold text-heading">{parts.day}</span>
-      <span className="mt-0.5 block whitespace-nowrap text-[0.625rem] leading-none text-secondary">{parts.weekday.slice(0, 3)}, {parts.year}</span>
-    </span>
-  </time>
-}
 
 function scheduledTimes(batch, date) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay()
@@ -304,11 +292,6 @@ function LessonTimeline({ items, batch, workspacePath, onChanged, onHomeworkPubl
   if (!items.length) return <p className="text-xs text-secondary">{emptyMessage}</p>
 
   const pathFor = (plan) => `${workspacePath}/batches/${plan.batchId ?? batch?._id}/lesson-plans`
-  const plansByDate = new Map()
-  for (const plan of items) {
-    if (!plansByDate.has(plan.date)) plansByDate.set(plan.date, [])
-    plansByDate.get(plan.date).push(plan)
-  }
   async function updatePlan(plan, action) {
     const deleting = action === 'delete'
     if (deleting && !window.confirm(`Delete the lesson plan “${plan.title}” and its study materials?`)) return
@@ -325,34 +308,25 @@ function LessonTimeline({ items, batch, workspacePath, onChanged, onHomeworkPubl
   }
 
   return <>
-    <ul aria-label="Lesson plans by date" className="space-y-3">
-      {[...plansByDate.keys()].sort().map((date) => <li key={date}
-        className="relative flex items-center before:absolute before:-top-3 before:bottom-1/2 before:left-7 before:w-px before:bg-violet-300 first:before:hidden after:absolute after:top-1/2 after:bottom-0 after:left-7 after:w-px after:bg-violet-300 last:after:hidden">
-        <LessonDayBadge date={date} />
-        <span aria-hidden="true" className="w-2 shrink-0 border-t border-violet-300" />
-        <ul className="min-w-0 flex-1 divide-y divide-violet-100 rounded-xl border border-violet-100 bg-white">
-          {plansByDate.get(date).sort((a, b) => a.startTime.localeCompare(b.startTime)).map((plan) => {
-            const lessonBatch = batch ?? plan.batch
-            const canEdit = lessonBatch?.status === 'ACTIVE' &&
-              scheduledTimes(lessonBatch, plan.date).some(({ startTime }) => startTime === plan.startTime)
-            return <li className="relative px-3 py-2.5" key={plan._id}>
-              <button type="button"
-                className="absolute inset-0 cursor-pointer rounded-xl hover:bg-primary-light/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
-                aria-label={`Preview ${plan.title}`} aria-haspopup="dialog" onClick={() => setDialog({ plan, preview: true })} />
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  {!batch && lessonBatch?.name && <p className="mb-1 text-xs font-semibold text-primary-dark wrap-anywhere">{lessonBatch.name}</p>}
-                  <LessonSummary plan={plan} showDate={false} showDiscussion={false} />
-                </div>
-                <LessonPlanActions plan={plan} disabled={updating}
-                  onEdit={canEdit ? () => setDialog({ plan, preview: false }) : undefined}
-                  onComplete={() => updatePlan(plan, 'complete')} onDelete={() => updatePlan(plan, 'delete')} />
-              </div>
-            </li>
-          })}
-        </ul>
-      </li>)}
-    </ul>
+    <CalendarTimeline items={items} label="Lesson plans by date" renderItem={(plan) => {
+      const lessonBatch = batch ?? plan.batch
+      const canEdit = lessonBatch?.status === 'ACTIVE' &&
+        scheduledTimes(lessonBatch, plan.date).some(({ startTime }) => startTime === plan.startTime)
+      return <div className="px-3 py-2.5">
+        <button type="button"
+          className="absolute inset-0 cursor-pointer rounded-xl hover:bg-primary-light/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          aria-label={`Preview ${plan.title}`} aria-haspopup="dialog" onClick={() => setDialog({ plan, preview: true })} />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            {!batch && lessonBatch?.name && <p className="mb-1 text-xs font-semibold text-primary-dark wrap-anywhere">{lessonBatch.name}</p>}
+            <LessonSummary plan={plan} showDate={false} showDiscussion={false} />
+          </div>
+          <LessonPlanActions plan={plan} disabled={updating}
+            onEdit={canEdit ? () => setDialog({ plan, preview: false }) : undefined}
+            onComplete={() => updatePlan(plan, 'complete')} onDelete={() => updatePlan(plan, 'delete')} />
+        </div>
+      </div>
+    }} />
     {dialog && <LessonPlanDialog path={pathFor(dialog.plan)} plan={dialog.plan} preview={dialog.preview} sessions={[]}
       onBack={() => setDialog(null)} onSaved={() => { setDialog(null); onChanged() }}
       workspacePath={workspacePath} batchId={dialog.plan.batchId ?? batch?._id} onHomeworkPublished={onHomeworkPublished} />}

@@ -18,6 +18,11 @@
   background: var(--color-surface);
 }
 
+.student-page-top {
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 0.5rem;
+}
+
 .student-brand {
   display: flex;
   min-width: 0;

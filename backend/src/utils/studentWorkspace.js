@@ -39,11 +39,12 @@ export async function studentWorkspace(userId, session = null) {
   if (!organization) throw new ApiError(403, 'Your organization is currently unavailable.')
 
   const enrollments = await Enrollment.find({ organizationId, studentId: student._id }).session(session).lean()
-  const classes = await Batch.find({
+  const enrolledClasses = await Batch.find({
     organizationId, status: 'ACTIVE', _id: {
       $in: enrollments.filter(({ billingEndedBefore }) => !billingEndedBefore).map(({ batchId }) => batchId),
     },
   }).select('name type className classTypeName schedule').session(session).lean()
+  const classes = [...enrolledClasses]
 
   if (classes.length) {
     const labels = classLabels(classes)
@@ -54,5 +55,5 @@ export async function studentWorkspace(userId, session = null) {
     classes.push(...specials.filter((batch) => specialAccess(batch, labels)))
   }
 
-  return { student, organization, organizationId, enrollments, classes }
+  return { student, organization, organizationId, enrollments, enrolledClasses, classes }
 }

@@ -1,5 +1,5 @@
-import { Check, CirclePlay, Download, ExternalLink, Eye, FolderOpen, ListChecks } from 'lucide-react'
-import { useId, useState } from 'react'
+import { ArrowRight, Check, CirclePlay, Download, ExternalLink, Eye, FolderOpen, ListChecks } from 'lucide-react'
+import { useState } from 'react'
 import { Action } from '../admin/ui.jsx'
 import { HomeworkFileViewer } from './HomeworkFiles.jsx'
 import FileTypeIcon from './FileTypeIcon.jsx'
@@ -77,34 +77,6 @@ function PracticeAnswer({ question, number }) {
   </article>
 }
 
-function PracticeQuestion({ question, number }) {
-  const group = useId()
-  const [answer, setAnswer] = useState('')
-  const [checked, setChecked] = useState(false)
-  const multipleChoice = question.type === 'mcq'
-  const normalize = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase()
-  const correct = multipleChoice ? answer === String(question.correctOption) : normalize(answer) === normalize(question.answer)
-
-  function changeAnswer(event) {
-    setAnswer(event.target.value)
-    setChecked(false)
-  }
-
-  return <fieldset className="space-y-2 rounded-lg border border-border p-2">
-    <legend className="px-1 font-bold whitespace-pre-wrap wrap-anywhere">Q{number}. {question.prompt}</legend>
-    {multipleChoice ? question.options.map((option, index) => <label key={index} className="flex min-h-9 items-center gap-2">
-      <input type="radio" name={group} value={index} checked={answer === String(index)} onChange={changeAnswer} />
-      <span className="shrink-0 font-semibold">{optionLabels[index]}</span>
-      <span className="min-w-0 wrap-anywhere">{option}</span>
-    </label>) : <input type="text" aria-label="Your answer" value={answer} onChange={changeAnswer}
-      className="min-h-11 w-full rounded-lg border border-border bg-white px-3" />}
-    <Action quiet disabled={!answer.trim()} onClick={() => setChecked(true)}>Check answer</Action>
-    {checked && <p role="status" className={correct ? 'text-green-800' : 'text-red-700'}>
-      {correct ? 'Correct!' : 'Try again.'}
-    </p>}
-  </fieldset>
-}
-
 function ContentHeading({ icon: Icon, inline, children }) {
   return <h3 className={inline ? 'flex items-center gap-2.5 text-base font-bold' : 'font-semibold'}>
     {inline && <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-light text-primary-dark">
@@ -114,13 +86,15 @@ function ContentHeading({ icon: Icon, inline, children }) {
   </h3>
 }
 
-export default function LessonContent({ plan, materialEndpoint, inline = false, showAnswers = false }) {
+export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false }) {
   const { materials = [], videos = [], questions = [] } = plan
   const [expanded, setExpanded] = useState(false)
-  if (!materials.length && !videos.length && !questions.length) return null
+  const showPracticeAnswers = showAnswers && questions.length > 0
+  const questionCount = plan.practiceQuestionCount ?? questions.length
+  const canStartPractice = Boolean(practicePath && questionCount > 0)
+  if (!materials.length && !videos.length && !showPracticeAnswers && !canStartPractice) return null
 
   const sectionClass = inline ? 'space-y-4 rounded-2xl border border-border bg-white p-4 sm:p-5' : 'space-y-2'
-  const Question = showAnswers ? PracticeAnswer : PracticeQuestion
   const sections = <>
     {materials.length > 0 && <section className={sectionClass}>
       <ContentHeading icon={FolderOpen} inline={inline}>Study materials</ContentHeading>
@@ -140,9 +114,16 @@ export default function LessonContent({ plan, materialEndpoint, inline = false, 
           className={`block aspect-video w-full bg-slate-950 ${inline ? '' : 'rounded-lg'}`} loading="lazy" allowFullScreen />}
       </div>)}
     </section>}
-    {questions.length > 0 && <section className={sectionClass}>
+    {showPracticeAnswers && <section className={sectionClass}>
       <ContentHeading icon={ListChecks} inline={inline}>Practice questions</ContentHeading>
-      {questions.map((question, index) => <Question key={question._id} question={question} number={index + 1} />)}
+      {questions.map((question, index) => <PracticeAnswer key={question._id} question={question} number={index + 1} />)}
+    </section>}
+    {canStartPractice && <section className={sectionClass}>
+      <ContentHeading icon={ListChecks} inline={inline}>Practice exam</ContentHeading>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-secondary">{questionCount} {questionCount === 1 ? 'question' : 'questions'}</p>
+        <Action to={practicePath}>Start Now <ArrowRight size={16} aria-hidden="true" /></Action>
+      </div>
     </section>}
   </>
 

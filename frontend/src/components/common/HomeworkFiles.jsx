@@ -1,38 +1,39 @@
-import { X } from 'lucide-react'
+import { CloudUpload, Send, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { Action } from '../admin/ui.jsx'
 import api, { request } from '../../services/api.js'
 import FileTypeIcon from './FileTypeIcon.jsx'
+import PrimaryButton from './PrimaryButton.jsx'
 
 const PdfHomeworkPreview = lazy(() => import('./PdfHomeworkPreview.jsx'))
 const types = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg' }
 const previewImageTypes = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 
-export function HomeworkUpload({ path, pdfOnly = false, action, onUploaded }) {
+export function HomeworkUpload({ path, onUploaded }) {
   const input = useRef(null)
   const [file, setFile] = useState(null)
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
 
+  function choose(selected) {
+    if (!selected || sending) return
+    setFile(null)
+    const format = selected.name.split('.').at(-1).toLowerCase()
+    if (!Object.hasOwn(types, format)) return setError('Choose a PDF or JPG file.')
+    if (!selected.size || selected.size > 8 * 1024 * 1024) return setError('Choose a non-empty file up to 8 MB.')
+    setFile({ selected, format })
+    setError('')
+  }
+
   async function upload(event) {
     event.preventDefault()
     if (!file || sending) return
-    const type = types[file.name.split('.').at(-1).toLowerCase()]
-    if (!type || pdfOnly && type !== types.pdf) {
-      setError(pdfOnly ? 'Select a PDF file.' : 'Select a PDF or JPG file.')
-      return
-    }
-    if (file.size > 8 * 1024 * 1024 || !file.size) {
-      setError('Choose a non-empty file up to 8 MB.')
-      return
-    }
-
     setError('')
     setSending(true)
     try {
       const result = await request(path, {
-        method: 'post', data: file, timeout: 60000,
-        headers: { 'Content-Type': type, 'X-File-Name': encodeURIComponent(file.name) },
+        method: 'post', data: file.selected, timeout: 60000,
+        headers: { 'Content-Type': types[file.format], 'X-File-Name': encodeURIComponent(file.selected.name) },
       })
       if (input.current) input.current.value = ''
       setFile(null)
@@ -44,15 +45,38 @@ export function HomeworkUpload({ path, pdfOnly = false, action, onUploaded }) {
     }
   }
 
-  return <form className="space-y-2" onSubmit={upload}>
-    <label className="block text-sm font-semibold">
-      {pdfOnly ? 'Homework PDF' : 'Your homework file'}
-      <input ref={input} type="file" accept={pdfOnly ? '.pdf,application/pdf' : '.pdf,.jpg,.jpeg,application/pdf,image/jpeg'}
-        disabled={sending} className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-border p-2 text-sm"
-        onChange={(event) => { setFile(event.target.files?.[0] ?? null); setError('') }} />
-    </label>
+  return <form className="space-y-4" onSubmit={upload}>
+    <div className="space-y-2 rounded-2xl border border-dashed border-violet-400 bg-violet-50/50 p-5 text-center"
+      onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+        event.preventDefault()
+        if (sending) return
+        if (event.dataTransfer.files.length > 1) {
+          setFile(null)
+          return setError('Choose one file to submit.')
+        }
+        choose(event.dataTransfer.files[0])
+      }}>
+      <CloudUpload size={36} className="mx-auto text-primary-dark" aria-hidden="true" />
+      <p className="font-bold">Upload your homework</p>
+      <p className="text-sm text-secondary">Drag and drop a PDF or JPG up to 8 MB, or choose a file.</p>
+      <input ref={input} type="file" accept=".pdf,.jpg,.jpeg,application/pdf,image/jpeg" hidden disabled={sending}
+        onChange={(event) => { choose(event.target.files?.[0]); event.target.value = '' }} />
+      <Action quiet disabled={sending} onClick={() => input.current?.click()}>Choose File</Action>
+    </div>
+    {file && <div className="flex items-center gap-3 rounded-xl border border-border bg-white p-3">
+      <FileTypeIcon file={{ name: file.selected.name, format: file.format }} />
+      <div className="min-w-0 flex-1 text-sm">
+        <p className="font-semibold wrap-anywhere">{file.selected.name}</p>
+        <p className="text-xs text-secondary">{file.selected.size >= 1024 * 1024
+          ? `${(file.selected.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.ceil(file.selected.size / 1024)} KB`}</p>
+      </div>
+      <button type="button" aria-label="Remove selected file" disabled={sending} className="grid size-11 shrink-0 place-items-center rounded-lg"
+        onClick={() => { setFile(null); setError('') }}><X size={20} aria-hidden="true" /></button>
+    </div>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    <Action type="submit" quiet disabled={!file || sending}>{sending ? 'Uploading…' : action}</Action>
+    <PrimaryButton type="submit" disabled={!file} loading={sending} loadingLabel="Submitting…">
+      <Send size={18} aria-hidden="true" /> Submit Homework
+    </PrimaryButton>
   </form>
 }
 

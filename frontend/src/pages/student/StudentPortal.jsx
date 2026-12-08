@@ -1,15 +1,17 @@
-import { ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, GraduationCap, House, Leaf, WalletCards } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine,
+  Clock3, GraduationCap, House, Leaf, LogOut, WalletCards } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Action, Resource } from '../../components/admin/ui.jsx'
-import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
+import { Resource } from '../../components/admin/ui.jsx'
+import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
+import LessonSummary, { LessonCompletionBadge, LessonDate } from '../../components/common/LessonSummary.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
-import HomeworkSummary from '../../components/common/HomeworkSummary.jsx'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
-import { HomeworkAttachments, HomeworkFileViewer, HomeworkUpload } from '../../components/common/HomeworkFiles.jsx'
-import { classTypeLabel, pretty } from '../../components/admin/options.js'
+import { pretty } from '../../components/admin/options.js'
 import { useResource } from '../../hooks/useResource.js'
 import { signOut } from '../../services/api.js'
+import StudentHomework from './StudentHomework.jsx'
 import { categories } from './categories.js'
 import './studentPortal.css'
 
@@ -22,8 +24,12 @@ function formatTime(time) {
   return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`
 }
 
+function classHours(slot) {
+  return `${formatTime(slot.startTime)}${slot.endTime ? ` – ${formatTime(slot.endTime)}` : ''}`
+}
+
 function formatSlot(slot) {
-  return `${pretty(slot.weekday)}, ${formatTime(slot.startTime)}${slot.endTime ? ` – ${formatTime(slot.endTime)}` : ''}`
+  return `${pretty(slot.weekday)}, ${classHours(slot)}`
 }
 
 function Greeting({ student, subject }) {
@@ -103,7 +109,15 @@ function Home({ data, groups, onNavigate, onLearn, subject }) {
   </div>
 }
 
-function LearningView({ resources, category, subject }) {
+function StudentLesson({ plan }) {
+  return <>
+    <LessonSummary plan={plan} />
+    <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`}
+      practicePath={`/student/practice/${plan._id}?from=learn`} />
+  </>
+}
+
+function LearningView({ resources, lessons, category, subject }) {
   const visible = category ? resources.filter((item) => item.category === category) : resources
   return <section className="space-y-2">
     <h1 className="student-page-title wrap-anywhere">{categories[category]?.title ?? `Explore ${subject}`}</h1>
@@ -112,24 +126,111 @@ function LearningView({ resources, category, subject }) {
       <h2 className="mt-1 font-bold wrap-anywhere">{item.title}</h2>
       <p className="mt-2 text-sm whitespace-pre-wrap wrap-anywhere">{item.content}</p>
     </article>)}
+    {!category && lessons.length > 0 && <section className="space-y-2">
+      <h2 className="px-1 text-base font-bold">Lesson materials</h2>
+      {lessons.map(({ className, plan }) => <article key={plan._id} className="student-panel">
+        <p className="mb-1.5 text-xs font-semibold text-blue-800 wrap-anywhere">{className}</p>
+        <StudentLesson plan={plan} />
+      </article>)}
+    </section>}
   </section>
 }
 
-function ClassesView({ classes, subject }) {
-  return <section className="space-y-2"><h1 className="student-page-title">Classes</h1>
-    {classes.map((item) => <article key={item._id} className="student-panel">
-      <h2 className="font-bold wrap-anywhere">{item.name}</h2>
-      <p className="text-xs text-secondary wrap-anywhere">{classTypeLabel(item, subject)}</p>
-      <ul className="mt-2 space-y-1 text-sm text-secondary">
-        {item.schedule.map((slot, index) => <li key={index}>{formatSlot(slot)}</li>)}
-      </ul>
-      {item.lessonPlans?.length > 0 && <ul className="mt-3 space-y-2 border-t border-blue-100 pt-3">
-        {item.lessonPlans.map((plan) => <li key={plan._id} className="rounded-xl bg-blue-50 p-3">
-          <LessonSummary plan={plan} />
-          <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`} />
-        </li>)}
-      </ul>}
-    </article>)}
+function UpcomingClassDetails({ slot, onClose }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+  }, [])
+
+  const plan = slot.lessonPlan
+  const title = plan?.title || slot.name
+  function close() {
+    dialog.current.close()
+    onClose()
+  }
+
+  return <dialog ref={dialog} aria-labelledby="student-class-details-title" onClose={(event) => {
+    if (event.target === event.currentTarget) onClose()
+  }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
+    <div className="student-shell">
+      <header className="student-top student-page-top sticky top-0 z-10">
+        <button type="button" className="student-icon-button" aria-label="Back to upcoming classes" onClick={close}>
+          <ArrowLeft size={23} aria-hidden="true" />
+        </button>
+        <h2 id="student-class-details-title" className="font-bold">Class details</h2>
+      </header>
+      <div className="space-y-4 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] min-[420px]:px-4">
+        <section className="space-y-4 rounded-3xl border border-blue-100 bg-linear-to-br from-blue-50 via-white to-indigo-50 p-4 shadow-sm min-[420px]:p-5">
+          <div className="flex items-start gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-100 text-blue-800">
+              <GraduationCap size={23} aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="text-xl leading-tight font-bold tracking-tight wrap-anywhere min-[420px]:text-2xl">{title}</h3>
+              {title !== slot.name && <p className="mt-1 text-sm font-medium text-blue-800 wrap-anywhere">{slot.name}</p>}
+              {plan?.completedAt && <div className="mt-2"><LessonCompletionBadge /></div>}
+            </div>
+          </div>
+          <dl className="grid grid-cols-2 gap-2 text-sm">
+            <div className="min-w-0 rounded-xl border border-blue-100 bg-white/80 p-2.5">
+              <dt className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
+                <CalendarDays size={15} className="text-blue-700" aria-hidden="true" /> Date
+              </dt>
+              <dd className="mt-1 leading-tight font-semibold"><LessonDate value={slot.date} /></dd>
+            </div>
+            <div className="min-w-0 rounded-xl border border-blue-100 bg-white/80 p-2.5">
+              <dt className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
+                <Clock3 size={15} className="text-blue-700" aria-hidden="true" /> Time
+              </dt>
+              <dd className="mt-1 leading-tight font-semibold">{classHours(slot)}</dd>
+            </div>
+          </dl>
+        </section>
+        {plan ? <>
+          <section className="student-panel space-y-3">
+            <h3 className="flex items-center gap-2 font-bold">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-800">
+                <BookOpenText size={18} aria-hidden="true" />
+              </span>
+              Lesson overview
+            </h3>
+            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+              <div className="min-w-0">
+                <dt className="text-xs font-semibold text-secondary">Chapter</dt>
+                <dd className="mt-1 font-medium wrap-anywhere">{plan.chapter}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-xs font-semibold text-secondary">Topic</dt>
+                <dd className="mt-1 font-medium wrap-anywhere">{plan.topic}</dd>
+              </div>
+            </dl>
+            <div className="space-y-1 border-t border-blue-100 pt-3">
+              <h4 className="text-sm font-bold">Discussion</h4>
+              <p className="text-sm leading-6 whitespace-pre-wrap wrap-anywhere">{plan.discussion}</p>
+            </div>
+          </section>
+          <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`}
+            practicePath={`/student/practice/${plan._id}?from=classes`} inline />
+        </> : <p className="student-panel text-sm text-secondary">No lesson plan has been added for this class yet.</p>}
+      </div>
+    </div>
+  </dialog>
+}
+
+function ClassesView({ slots }) {
+  const [selected, setSelected] = useState(null)
+  return <section aria-labelledby="student-classes-title">
+    {slots.length ? <CalendarTimeline items={slots} label="Upcoming classes by date"
+      getKey={(slot) => `${slot.batchId}-${slot.date}-${slot.startTime}`}
+      renderItem={(slot) => <button type="button" aria-haspopup="dialog" onClick={() => setSelected(slot)}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-3 text-left hover:bg-primary-light/30 focus-visible:-outline-offset-2">
+        <span className="min-w-0">
+          <span className="block font-bold wrap-anywhere">{slot.lessonPlan?.title || slot.name}</span>
+          <span className="mt-1 block text-xs font-medium text-secondary">{classHours(slot)}</span>
+        </span>
+        <ChevronRight size={20} className="shrink-0 text-primary" aria-hidden="true" />
+      </button>} /> : <p className="student-panel text-sm text-secondary">No upcoming classes scheduled.</p>}
+    {selected && <UpcomingClassDetails slot={selected} onClose={() => setSelected(null)} />}
   </section>
 }
 
@@ -145,80 +246,94 @@ function FeesView({ fees }) {
   </section>
 }
 
-function StudentHomework({ assignment, onSubmitted }) {
-  const [preview, setPreview] = useState(false)
-  const path = `/student/homework/${assignment._id}`
-  const submission = assignment.submission
-
-  return <article className="student-panel space-y-3">
-    <HomeworkSummary assignment={assignment} className={assignment.className} />
-    <HomeworkAttachments files={assignment.attachments} endpoint={`${path}/attachments`} />
-    {submission ? <div className="space-y-2 border-t border-border pt-2">
-      <p className="text-sm font-semibold">{submission.reviewedAt ? 'Reviewed' : 'Submitted'}</p>
-      <Action quiet onClick={() => setPreview(true)}>Preview your submission</Action>
-      {submission.remarks && <div className="rounded-lg bg-blue-50 p-2.5 text-sm">
-        <p className="font-semibold">Teacher’s remarks</p>
-        <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{submission.remarks}</p>
-      </div>}
-    </div> : <HomeworkUpload path={`${path}/submission`} action="Submit homework" onUploaded={onSubmitted} />}
-    {preview && <HomeworkFileViewer file={submission.file} path={`${path}/submission/file`} onClose={() => setPreview(false)} />}
-  </article>
-}
-
-function HomeworkView({ assignments, onSubmitted }) {
-  return <section className="space-y-2"><h1 className="student-page-title">Homework</h1>
-    {assignments.map((assignment) => <StudentHomework key={assignment._id} assignment={assignment} onSubmitted={onSubmitted} />)}
-  </section>
+function studentInitials(name) {
+  return name?.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toUpperCase()
 }
 
 function Profile({ data }) {
-  return <section className="space-y-2"><h1 className="student-page-title">Profile</h1>
-    <div className="student-panel">
-      {data && <><p className="font-bold wrap-anywhere">{data.student.name}</p><p className="mt-1 text-sm text-secondary wrap-anywhere">{data.organization.name}</p></>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Action quiet to="/change-password">Change password</Action>
-        <Action quiet onClick={() => signOut().catch((error) => toast.error(error.message))}>Log out</Action>
+  const name = data?.student.name
+  const initials = studentInitials(name)
+  const classNames = data?.student.classNames ?? data?.classes
+    ?.filter(({ type }) => type !== 'GRAMMAR_SPECIAL').map(({ name }) => name) ?? []
+  const classLabel = classNames.map((value) => /^\d+$/.test(value.trim()) ? `Class ${value.trim()}` : value).join(', ')
+
+  return <section aria-labelledby="student-profile-title" className="space-y-4">
+    {name && <div className="rounded-3xl border border-blue-100 bg-linear-to-br from-blue-50 via-white to-indigo-50 p-6 text-center shadow-sm">
+      <div aria-hidden="true" className="mx-auto grid size-18 place-items-center rounded-full bg-blue-800 text-2xl font-bold text-white">
+        {initials || <CircleUserRound size={32} />}
       </div>
+      <h2 className="mt-3 text-xl font-bold wrap-anywhere">{name}</h2>
+      <p className="mt-1 text-sm font-medium text-blue-900 wrap-anywhere">{classLabel || 'No active class'}</p>
+    </div>}
+    <div className="student-panel">
+      <button type="button" className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+        onClick={() => signOut().catch((error) => toast.error(error.message))}>
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-red-100"><LogOut size={18} aria-hidden="true" /></span>
+        Log out
+      </button>
     </div>
   </section>
 }
 
 export default function StudentPortal() {
   const resource = useResource('/student/portal')
-  const [view, setView] = useState('home')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [view, setView] = useState(() => {
+    const page = searchParams.get('view')
+    return page === 'classes' || page === 'learn' ? page : 'home'
+  })
   const [category, setCategory] = useState('')
   const data = resource.data
   const subject = data?.organization.primarySubject || 'English'
+  const lessonEntries = (data?.classes ?? []).flatMap(({ name, lessonPlans = [] }) =>
+    lessonPlans.map((plan) => ({ className: name, plan })))
+  const byLessonId = new Map(lessonEntries.map(({ plan }) => [plan._id, plan]))
+  const upcomingSlots = (data?.upcomingClasses ?? (data?.upcoming ? [data.upcoming] : [])).map((slot) => ({
+    ...slot, lessonPlan: byLessonId.get(slot.lessonPlanId) ?? slot.lessonPlan,
+  }))
+  const upcomingLessonIds = new Set(upcomingSlots.map(({ lessonPlan }) => lessonPlan?._id))
+  const libraryLessons = lessonEntries.filter(({ plan }) => !upcomingLessonIds.has(plan._id))
   const groups = Object.keys(categories).filter((id) => id !== 'WORD_OF_DAY' && data?.resources.some((item) => item.category === id))
   const navigation = [
     ['home', 'Home', House, true],
-    ['learn', 'Learn', BookOpenText, Boolean(data?.resources.length)],
+    ['learn', 'Learn', BookOpenText, Boolean(data?.resources.length || libraryLessons.length)],
     ['classes', 'Classes', CalendarDays, Boolean(data?.classes.length)],
+    ['homework', 'Homework', ClipboardPenLine, true],
     ['profile', 'Profile', CircleUserRound, true],
   ]
 
   function navigate(next, nextCategory = '') {
     setCategory(nextCategory)
     setView(next)
+    if (searchParams.has('view')) {
+      const params = new URLSearchParams(searchParams)
+      params.delete('view')
+      setSearchParams(params, { replace: true })
+    }
     window.scrollTo(0, 0)
   }
 
+  const pageTitle = { classes: 'Upcoming Classes', profile: 'Profile' }[view]
   return <div className="student-shell">
-    <header className="student-top">
-      <button className="student-brand" type="button" onClick={() => navigate('home')}>
-        <BookOpen size={29} fill="#43c0bf" color="#077978" aria-hidden="true" />
-        <span className="min-w-0"><strong className="truncate">Lexora</strong><small>Student Portal</small></span>
+    {pageTitle ? <header className="student-top student-page-top">
+      <button className="student-icon-button" type="button" aria-label="Back to home" onClick={() => navigate('home')}>
+        <ArrowLeft size={23} aria-hidden="true" />
+      </button>
+      <h1 id={`student-${view}-title`} className="font-bold">{pageTitle}</h1>
+    </header> : <header className="student-top">
+      <button className="student-brand py-2" type="button" onClick={() => navigate('home')}>
+        <BookOpen size={29} className="shrink-0" fill="#43c0bf" color="#077978" aria-hidden="true" />
+        <span className="min-w-0"><strong className="wrap-anywhere">{data?.organization.name || 'Lexora'}</strong><small>Student Portal</small></span>
       </button>
       <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
-    </header>
+    </header>}
     <main className="student-main">
-      {view === 'profile' ? <Profile data={data} /> : <Resource resource={resource}>
+      {view === 'profile' ? <Profile data={data} /> : view === 'homework' ? <StudentHomework resource={resource} /> : <Resource resource={resource}>
         {data && <>
           {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
-          {view === 'learn' && <LearningView resources={data.resources} category={category} subject={subject} />}
-          {view === 'classes' && <ClassesView classes={data.classes} subject={subject} />}
+          {view === 'learn' && <LearningView resources={data.resources} lessons={libraryLessons} category={category} subject={subject} />}
+          {view === 'classes' && <ClassesView slots={upcomingSlots} />}
           {view === 'fees' && data.fees && <FeesView fees={data.fees} />}
-          {view === 'homework' && data.homework?.length > 0 && <HomeworkView assignments={data.homework} onSubmitted={resource.retry} />}
         </>}
       </Resource>}
     </main>

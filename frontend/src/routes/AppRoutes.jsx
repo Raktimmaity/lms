@@ -10,6 +10,7 @@ import { clearSession, homeFor, sessionFailed, sessionLoading, setSession } from
 const LoginPage = lazy(() => import('../pages/auth/LoginPage.jsx'))
 const ChangePassword = lazy(() => import('../pages/auth/ChangePassword.jsx'))
 const StudentPortal = lazy(() => import('../pages/student/StudentPortal.jsx'))
+const StudentPracticeExam = lazy(() => import('../pages/student/StudentPracticeExam.jsx'))
 const OrganizationDashboard = lazy(() => import('../pages/organization/OrganizationDashboard.jsx'))
 const Dashboard = lazy(() => import('../pages/super-admin/Dashboard.jsx'))
 const Profile = lazy(() => import('../pages/super-admin/Profile.jsx'))
@@ -81,7 +82,10 @@ export default function AppRoutes() {
       <Route element={<RoleGate role="TEACHER" />}>
         <Route path="/organization/dashboard" element={<OrganizationDashboard />} />
       </Route>
-      <Route element={<RoleGate role="STUDENT" />}><Route path="/student" element={<StudentPortal />} /></Route>
+      <Route element={<RoleGate role="STUDENT" />}>
+        <Route path="/student" element={<StudentPortal />} />
+        <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
+      </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
