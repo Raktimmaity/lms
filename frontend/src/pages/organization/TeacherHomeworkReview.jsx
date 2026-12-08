@@ -1,4 +1,4 @@
-import { Check, EllipsisVertical, MessageSquare, X } from 'lucide-react'
+import { EllipsisVertical, MessageSquare, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
 import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
@@ -57,7 +57,6 @@ function RemarksDialog({ item, path, onClose, onReviewed }) {
 function Submission({ item, number, path, onReviewed }) {
   const [preview, setPreview] = useState(false)
   const [showRemarks, setShowRemarks] = useState(false)
-  const [checking, setChecking] = useState(false)
   const menu = useRef(null)
   const menuId = useId()
   const studentName = item.studentId?.name ?? 'Student'
@@ -67,22 +66,8 @@ function Submission({ item, number, path, onReviewed }) {
 
   function positionMenu(event) {
     const trigger = event.currentTarget.getBoundingClientRect()
-    menu.current.style.top = `${Math.max(4, Math.min(trigger.bottom + 4, window.innerHeight - 106))}px`
+    menu.current.style.top = `${Math.max(4, Math.min(trigger.bottom + 4, window.innerHeight - 62))}px`
     menu.current.style.right = `${Math.max(4, window.innerWidth - trigger.right)}px`
-  }
-
-  async function markChecked() {
-    menu.current.hidePopover()
-    setChecking(true)
-    try {
-      await request(`${path}/checked`, { method: 'patch' })
-      toast.success('Submission marked as checked.')
-      onReviewed()
-    } catch (error) {
-      toast.error(error.message)
-    } finally {
-      setChecking(false)
-    }
   }
 
   return <tr>
@@ -106,8 +91,6 @@ function Submission({ item, number, path, onReviewed }) {
         popoverTarget={menuId} onClick={positionMenu}><EllipsisVertical size={20} aria-hidden="true" /></button>
       <div id={menuId} ref={menu} popover="auto"
         className="fixed inset-auto m-0 w-36 rounded-xl border border-border bg-white p-1 text-heading shadow-lg">
-        <button type="button" className="org-menu-action w-full disabled:opacity-50" disabled={Boolean(item.reviewedAt) || checking}
-          onClick={markChecked}><Check size={16} aria-hidden="true" /> Checked</button>
         <button type="button" className="org-menu-action w-full" onClick={() => {
           menu.current.hidePopover()
           setShowRemarks(true)
