@@ -11,6 +11,8 @@ import ApiError from './utils/ApiError.js'
 export default function createApp(env) {
   const app = express()
 
+  if (process.env.RENDER === 'true') app.set('trust proxy', 1)
+
   app.disable('x-powered-by')
   app.use(helmet())
   app.use(cors({
