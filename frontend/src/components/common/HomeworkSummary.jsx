@@ -8,6 +8,6 @@ export default function HomeworkSummary({ assignment, className }) {
     </div>
     <p className="text-xs text-secondary">{className ? `${className} · ` : ''}{assignment.lessonTitle}</p>
     <p className="text-xs text-secondary">Chapter: {assignment.chapter} · Topic: {assignment.topic}</p>
-    <p className="whitespace-pre-wrap">{assignment.instructions}</p>
+    {assignment.instructions && <p className="whitespace-pre-wrap">{assignment.instructions}</p>}
   </div>
 }

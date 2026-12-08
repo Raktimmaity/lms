@@ -1,21 +1,88 @@
 import { Router } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
 import Batch from '../models/Batch.js'
-import LessonPlan from '../models/LessonPlan.js'
+import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { discardHomeworkFile, parseLessonMaterial, sendHomeworkFile, storeHomeworkFile } from '../utils/homeworkStorage.js'
 import { availableLessonSessions, isUpcomingSession, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
-import { name, objectId, parse } from '../utils/validation.js'
+import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
+const maxMaterials = 5
+const materialStorage = { lesson: true }
+const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
+const multipart = multer({
+  defParamCharset: 'utf8',
+  limits: { files: maxMaterials, fileSize: 8 * 1024 * 1024, fields: 1, fieldSize: 256 * 1024, parts: 7, fieldNestingDepth: 0 },
+}).array('materials', maxMaterials)
+
+function youtubeVideoId(link) {
+  const url = URL.parse(link)
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.port) return
+  const path = url.pathname.split('/')
+  if (url.hostname === 'youtu.be' && path.length === 2) return path[1]
+  if (['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) {
+    if (url.pathname === '/watch') return url.searchParams.get('v')
+    if (path.length === 3 && ['embed', 'shorts', 'live'].includes(path[1])) return path[2]
+  }
+  if (['youtube-nocookie.com', 'www.youtube-nocookie.com'].includes(url.hostname) &&
+    path.length === 3 && path[1] === 'embed') return path[2]
+}
+
+const answer = z.string().trim().min(1, 'Enter an answer.').max(250)
+const prompt = z.string().trim().min(1, 'Enter a question.').max(500)
+const question = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('mcq'), prompt, options: z.array(answer).length(4),
+    correctOption: z.number().int().min(0).max(3),
+  }),
+  z.strictObject({ type: z.literal('fill'), prompt, answer }),
+])
 const schema = z.strictObject({
   date: z.iso.date(),
+  lessonPlanId: objectId.optional(),
   startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Choose a valid class time.'),
   title: name,
   chapter: z.string().trim().min(1, 'Enter the chapter.').max(120),
   topic: z.string().trim().min(1, 'Enter the topic.').max(120),
   discussion: z.string().trim().min(1, 'Enter what you will discuss.').max(4000),
+  videos: z.array(z.strictObject({
+    title: name,
+    url: z.string().trim().max(2048).transform((link) => youtubeVideoId(link) ?? '')
+      .pipe(z.string().regex(/^[\w-]{11}$/, 'Enter a valid HTTPS YouTube video link.')),
+  }).transform(({ title, url }) => ({ title, videoId: url }))).max(10).optional(),
+  questions: z.array(question).max(20).optional(),
+  removeMaterialIds: z.array(objectId).max(maxMaterials).default([]),
+})
+
+function readMaterials(req, res, next) {
+  if (!req.is('multipart/form-data')) return next()
+  multipart(req, res, (error) => {
+    if (error?.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'Each study material must be 8 MB or smaller.'))
+    if (error) return next(new ApiError(400, 'Upload up to five files using the lesson plan form.'))
+    try {
+      req.body = JSON.parse(req.body.plan)
+    } catch {
+      return next(new ApiError(400, 'Invalid lesson plan details.'))
+    }
+    next()
+  })
+}
+
+router.get('/lesson-plans', async (req, res) => {
+  const page = parse(pageQuery, req.query)
+  const organizationId = req.organizationId
+  const batches = await Batch.find({ organizationId }).select('name status schedule').lean()
+  const byId = new Map(batches.map((batch) => [String(batch._id), batch]))
+  const results = await paginate(LessonPlan, { organizationId, batchId: { $in: batches.map(({ _id }) => _id) } },
+    page, `${planDetails} ${lessonContentDetails}`, { date: 1, startTime: 1, _id: 1 })
+  res.json(new ApiResponse('Lesson plans retrieved', {
+    ...results,
+    items: results.items.map((plan) => ({ ...publicLessonPlan(plan), batch: byId.get(String(plan.batchId)) })),
+  }))
 })
 
 router.get('/batches/:batchId/lesson-plans', async (req, res) => {
@@ -24,7 +91,8 @@ router.get('/batches/:batchId/lesson-plans', async (req, res) => {
   if (!batch) {
     throw new ApiError(404, 'Class not found.')
   }
-  const plans = await LessonPlan.find(filter).select(planDetails).sort({ date: -1, startTime: -1 }).lean()
+  const plans = (await LessonPlan.find(filter).select(`${planDetails} ${lessonContentDetails}`)
+    .sort({ date: -1, startTime: -1 }).lean()).map(publicLessonPlan)
   const data = req.query.includeSlots === 'true'
     ? { plans, availableSessions: availableLessonSessions(batch, plans) }
     : plans
@@ -33,8 +101,14 @@ router.get('/batches/:batchId/lesson-plans', async (req, res) => {
 
 async function saveLessonPlan(req, res) {
   const batchId = parse(objectId, req.params.batchId)
-  const { date, startTime, ...details } = parse(schema, req.body)
-  const plan = await transaction(async (session) => {
+  const { date, startTime, lessonPlanId, removeMaterialIds, ...details } = parse(schema, req.body)
+  const selected = new Set(removeMaterialIds.map((id) => id.toLowerCase()))
+  const files = (req.files ?? []).map(parseLessonMaterial)
+  const uploads = await Promise.allSettled(files.map((file) => storeHomeworkFile(file, materialStorage)))
+  const uploaded = uploads.filter(({ status }) => status === 'fulfilled').map(({ value }) => value)
+  const failure = uploads.find(({ status }) => status === 'rejected')
+
+  async function save(session) {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
     const batch = await Batch.findOne({ _id: batchId, organizationId, status: 'ACTIVE' }).session(session)
     if (!batch) throw new ApiError(404, 'Select an active class in this organization.')
@@ -47,18 +121,78 @@ async function saveLessonPlan(req, res) {
       if (!isUpcomingSession(date, startTime)) throw new ApiError(400, 'Choose an upcoming class session.')
       if (existing) throw new ApiError(409, 'A lesson plan already exists for this session. Open it to edit.')
       const [created] = await LessonPlan.create([{
-        ...key, ...details, endTime: slot.endTime, createdBy: req.user._id,
+        ...key, ...details, materials: uploaded, endTime: slot.endTime, createdBy: req.user._id,
       }], { session })
-      return created
+      return { plan: created, removed: [] }
     }
-    if (!existing) throw new ApiError(404, 'Lesson plan not found for this session.')
-    existing.set({ ...details, endTime: slot.endTime })
-    return existing.save({ session })
-  })
-  res.status(req.method === 'POST' ? 201 : 200).json(new ApiResponse('Lesson plan saved', plan))
+    if (!existing || lessonPlanId && !existing._id.equals(lessonPlanId)) {
+      throw new ApiError(404, 'Lesson plan not found for this session.')
+    }
+    const retained = existing.materials.filter(({ _id }) => !selected.has(String(_id)))
+    if (retained.length + uploaded.length > maxMaterials) {
+      throw new ApiError(400, 'Keep up to five study materials per lesson plan.')
+    }
+    const removed = existing.materials.filter(({ _id }) => selected.has(String(_id)))
+    existing.set({ ...details, materials: [...retained, ...uploaded], endTime: slot.endTime })
+    await existing.save({ session })
+    return { plan: existing, removed }
+  }
+
+  let result
+  try {
+    if (failure) throw failure.reason
+    result = await transaction(save)
+  } catch (error) {
+    await Promise.all(uploaded.map((file) => discardHomeworkFile(file, materialStorage)))
+    throw error
+  }
+  await Promise.all(result.removed.map((file) => discardHomeworkFile(file, materialStorage)))
+  res.status(req.method === 'POST' ? 201 : 200).json(new ApiResponse('Lesson plan saved', publicLessonPlan(result.plan)))
 }
 
-router.post('/batches/:batchId/lesson-plans', saveLessonPlan)
-router.put('/batches/:batchId/lesson-plans', saveLessonPlan)
+router.post('/batches/:batchId/lesson-plans', readMaterials, saveLessonPlan)
+router.put('/batches/:batchId/lesson-plans', readMaterials, saveLessonPlan)
+
+function lessonKey(req) {
+  return {
+    _id: parse(objectId, req.params.id),
+    batchId: parse(objectId, req.params.batchId),
+    organizationId: req.organizationId,
+  }
+}
+
+router.patch('/batches/:batchId/lesson-plans/:id/complete', async (req, res) => {
+  const key = lessonKey(req)
+  const plan = await transaction(async (session) => {
+    await lockWorkspace(key.organizationId, req.user._id, session)
+    const existing = await LessonPlan.findOne(key).session(session)
+    if (!existing) throw new ApiError(404, 'Lesson plan not found.')
+    if (!existing.completedAt) {
+      existing.completedAt = new Date()
+      await existing.save({ session })
+    }
+    return existing
+  })
+  res.json(new ApiResponse('Lesson plan completed', publicLessonPlan(plan)))
+})
+
+router.delete('/batches/:batchId/lesson-plans/:id', async (req, res) => {
+  const key = lessonKey(req)
+  const plan = await transaction(async (session) => {
+    await lockWorkspace(key.organizationId, req.user._id, session)
+    const removed = await LessonPlan.findOneAndDelete(key).session(session)
+    if (!removed) throw new ApiError(404, 'Lesson plan not found.')
+    return removed
+  })
+  await Promise.all(plan.materials.map((file) => discardHomeworkFile(file, materialStorage)))
+  res.json(new ApiResponse('Lesson plan deleted'))
+})
+
+router.get('/batches/:batchId/lesson-plans/:id/materials/:fileId', async (req, res) => {
+  const plan = await LessonPlan.findOne(lessonKey(req)).select('materials')
+  const file = plan?.materials.id(parse(objectId, req.params.fileId))
+  if (!file) throw new ApiError(404, 'Study material not found.')
+  await sendHomeworkFile(res, file, { ...materialStorage, previewText: req.query.preview === 'text' })
+})
 
 export default router

@@ -7,6 +7,7 @@ import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
 import Homework from '../models/Homework.js'
 import Enrollment from '../models/Enrollment.js'
+import FeePayment from '../models/FeePayment.js'
 import StudyResource from '../models/StudyResource.js'
 import { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
@@ -27,6 +28,10 @@ import { lockWorkspace, transaction } from '../utils/management.js'
 const router = Router()
 const fields = 'name organizationCode type logo description contactPerson email mobile address primarySubject'
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
+const dashboardQuery = pageQuery.extend({
+  batchStatus: z.literal('ACTIVE').optional(),
+  allUpcoming: z.literal('true').optional(),
+})
 
 router.get('/workspaces', async (req, res) => {
   const membershipIds = await Membership.distinct('organizationId', { userId: req.user._id, status: 'ACTIVE' })
@@ -72,18 +77,36 @@ router.patch('/workspaces/:organizationId/settings', async (req, res) => {
 })
 
 router.get('/workspaces/:organizationId/dashboard', async (req, res) => {
-  const paging = parse(pageQuery, req.query)
+  const { batchStatus, allUpcoming, ...page } = parse(dashboardQuery, req.query)
   const filter = { organizationId: req.organizationId }
   const [batches, active, totalStudents, fees, totalHomework] = await Promise.all([
-    paginate(Batch, filter, paging, 'name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName'),
+    paginate(Batch, { ...filter, ...(batchStatus && { status: batchStatus }) }, page,
+      'name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName'),
     Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className classTypeName schedule').lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
     Homework.countDocuments({ ...filter, deletedAt: null }),
   ])
-  const upcoming = await attachUpcomingPlans(req.organizationId, summarizeUpcomingClasses(active))
+  const upcoming = await attachUpcomingPlans(req.organizationId,
+    summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))
   res.json(new ApiResponse('Organization dashboard retrieved', {
     batches, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
+  }))
+})
+
+router.get('/workspaces/:organizationId/monthly-collection', async (req, res) => {
+  const page = parse(pageQuery, req.query)
+  const organizationId = req.organizationId
+  const collectionMonth = billingMonth()
+  const results = await paginate(FeePayment, { organizationId, collectionMonth }, page,
+    'enrollmentId billingMonth amountPaise paidAt')
+  await FeePayment.populate(results.items, {
+    path: 'enrollmentId', match: { organizationId }, select: 'studentId',
+    populate: { path: 'studentId', match: { organizationId }, select: 'name' },
+  })
+  res.json(new ApiResponse('Monthly collection retrieved', {
+    ...results, collectionMonth,
+    items: results.items.map(({ enrollmentId, ...payment }) => ({ ...payment, studentName: enrollmentId?.studentId?.name })),
   }))
 })
 

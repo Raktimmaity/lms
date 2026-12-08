@@ -1,4 +1,21 @@
 import mongoose from 'mongoose'
+import { homeworkFileDetails, lessonMaterialSchema } from './HomeworkFile.js'
+
+const videoSchema = new mongoose.Schema({ title: String, videoId: String })
+const questionSchema = new mongoose.Schema({
+  type: String,
+  prompt: String,
+  options: { type: [String], default: undefined },
+  correctOption: Number,
+  answer: String,
+})
+
+export const lessonContentDetails = 'materials videos questions'
+
+export function publicLessonPlan(plan) {
+  const { materials, ...details } = plan.toObject ? plan.toObject() : plan
+  return { ...details, materials: (materials ?? []).map(homeworkFileDetails) }
+}
 
 const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
@@ -10,6 +27,10 @@ const schema = new mongoose.Schema({
   chapter: { type: String, required: true },
   topic: { type: String, required: true },
   discussion: { type: String, required: true },
+  completedAt: Date,
+  materials: [lessonMaterialSchema],
+  videos: [videoSchema],
+  questions: [questionSchema],
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true })
 

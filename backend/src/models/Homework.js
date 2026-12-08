@@ -16,7 +16,7 @@ const schema = new mongoose.Schema({
   chapter: { type: String, required: true },
   topic: { type: String, required: true },
   title: { type: String, required: true },
-  instructions: { type: String, required: true },
+  instructions: String,
   dueDate: String,
   attachments: [homeworkFileSchema],
   deletedAt: Date,

@@ -6,15 +6,18 @@ import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import LessonPlan from '../models/LessonPlan.js'
+import Student from '../models/Student.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { lessonClock } from '../utils/lessonSchedule.js'
 import { discardHomeworkFile, parseHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
+import { classStudentIds } from '../utils/studentWorkspace.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
+const homeworkQuery = pageQuery.extend({ batchId: objectId.optional() })
 const maxAttachments = 5
 const multipart = multer({
   defParamCharset: 'utf8',
@@ -28,6 +31,7 @@ const detailsSchema = z.strictObject({
 })
 const schema = detailsSchema.extend({ batchId: objectId, lessonPlanId: objectId })
 const editSchema = detailsSchema.partial().extend({
+  instructions: z.string().trim().max(5000).optional(),
   removeAttachmentIds: z.array(objectId).max(maxAttachments).default([]),
 })
 
@@ -68,12 +72,36 @@ async function findLesson(organizationId, batchId, lessonPlanId, session = null)
   return lesson
 }
 
-router.get('/homework', async (req, res) => {
+router.get('/homework/classes', async (req, res) => {
   const page = parse(pageQuery, req.query)
   const organizationId = req.organizationId
-  const results = await paginate(Homework, { organizationId, deletedAt: null }, page, homeworkDetails)
-  await Homework.populate(results.items, { path: 'batchId', match: { organizationId }, select: 'name' })
-  res.json(new ApiResponse('Homework retrieved', { ...results, items: results.items.map(publicHomework) }))
+  const results = await paginate(Batch, { organizationId }, page, 'name status')
+  const counts = results.items.length ? await Homework.aggregate([
+    { $match: { organizationId, batchId: { $in: results.items.map(({ _id }) => _id) }, deletedAt: null } },
+    { $group: { _id: '$batchId', count: { $sum: 1 } } },
+  ]) : []
+  const byClass = new Map(counts.map(({ _id, count }) => [String(_id), count]))
+  res.json(new ApiResponse('Homework classes retrieved', {
+    ...results, items: results.items.map((batch) => ({ ...batch, activeHomework: byClass.get(String(batch._id)) ?? 0 })),
+  }))
+})
+
+router.get('/homework', async (req, res) => {
+  const { batchId, ...page } = parse(homeworkQuery, req.query)
+  const organizationId = req.organizationId
+  const results = await paginate(Homework, { organizationId, deletedAt: null, ...(batchId && { batchId }) }, page, homeworkDetails)
+  const [counts] = await Promise.all([
+    results.items.length ? HomeworkSubmission.aggregate([
+      { $match: { organizationId, homeworkId: { $in: results.items.map(({ _id }) => _id) } } },
+      { $group: { _id: '$homeworkId', count: { $sum: 1 } } },
+    ]) : [],
+    Homework.populate(results.items, { path: 'batchId', match: { organizationId }, select: 'name' }),
+  ])
+  const byHomework = new Map(counts.map(({ _id, count }) => [String(_id), count]))
+  res.json(new ApiResponse('Homework retrieved', {
+    ...results,
+    items: results.items.map((item) => ({ ...publicHomework(item), submissionCount: byHomework.get(String(item._id)) ?? 0 })),
+  }))
 })
 
 router.post('/homework', readAssignment, async (req, res) => {
@@ -180,12 +208,34 @@ router.get('/homework/:id/attachments/:attachmentId', async (req, res) => {
 router.get('/homework/:id/submissions', async (req, res) => {
   const homework = await findHomework(req)
   const organizationId = req.organizationId
-  const page = parse(pageQuery, req.query)
-  const results = await paginate(HomeworkSubmission, { organizationId, homeworkId: homework._id }, page,
-    'studentId file remarks reviewedAt createdAt')
-  await HomeworkSubmission.populate(results.items, { path: 'studentId', match: { organizationId }, select: 'name' })
+  const { page, limit } = parse(pageQuery, req.query)
+  const scope = { organizationId, homeworkId: homework._id }
+  const [submittedIds, eligibleIds] = await Promise.all([
+    HomeworkSubmission.distinct('studentId', scope),
+    classStudentIds(organizationId, homework.batchId),
+  ])
+  const submittedTotal = submittedIds.length
+  const offset = (page - 1) * limit
+  const submittedLimit = Math.min(limit, Math.max(0, submittedTotal - offset))
+  const pendingLimit = limit - submittedLimit
+  const pendingScope = {
+    organizationId, _id: { $in: eligibleIds, $nin: submittedIds }, status: { $nin: ['BLOCKED', 'DELETED'] },
+  }
+  const [submitted, pending, pendingTotal] = await Promise.all([
+    submittedLimit ? HomeworkSubmission.find({ ...scope, studentId: { $in: submittedIds } })
+      .select('studentId file remarks reviewedAt createdAt').sort({ createdAt: -1, _id: -1 })
+      .skip(offset).limit(submittedLimit).lean() : [],
+    pendingLimit && eligibleIds.length ? Student.find(pendingScope).select('name').sort({ nameKey: 1, _id: 1 })
+      .skip(Math.max(0, offset - submittedTotal)).limit(pendingLimit).lean() : [],
+    eligibleIds.length ? Student.countDocuments(pendingScope) : 0,
+  ])
+  await HomeworkSubmission.populate(submitted, { path: 'studentId', match: { organizationId }, select: 'name' })
   res.json(new ApiResponse('Submissions retrieved', {
-    ...results, items: results.items.map(({ file, ...item }) => ({ ...item, file: homeworkFileDetails(file) })),
+    page, limit, total: submittedTotal + pendingTotal, submittedTotal,
+    items: [
+      ...submitted.map(({ file, ...item }) => ({ ...item, file: homeworkFileDetails(file) })),
+      ...pending.map((student) => ({ _id: student._id, studentId: student, file: null })),
+    ],
   }))
 })
 
@@ -198,21 +248,30 @@ router.get('/homework/:id/submissions/:submissionId/file', async (req, res) => {
   await sendHomeworkFile(res, submission.file)
 })
 
-router.patch('/homework/:id/submissions/:submissionId/remarks', async (req, res) => {
+async function reviewSubmission(req, changes) {
   const homeworkId = parse(objectId, req.params.id)
   const submissionId = parse(objectId, req.params.submissionId)
-  const { remarks } = parse(remarksSchema, req.body)
-  const submission = await transaction(async (session) => {
+  return transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
     await findHomework(req, session)
     const updated = await HomeworkSubmission.findOneAndUpdate(
       { _id: submissionId, homeworkId, organizationId },
-      { $set: { remarks, reviewedAt: new Date(), reviewedBy: req.user._id } },
+      { $set: { ...changes, reviewedAt: new Date(), reviewedBy: req.user._id } },
       { session, returnDocument: 'after' },
     ).select('remarks reviewedAt')
     if (!updated) throw new ApiError(404, 'Submission not found.')
     return updated
   })
+}
+
+router.patch('/homework/:id/submissions/:submissionId/checked', async (req, res) => {
+  const submission = await reviewSubmission(req, {})
+  res.json(new ApiResponse('Submission marked as checked', submission))
+})
+
+router.patch('/homework/:id/submissions/:submissionId/remarks', async (req, res) => {
+  const remarks = parse(remarksSchema, req.body)
+  const submission = await reviewSubmission(req, remarks)
   res.json(new ApiResponse('Remarks saved', submission))
 })
 

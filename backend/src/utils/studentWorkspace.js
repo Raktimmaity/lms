@@ -4,8 +4,28 @@ import Organization from '../models/Organization.js'
 import Student from '../models/Student.js'
 import ApiError from './ApiError.js'
 
-function classLabel(value) {
-  return value?.trim().toLowerCase()
+function classLabels(classes) {
+  return new Set(classes.flatMap(({ name, className }) => [name, className])
+    .map((value) => value?.trim().toLowerCase()).filter(Boolean))
+}
+
+function specialAccess({ studentAccess, eligibleClasses = [] }, labels) {
+  return studentAccess === 'ORGANIZATION' || eligibleClasses.some((value) => labels.has(value?.trim().toLowerCase()))
+}
+
+export async function classStudentIds(organizationId, batchId) {
+  const active = { organizationId, status: 'ACTIVE' }
+  const batch = await Batch.findOne({ ...active, _id: batchId }).select('type studentAccess eligibleClasses').lean()
+  if (!batch) return []
+
+  let batchIds = [batch._id]
+  if (batch.type === 'GRAMMAR_SPECIAL') {
+    const classes = await Batch.find(active).select('name className').lean()
+    batchIds = classes.filter((item) => item._id.equals(batch._id) || specialAccess(batch, classLabels([item])))
+      .map(({ _id }) => _id)
+  }
+
+  return Enrollment.distinct('studentId', { organizationId, batchId: { $in: batchIds }, billingEndedBefore: null })
 }
 
 export async function studentWorkspace(userId, session = null) {
@@ -26,13 +46,12 @@ export async function studentWorkspace(userId, session = null) {
   }).select('name type className classTypeName schedule').session(session).lean()
 
   if (classes.length) {
-    const labels = new Set(classes.flatMap(({ name, className }) => [classLabel(name), classLabel(className)]).filter(Boolean))
+    const labels = classLabels(classes)
     const specials = await Batch.find({
       organizationId, status: 'ACTIVE', type: 'GRAMMAR_SPECIAL', _id: { $nin: classes.map(({ _id }) => _id) },
     }).select('name type className classTypeName schedule studentAccess eligibleClasses').session(session).lean()
 
-    classes.push(...specials.filter(({ studentAccess, eligibleClasses = [] }) =>
-      studentAccess === 'ORGANIZATION' || eligibleClasses.some((value) => labels.has(classLabel(value)))))
+    classes.push(...specials.filter((batch) => specialAccess(batch, labels)))
   }
 
   return { student, organization, organizationId, enrollments, classes }

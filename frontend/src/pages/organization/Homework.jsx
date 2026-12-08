@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ArrowLeft, CalendarDays, ClipboardCheck, EllipsisVertical, Pencil, Plus, Trash2, Undo2 } from 'lucide-react'
 import { useWatch } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { z } from 'zod'
@@ -6,7 +7,8 @@ import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm } from '../../components/admin/forms.js'
 import { recordsFor } from '../../components/admin/options.js'
 import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
-import HomeworkSummary from '../../components/common/HomeworkSummary.jsx'
+import FileTypeIcon from '../../components/common/FileTypeIcon.jsx'
+import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useCatalog, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
@@ -19,11 +21,13 @@ const schema = z.object({
   instructions: z.string().trim().min(1, 'Enter the homework instructions.').max(5000),
   dueDate: z.union([z.iso.date('Choose a valid due date.'), z.literal('')]),
 })
-const editSchema = schema.omit({ batchId: true, lessonPlanId: true })
+const editSchema = schema.omit({ batchId: true, lessonPlanId: true }).extend({
+  instructions: z.string().trim().max(5000),
+})
 const maxAttachments = 5
 
-function HomeworkForm({ path, assignment, onSaved, onCancel }) {
-  const classes = useCatalog(assignment ? null : `${path}/class-options`)
+export function HomeworkForm({ path, assignment, initialBatchId, lesson, onSaved, onCancel }) {
+  const classes = useCatalog(assignment || lesson ? null : `${path}/class-options`)
   const [files, setFiles] = useState([])
   const [removed, setRemoved] = useState([])
   const existing = assignment?.attachments ?? []
@@ -47,15 +51,19 @@ function HomeworkForm({ path, assignment, onSaved, onCancel }) {
 
   const { register, control, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
     schema: assignment ? editSchema : schema,
-    defaults: { batchId: '', lessonPlanId: '', title: assignment?.title ?? '', instructions: assignment?.instructions ?? '', dueDate: assignment?.dueDate ?? '' },
+    defaults: {
+      batchId: assignment ? '' : initialBatchId ?? '', lessonPlanId: lesson?._id ?? '',
+      title: assignment?.title ?? '', instructions: assignment?.instructions ?? '', dueDate: assignment?.dueDate ?? '',
+    },
     path: `${path}/homework${assignment ? `/${assignment._id}` : ''}`,
     method: assignment ? 'patch' : 'post', payload: homeworkPayload, timeout: 90000,
-    onSaved, message: assignment ? 'Homework updated.' : 'Homework published.',
+    onSaved: (saved) => onSaved(saved, classes.data?.find(({ _id }) => _id === saved.batchId)),
+    message: assignment ? 'Homework updated.' : 'Homework published.',
   })
   const batchId = useWatch({ control, name: 'batchId' })
   const selectedPlanId = useWatch({ control, name: 'lessonPlanId' })
-  const plans = useResource(batchId ? `${path}/batches/${batchId}/lesson-plans` : null)
-  const selected = assignment ?? plans.data?.find(({ _id }) => _id === selectedPlanId)
+  const plans = useResource(batchId && !lesson ? `${path}/batches/${batchId}/lesson-plans` : null)
+  const selected = assignment ?? lesson ?? plans.data?.find(({ _id }) => _id === selectedPlanId)
   const planOptions = [
     { value: '', label: 'Select a lesson plan' },
     ...(plans.data ?? []).map((plan) => ({ value: plan._id, label: `${plan.title} · ${plan.date} ${plan.startTime}` })),
@@ -63,44 +71,59 @@ function HomeworkForm({ path, assignment, onSaved, onCancel }) {
 
   return <Resource resource={classes}>
     <Panel>
-      {assignment || classes.data?.length ? <form noValidate onSubmit={submit} className="space-y-3">
-        {!assignment && <Field label="Class" {...register('batchId', { onChange: () => setValue('lessonPlanId', '') })}
+      {assignment || lesson || classes.data?.length ? <form noValidate onSubmit={submit} className={assignment ? 'space-y-5' : 'space-y-3'}>
+        {!assignment && !lesson && <Field label="Class" {...register('batchId', { onChange: () => setValue('lessonPlanId', '') })}
           options={recordsFor(classes.data, 'Select a class')} error={errors.batchId?.message} />}
-        {batchId && <Resource resource={plans}>
+        {batchId && !lesson && <Resource resource={plans}>
           {plans.data?.length ? <Field label="Lesson plan" {...register('lessonPlanId')}
             options={planOptions} error={errors.lessonPlanId?.message} />
             : <p className="text-sm text-secondary">Add a lesson plan for this class before assigning homework.</p>}
         </Resource>}
         {selected && <>
-          <div aria-live="polite" className="space-y-1 rounded-xl bg-primary-light p-3 text-sm">
-            <p className="wrap-anywhere"><strong>Chapter</strong> {selected.chapter}</p>
-            <p className="wrap-anywhere"><strong>Topic</strong> {selected.topic}</p>
-          </div>
+          <dl aria-live="polite" className="grid grid-cols-2 gap-3 rounded-xl bg-primary-light p-3 text-sm">
+            {lesson && <div className="col-span-2 min-w-0">
+              <dt className="text-xs font-semibold text-primary-dark">Lesson plan</dt>
+              <dd className="mt-1 font-semibold wrap-anywhere">{lesson.title}</dd>
+            </div>}
+            <div className="min-w-0"><dt className="text-xs font-semibold text-primary-dark">Chapter</dt>
+              <dd className="mt-1 wrap-anywhere">{selected.chapter}</dd></div>
+            <div className="min-w-0"><dt className="text-xs font-semibold text-primary-dark">Topic</dt>
+              <dd className="mt-1 wrap-anywhere">{selected.topic}</dd></div>
+          </dl>
           <Field label="Homework title" {...register('title')} error={errors.title?.message} />
-          <Field label="Instructions" multiline rows={4} {...register('instructions')} error={errors.instructions?.message} />
+          <Field label={assignment ? 'Instructions (optional)' : 'Instructions'} multiline rows={4}
+            {...register('instructions')} error={errors.instructions?.message} />
           <Field label="Due date (optional)" type="date" {...register('dueDate')} error={errors.dueDate?.message} />
-          {existing.length > 0 && <fieldset className="space-y-1">
-            <legend className="text-sm font-semibold">Current attachments</legend>
-            {existing.map((file) => <label key={file._id} className="flex min-h-11 items-center gap-2 text-sm wrap-anywhere">
-              <input type="checkbox" checked={removed.includes(file._id)} disabled={isSubmitting}
-                onChange={(event) => setRemoved((current) => event.target.checked
-                  ? [...current, file._id] : current.filter((id) => id !== file._id))} />
-              <span>Remove {file.name}</span>
-            </label>)}
-          </fieldset>}
-          <label className="block text-sm font-semibold">
-            {assignment ? 'Add PDFs' : 'Attach PDFs (optional)'}
-            <input type="file" accept=".pdf,application/pdf" multiple disabled={isSubmitting}
-              className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-border p-2 text-sm"
-              onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
-          </label>
-          <p className="text-xs text-secondary">Up to five PDFs, 8 MB each.</p>
+          <fieldset className="space-y-2 rounded-xl border border-border p-3">
+            <legend className="px-1 text-sm font-semibold">Attachments</legend>
+            {existing.map((file) => {
+              const markedForDeletion = removed.includes(file._id)
+              return <div key={file._id} className="flex min-h-11 items-center gap-2 rounded-lg bg-background p-2 text-sm">
+                <FileTypeIcon file={file} />
+                <span className={`min-w-0 flex-1 wrap-anywhere ${markedForDeletion ? 'text-secondary line-through' : ''}`}>{file.name}</span>
+                <button type="button" disabled={isSubmitting} aria-label={`${markedForDeletion ? 'Undo deletion of' : 'Delete'} ${file.name}`}
+                  className={`grid size-11 shrink-0 place-items-center rounded-lg focus-visible:outline-2 focus-visible:outline-current disabled:opacity-60 ${markedForDeletion ? 'text-primary-dark' : 'text-red-700 hover:text-red-900'}`}
+                  onClick={() => setRemoved((current) => markedForDeletion
+                    ? current.filter((id) => id !== file._id) : [...current, file._id])}>
+                  {markedForDeletion ? <Undo2 size={18} aria-hidden="true" /> : <Trash2 size={18} aria-hidden="true" />}
+                </button>
+              </div>
+            })}
+            <label className="block text-sm font-semibold">
+              {assignment ? 'Add PDFs' : 'Attach PDFs (optional)'}
+              <input type="file" accept=".pdf,application/pdf" multiple disabled={isSubmitting}
+                className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-border p-2 text-sm file:mr-2 file:rounded-md file:border-0 file:bg-primary-light file:px-2 file:py-1 file:font-semibold file:text-primary-dark"
+                onChange={(event) => setFiles(Array.from(event.target.files ?? []))} />
+            </label>
+            <p className="text-xs text-secondary">Up to five PDFs, 8 MB each.</p>
+          </fieldset>
         </>}
         {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-        <div className="flex flex-wrap gap-2">
-          <div className="min-w-32"><PrimaryButton type="submit" disabled={!selected} loading={isSubmitting} loadingLabel="Saving…">{assignment ? 'Save changes' : 'Publish homework'}</PrimaryButton></div>
-          <Action quiet disabled={isSubmitting} onClick={onCancel}>Cancel</Action>
-        </div>
+        {assignment ? <PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save Changes</PrimaryButton>
+          : <div className="flex flex-wrap gap-2">
+            <div className="min-w-32"><PrimaryButton type="submit" disabled={!selected} loading={isSubmitting} loadingLabel="Saving…">Publish homework</PrimaryButton></div>
+            <Action quiet disabled={isSubmitting} onClick={onCancel}>Cancel</Action>
+          </div>}
       </form> : <>
         <p className="mb-3 text-sm text-secondary">Create an active class and a lesson plan before adding homework.</p>
         <Action quiet onClick={onCancel}>Back to homework</Action>
@@ -109,12 +132,114 @@ function HomeworkForm({ path, assignment, onSaved, onCancel }) {
   </Resource>
 }
 
-export default function Homework({ path, onChanged }) {
+function HomeworkCardActions({ title, disabled, onEdit, onDelete }) {
+  function choose(event, action) {
+    const menu = event.currentTarget.closest('details')
+    menu.open = false
+    menu.querySelector('summary').focus()
+    action()
+  }
+
+  return <details className="absolute top-1 right-[3px] open:z-10" onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+  }} onKeyDown={(event) => {
+    if (event.key === 'Escape' && event.currentTarget.open) {
+      event.preventDefault()
+      event.currentTarget.open = false
+      event.currentTarget.querySelector('summary').focus()
+    }
+  }}>
+    <summary aria-label={`Actions for ${title}`}
+      className="org-icon-button list-none focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+      <EllipsisVertical size={20} aria-hidden="true" />
+    </summary>
+    <div className="absolute top-full right-0 w-32 rounded-xl border border-border bg-white p-1 shadow-lg">
+      <button type="button" disabled={disabled} className="org-menu-action w-full text-left disabled:opacity-60"
+        onClick={(event) => choose(event, onEdit)}><Pencil size={16} aria-hidden="true" /> Edit</button>
+      <button type="button" disabled={disabled} className="org-menu-action w-full text-left text-red-700! disabled:opacity-60"
+        onClick={(event) => choose(event, onDelete)}><Trash2 size={16} aria-hidden="true" /> Delete</button>
+    </div>
+  </details>
+}
+
+function HomeworkDetails({ assignment, path }) {
+  return <div className="space-y-3">
+    <Panel className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="min-w-0 text-xl font-bold leading-tight wrap-anywhere">{assignment.title}</h2>
+        <p className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-3 py-1.5 text-xs font-semibold text-primary-dark">
+          <CalendarDays size={16} aria-hidden="true" />
+          {assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
+        </p>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-background p-3 text-sm">
+        <div className="col-span-2 min-w-0">
+          <dt className="text-xs font-semibold text-secondary">Lesson plan</dt>
+          <dd className="mt-1 wrap-anywhere">{assignment.lessonTitle}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs font-semibold text-secondary">Chapter</dt>
+          <dd className="mt-1 wrap-anywhere">{assignment.chapter}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs font-semibold text-secondary">Topic</dt>
+          <dd className="mt-1 wrap-anywhere">{assignment.topic}</dd>
+        </div>
+      </dl>
+    </Panel>
+    {assignment.instructions && <Panel className="space-y-2">
+      <h3 className="font-bold">Instructions</h3>
+      <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{assignment.instructions}</p>
+    </Panel>}
+    <TeacherHomeworkReview assignment={assignment} path={path} />
+  </div>
+}
+
+export default function Homework({ path, onChanged, onBack }) {
   const [editor, setEditor] = useState(null)
   const [deleting, setDeleting] = useState(null)
+  const [classPage, setClassPage] = useState(1)
+  const [classroom, setClassroom] = useState(null)
   const [page, setPage] = useState(1)
-  const [expanded, setExpanded] = useState(null)
-  const assignments = useResource(`${path}/homework?page=${page}`)
+  const [selectedId, setSelectedId] = useState(null)
+  const classes = useResource(`${path}/homework/classes?page=${classPage}`)
+  const assignments = useResource(classroom ? `${path}/homework?batchId=${classroom._id}&page=${page}` : null)
+  const selected = assignments.data?.items.find(({ _id }) => _id === selectedId)
+  const heading = editor ? editor._id ? 'Edit homework' : 'Add homework'
+    : selectedId ? 'Homework details' : classroom?.name ?? 'Homework'
+  const backLabel = editor && selectedId ? 'Back to homework details'
+    : selectedId || (editor && classroom) ? 'Back to class homework'
+    : classroom || editor ? 'Back to homework classes' : 'Back to home'
+
+  function goBack() {
+    if (editor) setEditor(null)
+    else if (selectedId) setSelectedId(null)
+    else if (classroom) setClassroom(null)
+    else onBack()
+    window.scrollTo(0, 0)
+  }
+
+  function openAssignment(id) {
+    setSelectedId(id)
+    window.scrollTo(0, 0)
+  }
+
+  function openClass(batch) {
+    setClassroom(batch)
+    setPage(1)
+    window.scrollTo(0, 0)
+  }
+
+  function saveAssignment(assignment, batch) {
+    if (!editor._id) {
+      openClass(batch ?? { _id: assignment.batchId, name: 'Class homework', status: 'ACTIVE' })
+      classes.retry()
+    }
+    openAssignment(assignment._id)
+    assignments.retry()
+    setEditor(null)
+    onChanged()
+  }
 
   async function deleteHomework(assignment) {
     if (!window.confirm(`Delete “${assignment.title}”? It will be removed from the student portal.`)) return
@@ -122,8 +247,9 @@ export default function Homework({ path, onChanged }) {
     try {
       await request(`${path}/homework/${assignment._id}`, { method: 'delete' })
       setPage(1)
-      setExpanded(null)
+      setSelectedId(null)
       assignments.retry()
+      classes.retry()
       onChanged()
       toast.success('Homework deleted.')
     } catch (error) {
@@ -133,35 +259,81 @@ export default function Homework({ path, onChanged }) {
     }
   }
 
-  return <section aria-labelledby="homework-title" className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-      <h1 id="homework-title" className="text-xl font-bold">{editor?._id ? 'Edit homework' : editor ? 'Add homework' : 'Homework'}</h1>
-      {!editor && <Action onClick={() => setEditor({})}>Add homework</Action>}
-    </div>
+  const hideFooter = editor ? Boolean(editor._id) : Boolean(selectedId)
+  return <section aria-labelledby="homework-title" className="space-y-3" data-hide-org-footer={hideFooter ? '' : undefined}>
+    <header className="org-workspace-bar flex items-center gap-2">
+      <button type="button" className="org-icon-button org-back-button shrink-0"
+        aria-label={backLabel}
+        onClick={goBack}><ArrowLeft size={23} aria-hidden="true" /></button>
+      <h1 id="homework-title" className="min-w-0 flex-1 font-bold wrap-anywhere">{heading}</h1>
+      {!editor && !selectedId && (!classroom || classroom.status === 'ACTIVE') && <Action onClick={() => setEditor({})}>
+        <Plus size={17} aria-hidden="true" /> Add Homework
+      </Action>}
+    </header>
     {editor ? <HomeworkForm key={editor._id ?? 'new'} path={path} assignment={editor._id ? editor : undefined}
-      onCancel={() => setEditor(null)} onSaved={(assignment) => {
-      if (!editor._id) setPage(1)
-      setExpanded(assignment._id)
-      assignments.retry()
-      setEditor(null)
-      onChanged()
-    }} /> : <>
+      initialBatchId={classroom?._id} onCancel={() => setEditor(null)} onSaved={saveAssignment} /> : classroom ? <>
       <Resource resource={assignments}>
-        {assignments.data?.items.length ? <ul className="space-y-2">
-          {assignments.data.items.map((assignment) => <li className="org-class-list p-3" key={assignment._id}>
-            <HomeworkSummary assignment={assignment} className={assignment.batchId?.name} />
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Action quiet onClick={() => setExpanded((current) => current === assignment._id ? null : assignment._id)}
-                aria-expanded={expanded === assignment._id}>Files and submissions</Action>
-              <Action quiet disabled={Boolean(deleting)} onClick={() => setEditor(assignment)}>Edit</Action>
-              <Action quiet disabled={Boolean(deleting)} onClick={() => deleteHomework(assignment)}>Delete</Action>
-            </div>
-            {expanded === assignment._id && <TeacherHomeworkReview assignment={assignment}
-              path={`${path}/homework/${assignment._id}`} onUploaded={assignments.retry} />}
-          </li>)}
-        </ul> : <Panel><p className="text-sm text-secondary">No homework published yet.</p></Panel>}
+        {selectedId ? selected ? <HomeworkDetails assignment={selected} path={`${path}/homework/${selected._id}`} />
+          : <Panel><p className="text-sm text-secondary">This homework is no longer available.</p></Panel>
+          : assignments.data?.items.length ? <ul aria-label="Homework assignments" className="space-y-2">
+            {assignments.data.items.map((assignment) => <li key={assignment._id} className="org-class-list relative overflow-visible!">
+              <button type="button" onClick={() => openAssignment(assignment._id)}
+                className="block w-full space-y-3 rounded-[inherit] p-4 text-left hover:bg-primary-light/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+                <span className="block pr-8 font-bold text-primary-dark wrap-anywhere">{assignment.title}</span>
+                <span className="grid gap-2 text-sm sm:grid-cols-2">
+                  <span className="min-w-0 wrap-anywhere">
+                    <span className="block text-xs font-semibold text-secondary">Chapter</span>
+                    {assignment.chapter}
+                  </span>
+                  <span className="min-w-0 wrap-anywhere">
+                    <span className="block text-xs font-semibold text-secondary">Topic</span>
+                    {assignment.topic}
+                  </span>
+                </span>
+                <span className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-secondary">
+                    <CalendarDays size={16} aria-hidden="true" />
+                    {assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-2.5 py-1 text-primary-dark">
+                    <ClipboardCheck size={16} aria-hidden="true" />
+                    {assignment.submissionCount ?? 0} {assignment.submissionCount === 1 ? 'submission' : 'submissions'}
+                  </span>
+                </span>
+              </button>
+              <HomeworkCardActions title={assignment.title} disabled={Boolean(deleting)}
+                onEdit={() => setEditor(assignment)} onDelete={() => deleteHomework(assignment)} />
+            </li>)}
+          </ul> : <Panel><p className="text-sm text-secondary">No homework published yet.</p></Panel>}
       </Resource>
-      <Pagination list={{ data: assignments.data, page, setPage }} />
+      {!selectedId && <Pagination list={{ data: assignments.data, page, setPage }} />}
+    </> : <>
+      <Resource resource={classes}>
+        {classes.data?.items.length ? <div className="org-class-list overflow-x-auto">
+          <table aria-label="Classes with homework counts" className="w-full text-left text-xs sm:text-sm">
+            <thead className="border-b border-border bg-primary-light text-primary-dark">
+              <tr>
+                <th scope="col" className="px-3 py-3">SL</th>
+                <th scope="col" className="px-3 py-3">Class</th>
+                <th scope="col" className="px-3 py-3 text-right">Active Homework</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {classes.data.items.map((batch, index) => <tr key={batch._id}
+                className="cursor-pointer hover:bg-primary-light/50" onClick={() => openClass(batch)}>
+                <td className="px-3 py-2">{(classPage - 1) * classes.data.limit + index + 1}</td>
+                <th scope="row" className="px-3">
+                  <button type="button" className="block min-h-11 py-2 text-left font-semibold text-primary-dark wrap-anywhere">
+                    {batch.name}
+                  </button>
+                </th>
+                <td className="px-3 py-2 text-right tabular-nums">{batch.activeHomework}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div> : <Panel><p className="text-sm text-secondary">No classes available.</p></Panel>}
+      </Resource>
+      <Pagination list={{ data: classes.data, page: classPage, setPage: setClassPage }} />
     </>}
   </section>
 }

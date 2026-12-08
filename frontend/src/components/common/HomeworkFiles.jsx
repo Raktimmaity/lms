@@ -1,10 +1,12 @@
-import { FileText, X } from 'lucide-react'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { Action } from '../admin/ui.jsx'
 import api, { request } from '../../services/api.js'
+import FileTypeIcon from './FileTypeIcon.jsx'
 
 const PdfHomeworkPreview = lazy(() => import('./PdfHomeworkPreview.jsx'))
 const types = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg' }
+const previewImageTypes = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 
 export function HomeworkUpload({ path, pdfOnly = false, action, onUploaded }) {
   const input = useRef(null)
@@ -61,7 +63,7 @@ export function HomeworkAttachments({ files = [], endpoint }) {
     <p className="text-xs font-semibold text-secondary">Attachments</p>
     {files.map((file) => <button type="button" key={file._id} onClick={() => setPreview(file)}
       className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold text-primary-dark hover:bg-primary-light">
-      <FileText size={17} className="shrink-0" aria-hidden="true" /> <span className="wrap-anywhere">{file.name}</span>
+      <FileTypeIcon file={file} /> <span className="wrap-anywhere">{file.name}</span>
     </button>)}
     {preview && <HomeworkFileViewer file={preview} path={`${endpoint}/${preview._id}`} onClose={() => setPreview(null)} />}
   </div>
@@ -69,6 +71,7 @@ export function HomeworkAttachments({ files = [], endpoint }) {
 
 export function HomeworkFileViewer({ file, path, onClose }) {
   const dialog = useRef(null)
+  const titleId = useId()
   const [state, setState] = useState(null)
 
   useEffect(() => {
@@ -78,10 +81,16 @@ export function HomeworkFileViewer({ file, path, onClose }) {
   useEffect(() => {
     const controller = new AbortController()
     let imageUrl
-    api.get(path, { responseType: 'arraybuffer', signal: controller.signal, timeout: 45000 }).then(({ data }) => {
+    const word = file.format === 'doc' || file.format === 'docx'
+    const imageType = previewImageTypes[file.format]
+    api.get(path, {
+      ...(word ? { params: { preview: 'text' }, responseType: 'json' } : { responseType: 'arraybuffer' }),
+      signal: controller.signal, timeout: 45000,
+    }).then(({ data }) => {
       if (controller.signal.aborted) return
-      if (file.format === 'jpg') imageUrl = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }))
-      setState(file.format === 'jpg' ? { imageUrl } : { data })
+      if (imageType) imageUrl = URL.createObjectURL(new Blob([data], { type: imageType }))
+      if (word) setState({ text: data.data.text })
+      else setState(imageType ? { imageUrl } : { data })
     }).catch((error) => {
       if (!controller.signal.aborted) setState({ error: error.message })
     })
@@ -91,16 +100,20 @@ export function HomeworkFileViewer({ file, path, onClose }) {
     }
   }, [path, file.format])
 
-  return <dialog ref={dialog} onClose={onClose} aria-labelledby="homework-preview-title"
+  return <dialog ref={dialog} onClose={onClose} aria-labelledby={titleId}
     className="m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-3xl overflow-auto rounded-2xl bg-white text-heading shadow-xl backdrop:bg-heading/60">
     <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-border bg-white px-3 py-1">
-      <h2 id="homework-preview-title" className="min-w-0 text-sm font-bold wrap-anywhere">{file.name}</h2>
+      <h2 id={titleId} className="min-w-0 text-sm font-bold wrap-anywhere">{file.name}</h2>
       <form method="dialog"><button type="submit" className="grid size-11 place-items-center rounded-lg hover:bg-primary-light" aria-label="Close preview"><X size={20} /></button></form>
     </div>
     <div className="min-h-24 p-2 sm:p-3">
       {!state && <p className="p-3 text-sm text-secondary" role="status">Loading preview…</p>}
       {state?.error && <p className="p-3 text-sm text-red-700" role="alert">{state.error}</p>}
       {state?.imageUrl && <img src={state.imageUrl} alt={file.name} className="mx-auto max-w-full object-contain" />}
+      {state?.text !== undefined && <div className="mx-auto max-w-prose space-y-3 p-3 sm:p-6">
+        <p className="text-xs font-semibold text-secondary">Word text preview</p>
+        <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{state.text || 'This document has no readable text.'}</p>
+      </div>}
       {state?.data && <Suspense fallback={<p className="p-3 text-sm text-secondary" role="status">Loading PDF viewer…</p>}>
         <PdfHomeworkPreview data={state.data} />
       </Suspense>}

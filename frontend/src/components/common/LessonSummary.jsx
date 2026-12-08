@@ -8,6 +8,10 @@ export function LessonDate({ value }) {
   return <time dateTime={value}>{dateFormatter.format(new Date(`${value}T00:00:00Z`))}</time>
 }
 
+export function LessonCompletionBadge() {
+  return <span className="inline-flex rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">Completed</span>
+}
+
 function LessonDiscussion({ discussion }) {
   const id = useId()
   const preview = useRef(null)
@@ -39,7 +43,10 @@ function LessonDiscussion({ discussion }) {
 
 export default function LessonSummary({ plan, showDate = true, showDiscussion = true, collapseDiscussion = false }) {
   return <div className="min-w-0 space-y-1.5 text-sm wrap-anywhere">
-    <p className="font-bold">{plan.title}</p>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <p className="font-bold">{plan.title}</p>
+      {plan.completedAt && <LessonCompletionBadge />}
+    </div>
     <p className="text-xs text-secondary">{plan.chapter} · {plan.topic}</p>
     <p className="text-xs font-semibold text-secondary">{showDate && <><LessonDate value={plan.date} /> · </>}{formatTime(plan.startTime)} – {formatTime(plan.endTime)}</p>
     {showDiscussion && (collapseDiscussion

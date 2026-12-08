@@ -7,7 +7,7 @@ const localClock = new Intl.DateTimeFormat('en-IN', {
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 })
 
-export function summarizeUpcomingClasses(batches, now = new Date()) {
+export function summarizeUpcomingClasses(batches, now = new Date(), limit = 3) {
   const parts = Object.fromEntries(localClock.formatToParts(now).map(({ type, value }) => [type, value]))
   const minuteOfDay = Number(parts.hour) * 60 + Number(parts.minute)
   const minuteOfWeek = weekdays.indexOf(parts.weekday.toUpperCase()) * dayMinutes + minuteOfDay
@@ -26,7 +26,7 @@ export function summarizeUpcomingClasses(batches, now = new Date()) {
   return {
     today,
     upcomingCount: schedule.length,
-    upcomingClasses: schedule.slice(0, 3),
+    upcomingClasses: schedule.slice(0, limit),
     upcomingSpecial: schedule.find(({ type }) => type === 'GRAMMAR_SPECIAL') ?? null,
   }
 }

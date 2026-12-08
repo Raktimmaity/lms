@@ -3,7 +3,7 @@ import {
   Ellipsis, House, Info, Layers3, LayoutGrid, List, LogOut, Pencil, Plus, ReceiptText, Settings, Star, Trash2, UsersRound, WalletCards, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
 import { Action, Pagination, Resource, Rows, Status } from '../../components/admin/ui.jsx'
@@ -17,19 +17,21 @@ import BatchForm from '../super-admin/batches/BatchForm.jsx'
 import Students, { AddStudent } from './Students.jsx'
 import LearningContent from './LearningContent.jsx'
 import Homework from './Homework.jsx'
+import MonthlyCollection from './MonthlyCollection.jsx'
 import ClassTypes from './ClassTypes.jsx'
 import SubjectSettings from './SubjectSettings.jsx'
 import ClassLessonPlans, { LessonPlansMenu } from './ClassLessonPlans.jsx'
 import './organizationDashboard.css'
 
 const metrics = [
-  { label: 'Total Students', icon: UsersRound, tone: 'blue', key: 'totalStudents' },
-  { label: 'Active Batches', icon: Layers3, tone: 'purple', key: 'activeBatches' },
-  { label: 'Upcoming Classes', icon: CalendarDays, tone: 'cyan', key: 'upcomingCount' },
-  { label: 'Homework', icon: ClipboardPenLine, tone: 'orange', key: 'totalHomework' },
-  { label: 'Monthly Collection', icon: WalletCards, tone: 'green', key: 'monthlyCollection', money: true },
-  { label: 'Pending Fees', icon: ReceiptText, tone: 'pink', key: 'pendingFees', money: true },
+  { label: 'Total Students', icon: UsersRound, tone: 'blue', key: 'totalStudents', view: 'students' },
+  { label: 'Active Batches', icon: Layers3, tone: 'purple', key: 'activeBatches', view: 'active-batches' },
+  { label: 'Upcoming Classes', icon: CalendarDays, tone: 'cyan', key: 'upcomingCount', view: 'upcoming-classes' },
+  { label: 'Homework', icon: ClipboardPenLine, tone: 'orange', key: 'totalHomework', view: 'homework' },
+  { label: 'Monthly Collection', icon: WalletCards, tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
+  { label: 'Pending Fees', icon: ReceiptText, tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
 ]
+const dashboardViews = new Set(['classes', 'lesson-plans', ...metrics.map(({ view }) => view)])
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const quickActionsDelay = 180
 
@@ -53,18 +55,18 @@ function OpenBook() {
   </div>
 }
 
-function Stats({ data, onStudents, onHomework }) {
+function Stats({ data, onOpen }) {
   return <dl className="grid grid-cols-2 gap-x-2.5 gap-y-2">
-    {metrics.map(({ label, icon: Icon, tone, key, money }) => (
+    {metrics.map(({ label, icon: Icon, tone, key, money, view }) => (
       <div key={label} className={`org-stat relative org-tone-${tone}`}>
         <span className="org-stat-icon"><Icon aria-hidden="true" size={25} strokeWidth={2.35} /></span>
         <div className="min-w-0">
           <dt className="text-[.69rem] leading-tight font-semibold min-[390px]:text-xs">
-            {['pendingFees', 'totalHomework'].includes(key) ? <button type="button" onClick={key === 'pendingFees' ? onStudents : onHomework}
-              className="text-left after:absolute after:inset-0 hover:underline">{label}</button> : label}
+            <button type="button" aria-describedby={`dashboard-stat-${key}`} onClick={() => onOpen(view)}
+              className="cursor-pointer text-left after:absolute after:inset-0 hover:underline">{label}</button>
           </dt>
-          <dd className={money ? 'org-stat-value org-stat-money' : 'org-stat-value'}>
-            {key ? (money && Number.isFinite(data?.[key]) ? rupees.format(data[key]) : data?.[key] ?? '—') : <><span aria-hidden="true">—</span><span className="sr-only">Not available</span></>}
+          <dd id={`dashboard-stat-${key}`} className={money ? 'org-stat-value org-stat-money' : 'org-stat-value'}>
+            {money && Number.isFinite(data?.[key]) ? rupees.format(data[key]) : data?.[key] ?? '—'}
           </dd>
         </div>
       </div>
@@ -85,13 +87,13 @@ function SpecialClass({ slot }) {
 }
 
 function UpcomingClasses({ slots, onClasses, subject }) {
-  return <section aria-labelledby="upcoming-title">
-    <div className="mb-1 flex items-center justify-between gap-2 px-0.5">
+  return <section aria-labelledby={onClasses ? 'upcoming-title' : 'upcoming-classes-title'}>
+    {onClasses && <div className="mb-1 flex items-center justify-between gap-2 px-0.5">
       <h2 id="upcoming-title" className="text-lg font-bold tracking-tight min-[390px]:text-xl">Upcoming Classes</h2>
       <button type="button" onClick={onClasses} className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-semibold text-indigo-800">
         View All <ArrowRight size={14} aria-hidden="true" />
       </button>
-    </div>
+    </div>}
     <div className="org-class-list">
       {slots.length ? <ul>
         {slots.map((slot, index) => {
@@ -229,20 +231,31 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
       </section>
     </section>
     <div className="org-class-list overflow-visible! p-4">
-      <ClassLessonPlans batch={batch} workspacePath={workspacePath} onChanged={onChanged} showDiscussion={false} />
+      <ClassLessonPlans batch={batch} workspacePath={workspacePath} onChanged={onChanged} />
     </div>
   </div>
 }
 
-function Workspace({ organization, view, onView, onWorkspaceChanged, studentActions }) {
+function Workspace({ organization, view, onView, onWorkspaceChanged, studentActions, studentListView }) {
   const [page, setPage] = useState(1)
   const [batchLayout, setBatchLayout] = useState('list')
   const [studentPage, setStudentPage] = useState(1)
+  const [pendingFeesPage, setPendingFeesPage] = useState(1)
   const [saving, setSaving] = useState(null)
   const [selectedBatch, setSelectedBatch] = useState(null)
   const path = `/organization/workspaces/${organization._id}`
   const subject = organization.primarySubject || 'English'
-  const dashboard = useResource(`${path}/dashboard?page=${page}`)
+  const dashboardQuery = new URLSearchParams({ page })
+  if (view === 'active-batches') dashboardQuery.set('batchStatus', 'ACTIVE')
+  if (view === 'upcoming-classes') dashboardQuery.set('allUpcoming', 'true')
+  const dashboard = useResource(`${path}/dashboard?${dashboardQuery}`)
+
+  function openStat(next) {
+    if (next === 'active-batches') setPage(1)
+    if (next === 'students') setStudentPage(1)
+    if (next === 'pending-fees') setPendingFeesPage(1)
+    onView(next)
+  }
 
   async function updateStatus(batch) {
     setSaving(batch._id)
@@ -296,8 +309,15 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
 
   if (view === 'learning') return <LearningContent path={path} />
 
-  if (view === 'lesson-plans') return <LessonPlansMenu path={path} onChanged={dashboard.retry} />
-  if (view === 'homework') return <Homework path={path} onChanged={dashboard.retry} />
+  if (view === 'lesson-plans' || view === 'add-lesson-plan') {
+    return <LessonPlansMenu path={path} onChanged={dashboard.retry} onBack={() => onView('home')}
+      adding={view === 'add-lesson-plan'} onAdd={() => onView('add-lesson-plan')} onCloseAdd={() => onView('lesson-plans')} />
+  }
+  if (view === 'homework') return <Homework path={path} onChanged={dashboard.retry} onBack={() => onView('home')} />
+  if (view === 'monthly-collection') return <MonthlyCollection path={path} />
+  if (view === 'upcoming-classes') return <Resource resource={dashboard}>
+    <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
+  </Resource>
   if (view === 'class-types' || view === 'add-class-type') {
     return <ClassTypes workspacePath={path} subject={subject} adding={view === 'add-class-type'}
       onCloseForm={() => onView('class-types')} />
@@ -307,13 +327,16 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
     onView('home')
   }} />
 
-  if (view === 'students' || view === 'student-profile') {
-    return <Students path={path} page={studentPage} setPage={setStudentPage} onAdd={() => onView('add-student')}
+  if (view === 'students' || view === 'pending-fees' || view === 'student-profile') {
+    const pending = studentListView === 'pending-fees'
+    return <Students key={studentListView} path={path} page={pending ? pendingFeesPage : studentPage}
+      setPage={pending ? setPendingFeesPage : setStudentPage} initialFeeStatus={pending ? 'pending' : ''}
+      onAdd={() => onView('add-student')}
       onChange={dashboard.retry} actionsContainer={studentActions} profileView={view === 'student-profile'}
-      onProfile={() => onView('student-profile')} onBack={() => onView('students')} />
+      onProfile={() => onView('student-profile')} onBack={() => onView(studentListView)} />
   }
 
-  if (view === 'classes') {
+  if (view === 'classes' || view === 'active-batches') {
     return <BatchList dashboard={dashboard} page={page} setPage={setPage} layout={batchLayout} setLayout={setBatchLayout}
       onOpen={(batch) => {
         setSelectedBatch(batch)
@@ -341,14 +364,14 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
       <BookStack subject={subject} />
     </section>
     <Resource resource={dashboard}>
-      <Stats data={dashboard.data} onStudents={() => onView('students')} onHomework={() => onView('homework')} />
+      <Stats data={dashboard.data} onOpen={openStat} />
       {dashboard.data?.upcomingSpecial && <SpecialClass slot={dashboard.data.upcomingSpecial} />}
-      <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('classes')} subject={subject} />
+      <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
     </Resource>
   </div>
 }
 
-function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onHomework, onDetails, onSubject }) {
+function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onAddLessonPlan, onHomework, onDetails, onSubject }) {
   const dialog = useRef(null)
   const quickActions = panel === 'actions'
   useEffect(() => {
@@ -387,7 +410,7 @@ function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, 
     {panel === 'actions' && <div className="grid gap-2">
       {organization && <Action onClick={onCreate}><Plus size={17} aria-hidden="true" /> Create class</Action>}
       {organization && <Action quiet onClick={onAddStudent}><UsersRound size={17} className="mr-2" aria-hidden="true" /> Add student</Action>}
-      {organization && <Action quiet onClick={onLessonPlans}><ClipboardPenLine size={17} className="mr-2" aria-hidden="true" /> Add lesson plan</Action>}
+      {organization && <Action quiet onClick={onAddLessonPlan}><ClipboardPenLine size={17} className="mr-2" aria-hidden="true" /> Add lesson plan</Action>}
       <Action quiet onClick={onDetails}>View organization details</Action>
     </div>}
     {panel === 'more' && <div className="grid gap-1">
@@ -405,9 +428,9 @@ function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, 
 
 function BottomNavigation({ view, panel, onView, onPanel }) {
   let activeTab = 0
-  if (['classes', 'class-types', 'add-class-type', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
-  if (['students', 'add-student', 'student-profile'].includes(view)) activeTab = 3
-  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'homework'].includes(view)) activeTab = 4
+  if (['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
+  if (['students', 'pending-fees', 'add-student', 'student-profile'].includes(view)) activeTab = 3
+  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'add-lesson-plan', 'homework', 'monthly-collection'].includes(view)) activeTab = 4
 
   return <nav className="org-bottom-nav" aria-label="Organization navigation" style={{ '--org-active-tab': activeTab }}>
     <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
@@ -455,31 +478,61 @@ function ClassCreateMenu({ onNavigate }) {
 
 export default function OrganizationDashboard() {
   const workspaces = useResource('/organization/workspaces')
-  const [selected, setSelected] = useState('')
-  const [view, setView] = useState('home')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlView = searchParams.get('view')
+  const dashboardView = dashboardViews.has(urlView) ? urlView : 'home'
+  const [selected, setSelected] = useState(() => dashboardView === 'home' ? '' : searchParams.get('workspace') ?? '')
+  const [viewOverride, setViewOverride] = useState(null)
+  const view = viewOverride ?? dashboardView
   const [panel, setPanel] = useState(null)
   const [studentActions, setStudentActions] = useState(null)
   const organization = workspaces.data?.find(({ _id }) => _id === selected) ?? workspaces.data?.[0]
+  const studentListView = dashboardView === 'pending-fees' ? 'pending-fees' : 'students'
+  const classListView = dashboardView === 'active-batches' ? 'active-batches' : 'classes'
+  const classesView = view === 'classes' || view === 'active-batches'
   const classTypesView = view === 'class-types' || view === 'add-class-type'
   const createClassView = view === 'create'
   const editClassView = view === 'edit-class'
   const classDetailsView = view === 'class-details'
-  const studentPageTitles = { students: 'Students', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
-  const backView = editClassView ? 'class-details' : view === 'add-class-type' ? 'class-types' : 'classes'
+  const studentPageTitles = { students: 'Students', 'pending-fees': 'Pending Fees', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
+  const reportTitle = { 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection' }[view]
+  const backView = editClassView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 
   function showView(next) {
-    setView(next)
+    let routeView = 'home'
+    if (dashboardViews.has(next)) routeView = next
+    else if (next === 'add-lesson-plan') routeView = 'lesson-plans'
+    else if (next === 'add-student' || next === 'student-profile') routeView = studentListView
+    else if (next === 'class-details' || next === 'edit-class') routeView = classListView
+
+    setViewOverride(next === routeView ? null : next)
+    const nextParams = new URLSearchParams(searchParams)
+    if (routeView !== 'home') {
+      nextParams.set('view', routeView)
+      if (organization?._id) nextParams.set('workspace', organization._id)
+    } else if (dashboardView !== 'home') {
+      nextParams.delete('view')
+      nextParams.delete('workspace')
+    }
+    if (nextParams.toString() !== searchParams.toString()) setSearchParams(nextParams, { replace: true })
     window.scrollTo(0, 0)
   }
 
   return <div className="org-app" style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
-    {view === 'classes' ? <header className="org-top-bar org-page-bar org-classes-bar">
+    {['homework', 'lesson-plans', 'add-lesson-plan'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
-      <h1 id="organization-batches" className="text-left text-base leading-tight font-bold min-[390px]:text-lg">Classes & Batches</h1>
+      <h1 id="organization-batches" className="text-left text-base leading-tight font-bold min-[390px]:text-lg">
+        {view === 'active-batches' ? 'Active Batches' : 'Classes & Batches'}
+      </h1>
       {organization && <ClassCreateMenu onNavigate={showView} />}
+    </header> : reportTitle ? <header className="org-top-bar org-page-bar">
+      <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
+        <ArrowLeft size={23} aria-hidden="true" />
+      </button>
+      <h1 id={`${view}-title`} className="text-base font-bold min-[390px]:text-lg">{reportTitle}</h1>
     </header> : (classTypesView || createClassView || editClassView || classDetailsView) ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView(backView)}
         className="org-icon-button org-back-button" aria-label={backLabel}>
@@ -490,15 +543,15 @@ export default function OrganizationDashboard() {
       </h1>
       {organization && view === 'class-types' && <Action onClick={() => showView('add-class-type')}>Add class type</Action>}
     </header> : studentPageTitles[view] ? <header className="org-top-bar org-page-bar org-classes-bar">
-      <button type="button" onClick={() => showView(view === 'students' ? 'home' : 'students')}
-        className="org-icon-button org-back-button" aria-label={view === 'students' ? 'Back to home' : 'Back to students'}>
+      <button type="button" onClick={() => showView(view === studentListView ? 'home' : studentListView)}
+        className="org-icon-button org-back-button" aria-label={view === studentListView ? 'Back to home' : 'Back to students'}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
-      <h1 id={`${view}-title`}
+      <h1 id={view === 'pending-fees' ? 'students-title' : `${view}-title`}
         className="text-left text-base leading-tight font-bold min-[390px]:text-lg">
         {studentPageTitles[view]}
       </h1>
-      {view === 'students' && <div ref={setStudentActions} className="flex flex-wrap justify-end gap-2 max-[389px]:col-span-3" />}
+      {view === studentListView && <div ref={setStudentActions} className="flex flex-wrap justify-end gap-2 max-[389px]:col-span-3" />}
     </header> : <header className="org-top-bar">
       <button type="button" onClick={() => setPanel('details')} className="flex min-h-11 min-w-0 items-center justify-start gap-2 justify-self-start px-1 text-left" aria-label="View organization details">
         <BookOpen size={29} strokeWidth={1.65} fill="#9b66e8" className="shrink-0 text-violet-800" aria-hidden="true" />
@@ -514,8 +567,8 @@ export default function OrganizationDashboard() {
             onChange={(event) => { setSelected(event.target.value); showView('home') }} />
         </div>}
         {organization ? <Workspace key={organization._id} organization={organization} view={view} onView={showView}
-          onWorkspaceChanged={workspaces.retry} studentActions={studentActions} /> :
-          <section className="org-class-list p-4">{view !== 'classes' && !classTypesView && !createClassView && <h1 className="text-lg font-bold">Organization dashboard</h1>}
+          onWorkspaceChanged={workspaces.retry} studentActions={studentActions} studentListView={studentListView} /> :
+          <section className="org-class-list p-4">{!classesView && !classTypesView && !createClassView && <h1 className="text-lg font-bold">Organization dashboard</h1>}
             <p className="mt-2 text-sm text-secondary">No active organization is assigned to this account.</p></section>}
       </Resource>
     </main>
@@ -524,6 +577,7 @@ export default function OrganizationDashboard() {
       onCreate={() => { setPanel(null); showView('create') }}
       onAddStudent={() => { setPanel(null); showView('add-student') }}
       onLessonPlans={() => { setPanel(null); showView('lesson-plans') }}
+      onAddLessonPlan={() => { setPanel(null); showView('add-lesson-plan') }}
       onHomework={() => { setPanel(null); showView('homework') }}
       onSubject={() => { setPanel(null); showView('subject') }}
       onLearning={() => { setPanel(null); showView('learning') }} />}

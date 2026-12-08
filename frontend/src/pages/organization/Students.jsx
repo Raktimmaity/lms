@@ -89,14 +89,16 @@ function StudentLoginDialog({ credentials, onClose }) {
   </dialog>
 }
 
-export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer, profileView, onProfile, onBack }) {
+export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer, profileView, onProfile, onBack, initialFeeStatus = '' }) {
   const [archived, setArchived] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [search, setSearch] = useState('')
-  const [batchId, setBatchId] = useState('')
-  const [feeStatus, setFeeStatus] = useState('')
+  const [filters, setFilters] = useState({ batchId: '', feeStatus: initialFeeStatus })
+  const [draftFilters, setDraftFilters] = useState(filters)
+  const { batchId, feeStatus } = filters
   const searchInput = useRef(null)
+  const filterDialog = useRef(null)
   const classes = useCatalog(showFilters ? `${path}/class-options` : null)
   const query = new URLSearchParams({ page, archived })
   if (search.trim()) query.set('search', search.trim())
@@ -109,6 +111,19 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
   const [saving, setSaving] = useState(false)
   const [credentials, setCredentials] = useState(null)
   const data = students.data
+
+  function openFilters() {
+    setDraftFilters(filters)
+    filterDialog.current.showModal()
+    setShowFilters(true)
+  }
+
+  function applyFilters(event) {
+    event.preventDefault()
+    setFilters(draftFilters)
+    setPage(1)
+    filterDialog.current.close()
+  }
 
   function toggleSearch() {
     if (showSearch) {
@@ -210,20 +225,35 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
         onClick={toggleSearch}>
         {showSearch ? <X size={20} aria-hidden="true" /> : <Search size={20} aria-hidden="true" />}
       </button>
-      <button type="button" aria-label="Filter students" aria-expanded={showFilters}
-        className={`org-icon-button shrink-0 ${batchId || feeStatus ? 'text-primary!' : ''}`} onClick={() => setShowFilters(!showFilters)}>
+      <button type="button" aria-label="Filter students" aria-expanded={showFilters} aria-haspopup="dialog" aria-controls="student-filters"
+        className={`org-icon-button shrink-0 ${batchId || feeStatus ? 'text-primary!' : ''}`}
+        onClick={openFilters}>
         <ListFilter size={20} aria-hidden="true" />
       </button>
     </div>
-    {showFilters && <div className="org-class-list mb-3 grid gap-3 p-3 sm:grid-cols-2">
-      <Resource resource={classes}>
-        <Field label="Class" value={batchId} onChange={(event) => { setBatchId(event.target.value); setPage(1) }}
-          options={[{ value: '', label: 'All classes' }, ...(classes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name }))]} />
-      </Resource>
-      <Field label="Fee status" value={feeStatus} onChange={(event) => { setFeeStatus(event.target.value); setPage(1) }}
-        options={[{ value: '', label: 'All fee statuses' }, { value: 'pending', label: 'Pending' },
-          { value: 'paid', label: 'Paid' }, { value: 'current', label: 'Up to date' }, { value: 'no-fee', label: 'No fee' }]} />
-    </div>}
+    <dialog ref={filterDialog} id="student-filters" className="org-student-filter-drawer" aria-labelledby="student-filters-title"
+      onClose={() => setShowFilters(false)} onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close()
+      }}>
+      <form className="flex min-h-full flex-col gap-4 p-4" onSubmit={applyFilters}>
+        <header className="flex items-center justify-between gap-2">
+          <h2 id="student-filters-title" className="text-lg font-bold">Filter students</h2>
+          <button type="button" className="org-icon-button" aria-label="Close filters" onClick={() => filterDialog.current.close()}>
+            <X size={20} aria-hidden="true" />
+          </button>
+        </header>
+        <Resource resource={classes}>
+          <Field label="Class" value={draftFilters.batchId} onChange={(event) => setDraftFilters({ ...draftFilters, batchId: event.target.value })}
+            options={[{ value: '', label: 'All classes' }, ...(classes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name }))]} />
+        </Resource>
+        <Field label="Fee status" value={draftFilters.feeStatus} onChange={(event) => setDraftFilters({ ...draftFilters, feeStatus: event.target.value })}
+          options={[{ value: '', label: 'All fee statuses' }, { value: 'pending', label: 'Pending' },
+            { value: 'paid', label: 'Paid' }, { value: 'current', label: 'Up to date' }, { value: 'no-fee', label: 'No fee' }]} />
+        <div className="mt-auto">
+          <PrimaryButton type="submit">Apply</PrimaryButton>
+        </div>
+      </form>
+    </dialog>
     <Resource resource={students}>
       {data?.items.length ? <div className="org-class-list overflow-x-auto">
         <table aria-label="Student enrollments" className="w-full text-left text-xs sm:text-sm">

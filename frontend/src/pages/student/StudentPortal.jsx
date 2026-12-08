@@ -3,6 +3,7 @@ import { useState } from 'react'
 import toast from 'react-hot-toast'
 import { Action, Resource } from '../../components/admin/ui.jsx'
 import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
+import LessonContent from '../../components/common/LessonContent.jsx'
 import HomeworkSummary from '../../components/common/HomeworkSummary.jsx'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import { HomeworkAttachments, HomeworkFileViewer, HomeworkUpload } from '../../components/common/HomeworkFiles.jsx'
@@ -123,7 +124,10 @@ function ClassesView({ classes, subject }) {
         {item.schedule.map((slot, index) => <li key={index}>{formatSlot(slot)}</li>)}
       </ul>
       {item.lessonPlans?.length > 0 && <ul className="mt-3 space-y-2 border-t border-blue-100 pt-3">
-        {item.lessonPlans.map((plan) => <li key={plan._id} className="rounded-xl bg-blue-50 p-3"><LessonSummary plan={plan} /></li>)}
+        {item.lessonPlans.map((plan) => <li key={plan._id} className="rounded-xl bg-blue-50 p-3">
+          <LessonSummary plan={plan} />
+          <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`} />
+        </li>)}
       </ul>}
     </article>)}
   </section>

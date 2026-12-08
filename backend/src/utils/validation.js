@@ -37,9 +37,9 @@ export function parsePatch(schema, value) {
   return Object.fromEntries(Object.keys(value).map((key) => [key, parsed[key]]))
 }
 
-export async function paginate(Model, filter, { page, limit }, select) {
+export async function paginate(Model, filter, { page, limit }, select, sort = { createdAt: -1, _id: -1 }) {
   const [items, total] = await Promise.all([
-    Model.find(filter).select(select).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    Model.find(filter).select(select).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
     Model.countDocuments(filter),
   ])
   return { items, total, page, limit }

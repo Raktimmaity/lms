@@ -1,7 +1,7 @@
 import { weekdays } from '../models/Batch.js'
 import LessonPlan from '../models/LessonPlan.js'
 
-export const planDetails = 'batchId date startTime endTime title chapter topic discussion'
+export const planDetails = 'batchId date startTime endTime title chapter topic discussion completedAt'
 const classClock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
