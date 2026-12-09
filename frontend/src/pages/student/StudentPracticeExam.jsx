@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, ClipboardList } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, CircleDot, ClipboardList, X, Zap } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Action, Resource } from '../../components/admin/ui.jsx'
@@ -14,6 +14,121 @@ function answerLabel(question, answer) {
   if (!question.options) return answer
   const label = (choice) => `${optionLabels[choice]} ${question.options[choice]}`
   return Array.isArray(answer) ? answer.map(label).join(', ') : label(answer)
+}
+
+const practiceReviewTones = {
+  correct: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+  incorrect: 'border-rose-200 bg-rose-50 text-rose-900',
+  neutral: 'border-slate-200 bg-slate-50 text-slate-700',
+}
+
+const practiceReviewBadges = {
+  correct: 'bg-emerald-700 text-white',
+  incorrect: 'bg-rose-100 text-rose-900',
+  neutral: 'bg-slate-100 text-slate-700',
+}
+
+function PracticeAnswerCard({ question, review, number }) {
+  const answered = review.answer != null
+  const answerTone = review.correct ? 'correct' : answered ? 'incorrect' : 'neutral'
+  const status = review.correct ? 'Correct' : answered ? 'Incorrect' : 'Unanswered'
+  return <article className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-[0_3px_10px_#0f172a08]">
+    <div className="flex flex-wrap items-start justify-between gap-1.5">
+      <h3 className="flex min-w-0 flex-1 items-start gap-2 text-sm font-semibold whitespace-pre-wrap wrap-anywhere">
+        <span className="shrink-0 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[.68rem] font-semibold text-indigo-800">Q{number}</span>
+        <span className="min-w-0">{question.prompt}</span>
+      </h3>
+      <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[.68rem] font-semibold ${practiceReviewBadges[answerTone]}`}>
+        {review.correct ? <Check size={12} aria-hidden="true" /> : answered ? <X size={12} aria-hidden="true" /> : null} {status}
+      </span>
+    </div>
+    {question.options?.length > 0 && <ul className="space-y-1.5" aria-label="Answer options">
+      {question.options.map((option, index) => {
+        const correct = index === review.correctAnswer
+        const chosen = index === review.answer
+        return <li key={index} className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs ${correct
+          ? practiceReviewTones.correct : chosen ? practiceReviewTones.incorrect : 'border-transparent bg-slate-50 text-slate-700'}`}>
+          {correct ? <CircleDot size={14} className="shrink-0 text-emerald-700" aria-hidden="true" />
+            : <Circle size={14} className="shrink-0 text-slate-400" aria-hidden="true" />}
+          <span className="min-w-0 flex-1 wrap-anywhere"><b>{optionLabels[index]}</b> {option}</span>
+          {correct ? <Check size={15} className="shrink-0" aria-label="Correct option" />
+            : chosen ? <X size={15} className="shrink-0" aria-label="Your incorrect answer" /> : null}
+        </li>
+      })}
+    </ul>}
+    <dl className="grid grid-cols-2 gap-2 text-xs">
+      <div className={`min-w-0 rounded-lg border p-2 ${practiceReviewTones[answerTone]}`}>
+        <dt className="text-[.68rem] font-medium">Your answer</dt>
+        <dd className="mt-0.5 font-semibold wrap-anywhere">{answerLabel(question, review.answer)}</dd>
+      </div>
+      <div className={`min-w-0 rounded-lg border p-2 ${practiceReviewTones.correct}`}>
+        <dt className="text-[.68rem] font-medium">Correct answer</dt>
+        <dd className="mt-0.5 font-semibold wrap-anywhere">{answerLabel(question, review.correctAnswer)}</dd>
+      </div>
+    </dl>
+    <p className="text-[.68rem] text-slate-600"><b>Status:</b> {review.correct ? 'Matched the correct answer' : answered ? 'Answer did not match' : 'No answer submitted'}</p>
+  </article>
+}
+
+function HomeworkPracticeResult({ result, questions, backTo, backLabel }) {
+  const [filter, setFilter] = useState('all')
+  const heading = useRef(null)
+  useEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+
+  const byQuestion = new Map((result.review ?? []).map((review) => [review.questionId, review]))
+  const items = questions.map((question, index) => ({ question, number: index + 1, review: byQuestion.get(question._id) }))
+    .filter(({ review }) => review)
+  const correctCount = result.score
+  const incorrectCount = Math.max(0, result.total - correctCount)
+  const filters = [
+    { id: 'all', label: 'All Questions', count: items.length },
+    { id: 'correct', label: 'Correct', count: correctCount },
+    { id: 'incorrect', label: 'Incorrect', count: incorrectCount },
+  ]
+  const visible = items.filter(({ review }) => filter === 'all' || Boolean(review.correct) === (filter === 'correct'))
+
+  return <div className="homework-practice-results mx-auto flex min-h-0 w-full max-w-xl flex-col gap-3">
+    <section className="space-y-3 rounded-2xl border border-indigo-100 bg-white p-3 shadow-[0_5px_18px_#312e8110]">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-950 px-3 py-2.5 text-white">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-600 text-white"><Check size={20} aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <h2 ref={heading} tabIndex={-1} className="text-sm font-semibold">Your score</h2>
+            <p className="mt-0.5 inline-flex items-center gap-1 text-[.68rem] text-indigo-100">
+              {result.autoSubmitted && <Zap size={12} aria-hidden="true" />}{result.autoSubmitted ? 'Auto submitted' : 'Homework submitted'}
+            </p>
+          </div>
+        </div>
+        <p className="text-2xl leading-none font-bold tabular-nums">{result.score}<span className="ml-0.5 text-base font-medium text-indigo-200"> / {result.total}</span></p>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-xs font-medium">
+        <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2 py-2 text-emerald-900"><Check size={15} aria-hidden="true" /> Correct <strong className="ml-auto tabular-nums">{correctCount}</strong></p>
+        <p className="flex items-center gap-1.5 rounded-lg bg-rose-50 px-2 py-2 text-rose-900"><X size={15} aria-hidden="true" /> Incorrect <strong className="ml-auto tabular-nums">{incorrectCount}</strong></p>
+      </div>
+      <Action to={backTo} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-xl bg-indigo-700 px-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-800">
+        <ArrowLeft size={16} aria-hidden="true" /> {backLabel}
+      </Action>
+    </section>
+    {items.length > 0 && <section aria-labelledby="homework-answer-review" className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5">
+        <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+          <h2 id="homework-answer-review" className="text-sm font-bold">Answer review</h2>
+          <span className="rounded-full bg-slate-200/70 px-1.5 py-0.5 text-[.6rem] leading-tight font-medium text-slate-700">{items.length} {items.length === 1 ? 'Question' : 'Questions'}</span>
+        </div>
+        <div className="flex gap-0.5 rounded-full border border-slate-200 bg-white p-0.5" role="group" aria-label="Filter answers">
+          {filters.map(({ id, label, count }) => <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
+            className="min-h-7 cursor-pointer rounded-full px-1.5 text-[.625rem] font-semibold whitespace-nowrap text-slate-600 transition-colors hover:bg-slate-50 aria-pressed:bg-indigo-800 aria-pressed:text-white min-[420px]:px-2">
+            {label} ({count})
+          </button>)}
+        </div>
+      </div>
+      <div key={filter} className="min-h-0 flex-1 space-y-2 [@media(min-height:420px)]:overflow-y-auto [@media(min-height:420px)]:overscroll-contain"
+        tabIndex={0} role="region" aria-label="Answer cards">
+        {visible.map(({ question, review, number }) => <PracticeAnswerCard key={question._id} question={question} review={review} number={number} />)}
+        {!visible.length && <p role="status" className="rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-600">No {filter} answers.</p>}
+      </div>
+    </section>}
+  </div>
 }
 
 function ExamResult({ result, questions, backTo, backLabel, showReview }) {
@@ -155,8 +270,9 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, onReload }
     return () => window.clearInterval(timer)
   }, [deadline, result])
 
-  if (result) return <ExamResult result={result} questions={exam.questions}
-    backTo={backTo} backLabel={backLabel} showReview={!exam.endsAt} />
+  if (result) return isHomework && !exam.endsAt
+    ? <HomeworkPracticeResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} />
+    : <ExamResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} showReview={!exam.endsAt} />
 
   return <div className="space-y-4 select-none" onCopy={(event) => event.preventDefault()}
     onContextMenu={(event) => event.preventDefault()} onDragStart={(event) => event.preventDefault()}>
@@ -264,14 +380,14 @@ export default function StudentPracticeExam({ classTest = false }) {
   const endpoint = homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`
   const exam = useResource(endpoint)
 
-  return <div className="min-h-dvh bg-slate-100 text-slate-950">
-    <header className="bg-slate-950 text-white">
+  return <div className="min-h-dvh bg-slate-100 text-slate-950 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:h-dvh [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
+    <header className="shrink-0 bg-slate-950 text-white">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
         <span className="grid size-10 place-items-center rounded-xl bg-blue-800"><ClipboardList size={22} aria-hidden="true" /></span>
         <h1 className="text-lg font-bold">{classTest || exam.data?.endsAt ? 'Class test' : homeworkId ? 'Practice homework' : 'Practice exam'}</h1>
       </div>
     </header>
-    <main className="mx-auto max-w-6xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+    <main className="mx-auto max-w-6xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:min-h-0 [@media(min-height:420px)]:has-[.homework-practice-results]:w-full [@media(min-height:420px)]:has-[.homework-practice-results]:flex-1 [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
       {exam.error && <Link className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-900 hover:underline"
         to={backTo}><ArrowLeft size={17} aria-hidden="true" /> {backLabel}</Link>}
       <Resource resource={exam}>
