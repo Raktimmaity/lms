@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
-  Clock3, GraduationCap, List, MessageCircle, Search, Star, Volume2, X } from 'lucide-react'
+  Clock3, List, MessageCircle, Search, Star, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -209,17 +209,24 @@ function WordOfDay() {
 
   return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-3xl border border-indigo-100 bg-white shadow-sm">
     <div className="relative isolate overflow-hidden bg-linear-to-br from-[#171947] to-[#353287] p-4 text-white">
-      <svg aria-hidden="true" focusable="false" viewBox="0 0 220 150"
-        className="pointer-events-none absolute -top-2 -right-1 -z-10 w-48 sm:w-56"
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 244 148"
+        className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-[69%] max-w-65"
+        preserveAspectRatio="xMaxYMin meet"
         fontFamily="Georgia, 'Noto Serif Devanagari', 'Noto Serif Bengali', serif" fontWeight="700">
-        <path d="M16 103C49 112 88 19 172 30c37 5 34 42 4 67-24 20-58 28-90 25"
-          fill="none" stroke="#c7d2fe" strokeOpacity=".22" strokeDasharray="3 6" />
-        <text x="34" y="88" transform="rotate(-16 34 88)" fontSize="67" fill="#c4b5fd" fillOpacity=".30">A</text>
-        <text x="102" y="62" transform="rotate(10 102 62)" fontSize="53" fill="#a5f3fc" fillOpacity=".34" lang="hi">अ</text>
-        <text x="140" y="129" transform="rotate(-12 140 129)" fontSize="72" fill="#fbcfe8" fillOpacity=".28" lang="bn">অ</text>
-        <path d="M84 103v12m-6-6h12m98-94v10m-5-5h10" stroke="#e0e7ff" strokeOpacity=".40" strokeLinecap="round" />
-        <circle cx="66" cy="21" r="2" fill="#c4b5fd" fillOpacity=".65" />
-        <circle cx="121" cy="91" r="2.5" fill="#a5f3fc" fillOpacity=".48" />
+        <g fill="none" stroke="#c7d2fe" strokeOpacity=".20" strokeLinecap="round">
+          <path d="M8 112C64 130 109 64 155 50s61-12 85-30" />
+          <path d="M8 118C64 136 109 70 155 56s61-12 85-30" />
+          <path d="M8 124C64 142 109 76 155 62s61-12 85-30" />
+          <path d="M8 130C64 148 109 82 155 68s61-12 85-30" />
+          <path d="M8 136C64 154 109 88 155 74s61-12 85-30" />
+        </g>
+        <text x="211" y="34" transform="rotate(14 211 34)" fontSize="25" fill="#c4b5fd" fillOpacity=".66">A</text>
+        <text x="146" y="71" transform="rotate(5 146 71)" fontSize="43" fill="#a5f3fc" fillOpacity=".48" lang="hi">अ</text>
+        <text x="66" y="110" transform="rotate(-12 66 110)" fontSize="66" fill="#fbcfe8" fillOpacity=".36" lang="bn">অ</text>
+        <g fill="#e0e7ff" opacity=".42">
+          <path d="M191 51v-13l7-2v3l-5 1v11c0 2-2 3-4 3s-3-1-3-2c0-2 3-3 5-1Z" />
+          <path d="M121 88v-15l8-3v3l-6 2v13c0 2-2 4-5 4-2 0-3-1-3-2 0-2 3-4 6-2Z" />
+        </g>
       </svg>
       <div className="space-y-2">
         <h2 id="student-daily-word" className="flex items-center gap-2 text-xs font-semibold tracking-wide text-indigo-100">
@@ -441,40 +448,38 @@ function UpcomingClassDetails({ slot, subject, onBack, fromHome = false }) {
         <button type="button" className="student-icon-button student-back-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={onBack}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Heading id="student-class-details-title" className="font-bold">Class details</Heading>
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[.68rem] font-semibold text-emerald-900 ring-1 ring-emerald-300 ring-inset">
-            <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> {status}
-          </span>
-        </div>
+        <Heading id="student-class-details-title" className="font-bold">Class details</Heading>
       </header>
-      <div className="space-y-2.5 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <section className="space-y-2.5 rounded-2xl border-t-3 border-blue-700 bg-white p-3 shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-linear-to-br from-sky-600 to-indigo-700 text-white shadow-sm">
-              <GraduationCap size={21} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-lg leading-tight font-bold tracking-tight wrap-anywhere">{title}</h3>
-              <p className="mt-0.5 text-xs text-slate-600 wrap-anywhere">{subject}{plan?.chapter && ` · ${plan.chapter}`}</p>
+      <div className="space-y-3 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <section className="space-y-3" aria-labelledby="student-class-lesson-title">
+          <div className="student-summary-hero student-tone-blue student-class-detail-hero min-h-36">
+            <img src={graduationCapArt} alt="" className="student-classes-hero-art" />
+            <div className="relative min-w-0 space-y-2">
+              <p className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-[#173e89] px-2.5 py-1 text-xs font-semibold text-white">
+                <span className="size-1.5 rounded-full bg-blue-200" aria-hidden="true" /> {status}
+              </p>
+              <h3 id="student-class-lesson-title" className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere">{title}</h3>
+              <p className="text-sm font-medium text-blue-50 wrap-anywhere">{subject}</p>
             </div>
           </div>
-          <dl className="grid grid-cols-2 gap-2 text-xs">
-            <div className="min-w-0 rounded-lg border border-sky-200 bg-sky-100/60 p-2">
-              <dt className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
-                <CalendarDays size={15} className="text-blue-700" aria-hidden="true" /> Date
+          <dl className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="student-class-detail-stat">
+              <dt>
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><CalendarDays size={15} aria-hidden="true" /></span>
+                Date
               </dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-1 font-semibold"><LessonDate value={slot.date} />
-                <span className="rounded-full bg-blue-800 px-1.5 py-0.5 text-[.65rem] text-white">{weekdayLabel.format(classDate)}</span>
+              <dd className="mt-2 font-bold"><LessonDate value={slot.date} />
+                <span className="mt-0.5 block font-medium text-secondary">{weekdayLabel.format(classDate)}</span>
               </dd>
             </div>
-            <div className="min-w-0 rounded-lg border border-indigo-200 bg-indigo-100/60 p-2">
-              <dt className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
-                <Clock3 size={15} className="text-blue-700" aria-hidden="true" /> Time
+            <div className="student-class-detail-stat">
+              <dt>
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-indigo-800 text-white"><Clock3 size={15} aria-hidden="true" /></span>
+                Time
               </dt>
-              <dd className="mt-1 flex flex-wrap items-center gap-1 leading-tight font-semibold">
+              <dd className="mt-2 leading-tight font-bold">
                 <span>{classHours(slot)}</span>
-                {classDuration > 0 && <span className="rounded-full bg-indigo-800 px-1.5 py-0.5 text-[.65rem] text-white">{durationLabel}</span>}
+                {classDuration > 0 && <span className="mt-0.5 block font-medium text-secondary">{durationLabel}</span>}
               </dd>
             </div>
           </dl>
@@ -484,7 +489,7 @@ function UpcomingClassDetails({ slot, subject, onBack, fromHome = false }) {
           </p>}
         </section>
         {plan ? <>
-          <details open className="student-panel group">
+          <details open className="student-panel student-lesson-overview group">
             <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
               <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><BookOpenText size={17} aria-hidden="true" /></span>
               Lesson overview <ChevronRight size={17} className="ml-auto text-slate-500 group-open:-rotate-90" aria-hidden="true" />
@@ -506,8 +511,10 @@ function UpcomingClassDetails({ slot, subject, onBack, fromHome = false }) {
               </ul>
             </div>}
           </details>
-          <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`}
-            practicePath={`/student/practice/${plan._id}?from=${fromHome ? 'home' : 'classes'}`} inline compact />
+          <div className="empty:hidden space-y-3">
+            <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`}
+              practicePath={`/student/practice/${plan._id}?from=${fromHome ? 'home' : 'classes'}`} inline compact />
+          </div>
         </> : <p className="student-panel text-sm text-secondary">No lesson plan has been added for this class yet.</p>}
       </div>
     </div>

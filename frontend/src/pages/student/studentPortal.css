@@ -421,7 +421,35 @@
 }
 
 .student-class-details-shell {
-  background: linear-gradient(145deg, #f8fafc, #fff 45%, #fcf5e8);
+  background: linear-gradient(145deg, #edf3ff, #f8faff 62%);
+}
+
+.student-class-detail-hero {
+  padding-right: calc(26% + .5rem);
+}
+
+.student-class-detail-stat {
+  min-width: 0;
+  padding: .7rem;
+  border: 1px solid #e0e7ff;
+  border-left: 4px solid #1d4ed8;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 3px 8px #2733540d;
+}
+
+.student-class-detail-stat dt {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  color: #475569;
+  font-weight: 650;
+}
+
+.student-class-detail-stat + .student-class-detail-stat { border-left-color: #4338ca; }
+
+.student-lesson-overview {
+  border-left: 4px solid #4338ca;
 }
 
 .student-classes-shell, .student-classes-shell > .student-main {
