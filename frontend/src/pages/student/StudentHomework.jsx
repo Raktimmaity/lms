@@ -73,7 +73,7 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
   }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
     <div className="student-shell">
       <header className="student-top student-page-top sticky top-0 z-10 border-b border-border">
-        <button type="button" className="student-icon-button" aria-label="Back to homework" onClick={() => {
+        <button type="button" className="student-icon-button student-back-button" aria-label="Back to homework" onClick={() => {
           dialog.current.close()
           onBack()
         }}><ArrowLeft size={23} aria-hidden="true" /></button>
@@ -82,7 +82,7 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
         </h2>
       </header>
       <div className="space-y-3 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <section className="rounded-xl border border-border bg-white p-3 shadow-sm">
+        <section className="rounded-2xl border border-blue-100 border-l-4 border-l-blue-700 bg-white p-3 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <AssignmentSummary assignment={assignment} status={status} />
             <AssignmentStatus status={status} />
@@ -96,7 +96,7 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
         </section>
         {assignment.instructions && <section className="space-y-1">
           <h3 className="text-sm font-bold">Instructions</h3>
-          <p className="rounded-lg bg-violet-50 p-2.5 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">{assignment.instructions}</p>
+          <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{assignment.instructions}</p>
         </section>}
         {assignment.attachments?.length > 0 && <HomeworkAttachments files={assignment.attachments} endpoint={`${path}/attachments`} compact />}
         <section className="space-y-1.5">
@@ -158,41 +158,52 @@ export default function StudentHomework({ resource, initialFilter = 'All', submi
   const [filter, setFilter] = useState(submittedOnly ? 'Submitted' : initialFilter)
   const [selected, setSelected] = useState(null)
   const today = homeworkToday()
-  const assignments = resource.data?.homework ?? []
+  const assignments = (resource.data?.homework ?? []).filter(({ type }) => type !== 'class-test')
   const visible = assignments.filter((assignment) => {
-    if (assignment.type === 'class-test') return false
     if (filter === 'All') return true
     if (filter === 'Submitted') return Boolean(assignment.submission)
     return homeworkStatus(assignment, today) === filter
   })
 
-  return <section aria-labelledby={submittedOnly ? 'student-submissions-title' : 'student-homework-title'} className="space-y-2">
-    {!submittedOnly && <h1 id="student-homework-title" className="student-page-title">Homework</h1>}
-    {!submittedOnly && <div role="group" aria-label="Filter homework by status" className="grid grid-cols-4 gap-1.5">
-      {filters.map((label) => <button type="button" key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}
-        className="min-h-11 rounded-xl border border-border bg-white px-1 text-xs font-semibold aria-pressed:border-primary-dark aria-pressed:bg-primary-dark aria-pressed:text-white min-[390px]:text-sm">
+  return <section aria-labelledby={submittedOnly ? 'student-submissions-title' : 'student-homework-title'} className="space-y-3 pt-2">
+    {resource.data && <div className="student-summary-hero student-tone-blue min-h-28">
+      <ClipboardList className="student-summary-art" aria-hidden="true" strokeWidth={1.25} />
+      <span className="student-more-icon shrink-0">
+        <svg className="size-7" viewBox="0 0 24 24" fill="white" aria-hidden="true">
+          <path fillRule="evenodd" d="M9 4a3 3 0 0 1 6 0h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3Zm2 0a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm-3 6v2h8v-2H8Zm0 5v2h8v-2H8Z" />
+        </svg>
+      </span>
+      <div className="relative min-w-0">
+        <h2 className="text-sm font-semibold text-blue-50">{submittedOnly ? 'Submitted assignments' : 'Total assignments'}</h2>
+        <p className="text-3xl leading-tight font-bold tabular-nums">{submittedOnly ? visible.length : assignments.length}</p>
+      </div>
+    </div>}
+    {!submittedOnly && <div role="group" aria-label="Filter homework by status" className="student-status-filters"
+      style={{ '--student-filter-index': filters.indexOf(filter), '--student-filter-count': filters.length }}>
+      {filters.map((label) => <button type="button" key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
         {label}
       </button>)}
     </div>}
     <Resource resource={resource}>
-      {visible.length ? <ul className="space-y-1.5">
+      {visible.length ? <ul className="space-y-2.5">
         {visible.map((assignment) => {
           const status = homeworkStatus(assignment, today)
           return <li key={assignment._id}>
             <button type="button" aria-haspopup="dialog" onClick={() => setSelected(assignment)}
-              className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-1.5 rounded-xl border border-border border-l-3 border-l-violet-800 bg-white px-2.5 py-2 text-left shadow-sm hover:bg-violet-50/40">
+              className="flex min-h-18 w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border border-blue-100 border-l-4 border-l-blue-700 bg-white px-3 py-2.5 text-left shadow-sm transition-colors hover:bg-blue-50/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
               <AssignmentSummary assignment={assignment} status={status} />
               <span className="flex max-w-[45%] shrink-0 items-center gap-1">
                 <AssignmentStatus status={status} />
-                <ChevronRight size={16} className="shrink-0 text-secondary" aria-hidden="true" />
+                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-blue-100 text-blue-800"><ChevronRight size={15} aria-hidden="true" /></span>
               </span>
             </button>
           </li>
         })}
-      </ul> : <p className="student-panel text-sm text-secondary">
-        {filter === 'All' ? 'No homework assigned yet.'
-          : filter === 'Submitted' ? 'No homework submitted yet.' : `No ${filter.toLowerCase()} homework.`}
-      </p>}
+      </ul> : <div className="student-panel grid justify-items-center gap-2 py-6 text-center text-sm text-secondary">
+        <span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-blue-700"><ClipboardList size={23} aria-hidden="true" /></span>
+        <p>{filter === 'All' ? 'No homework assigned yet.'
+          : filter === 'Submitted' ? 'No homework submitted yet.' : `No ${filter.toLowerCase()} homework.`}</p>
+      </div>}
     </Resource>
     {selected && <HomeworkDetails assignment={selected} status={homeworkStatus(selected, today)} onBack={() => setSelected(null)}
       onSubmitted={(submission) => {

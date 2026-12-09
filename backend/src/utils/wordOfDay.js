@@ -56,6 +56,10 @@ async function onlineWord() {
   const word = xmlText(item.match(/<title>([\s\S]*?)<\/title>/i)?.[1]).replace(/^Word of the Day:\s*/i, '')
   if (!/^[a-z]{2,40}$/i.test(word)) throw new Error('No single-word English entry in the daily feed.')
   const dictionary = await fetchData(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`).catch(() => [])
+  const audio = Array.isArray(dictionary) && dictionary.flatMap((entry) => entry.phonetics ?? [])
+    .map((phonetic) => phonetic.audio)
+    .find((url) => typeof url === 'string' && /^https:\/\/(?:api\.dictionaryapi\.dev|upload\.wikimedia\.org)\//i.test(url))
+  if (!audio) throw new Error('Pronunciation audio unavailable.')
   const meanings = Array.isArray(dictionary) ? dictionary.flatMap((entry) => entry.meanings ?? []) : []
   const definitions = meanings.flatMap((meaning) => meaning.definitions ?? [])
   const definition = xmlText(item.match(/<(?:\w+:)?shortdef>([\s\S]*?)<\/(?:\w+:)?shortdef>/i)?.[1])
@@ -70,7 +74,7 @@ async function onlineWord() {
     synonyms.length ? synonyms : related(word, 'rel_syn'),
     antonyms.length ? antonyms : related(word, 'rel_ant'),
   ])
-  return { word, definition, bengali, hindi, synonyms: wordList(similar), antonyms: wordList(opposite), online: true }
+  return { word, definition, bengali, hindi, synonyms: wordList(similar), antonyms: wordList(opposite), audio, online: true }
 }
 
 export function wordOfDay(now = new Date()) {

@@ -118,61 +118,90 @@ function WordOfDay() {
   const [speaking, setSpeaking] = useState(false)
   const activeSpeech = useRef(null)
   const preferredVoice = useRef(null)
+  const audioRef = useRef(null)
   const word = resource.data
+  const audioSource = word && (word.audio ?? `${import.meta.env.BASE_URL}pronunciation/${encodeURIComponent(word.word)}.mp3`)
 
   useEffect(() => {
     const synthesis = window.speechSynthesis
-    if (!synthesis) return
     function prepareVoice() {
-      const voices = synthesis.getVoices()
+      const voices = synthesis?.getVoices() ?? []
       preferredVoice.current = voices.find(({ lang, localService }) => localService && lang.toLowerCase() === 'en-gb')
         ?? voices.find(({ lang, localService }) => localService && /^en(?:[-_]|$)/i.test(lang))
         ?? null
     }
     prepareVoice()
-    synthesis.addEventListener('voiceschanged', prepareVoice)
+    synthesis?.addEventListener('voiceschanged', prepareVoice)
     return () => {
-      synthesis.removeEventListener('voiceschanged', prepareVoice)
-      if (activeSpeech.current) {
-        activeSpeech.current = null
-        synthesis.cancel()
-      }
+      synthesis?.removeEventListener('voiceschanged', prepareVoice)
+      const stop = activeSpeech.current
+      activeSpeech.current = null
+      stop?.()
     }
   }, [])
 
   function readAloud() {
-    const synthesis = window.speechSynthesis
-    if (!synthesis || !window.SpeechSynthesisUtterance) {
-      setSpeechError('Read aloud is unavailable in this browser.')
-      return
-    }
     setSpeechError('')
     if (activeSpeech.current) {
+      const stop = activeSpeech.current
       activeSpeech.current = null
-      synthesis.cancel()
+      stop()
       setSpeaking(false)
       return
     }
-    const speech = new SpeechSynthesisUtterance(word.word)
-    speech.voice = preferredVoice.current
-    speech.lang = preferredVoice.current?.lang ?? 'en-GB'
-    speech.rate = 0.85
-    function finish() {
-      if (activeSpeech.current !== speech) return false
+    function finish(stop) {
+      if (activeSpeech.current !== stop) return false
       activeSpeech.current = null
       setSpeaking(false)
       return true
     }
-    speech.onend = finish
-    speech.onerror = ({ error }) => {
-      if (finish() && error !== 'canceled' && error !== 'interrupted') setSpeechError('Read aloud is unavailable right now.')
+    function playRecording() {
+      const audio = audioRef.current
+      function stop() {
+        audio.onended = null
+        audio.onerror = null
+        audio.pause()
+      }
+      function end() {
+        if (!finish(stop)) return false
+        stop()
+        return true
+      }
+      function fail() {
+        if (end()) setSpeechError('Pronunciation audio could not play. Tap to try again.')
+      }
+      activeSpeech.current = stop
+      setSpeaking(true)
+      audio.onended = end
+      audio.onerror = fail
+      try {
+        audio.currentTime = 0
+        audio.play().catch(fail)
+      } catch {
+        fail()
+      }
     }
-    activeSpeech.current = speech
+    const synthesis = window.speechSynthesis
+    const voice = preferredVoice.current
+    if (window.ReactNativeWebView || !synthesis || !window.SpeechSynthesisUtterance || !voice) {
+      playRecording()
+      return
+    }
+    const speech = new SpeechSynthesisUtterance(word.word)
+    speech.voice = voice
+    speech.lang = voice.lang
+    speech.rate = 0.85
+    const stop = () => synthesis.cancel()
+    speech.onend = () => finish(stop)
+    speech.onerror = ({ error }) => {
+      if (finish(stop) && error !== 'canceled' && error !== 'interrupted') playRecording()
+    }
+    activeSpeech.current = stop
     setSpeaking(true)
     try {
       synthesis.speak(speech)
     } catch {
-      if (finish()) setSpeechError('Read aloud is unavailable right now.')
+      if (finish(stop)) playRecording()
     }
   }
 
@@ -197,6 +226,7 @@ function WordOfDay() {
           <BookOpenText size={16} aria-hidden="true" /> Word of the Day
         </h2>
         {word ? <>
+          <audio ref={audioRef} src={audioSource} preload="auto" />
           <div className="flex items-center justify-between gap-3">
             <h3 className="min-w-0 font-serif text-3xl leading-tight font-bold tracking-tight wrap-anywhere">{word.word}</h3>
             <button type="button" onClick={readAloud} aria-label={speaking ? 'Stop pronunciation' : `Pronounce ${word.word}`}
@@ -408,7 +438,7 @@ function UpcomingClassDetails({ slot, subject, onBack, fromHome = false }) {
 
   return <div className="student-shell student-class-details-shell">
       <header className="student-top student-page-top sticky top-0 z-10">
-        <button type="button" className="student-icon-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={onBack}>
+        <button type="button" className="student-icon-button student-back-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={onBack}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -533,8 +563,8 @@ function ClassesView({ slots, completed, query, subject }) {
         <p className="text-3xl leading-tight font-bold tabular-nums">{slots.length}</p>
       </div>
     </div>
-    <div className="student-class-filters" role="group" aria-label="Class filters"
-      style={{ '--class-filter-index': classFilters.findIndex(({ id }) => id === filter), '--class-filter-count': classFilters.length }}>
+    <div className="student-status-filters" role="group" aria-label="Class filters"
+      style={{ '--student-filter-index': classFilters.findIndex(({ id }) => id === filter), '--student-filter-count': classFilters.length }}>
       {classFilters.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-pressed={filter === id}
         onClick={() => setFilter(id)}>
         <Icon size={16} aria-hidden="true" /> {label}
@@ -795,6 +825,8 @@ export default function StudentPortal() {
     }
     const params = new URLSearchParams(searchParams)
     params.delete('slot')
+    if (next === 'profile' && view === 'home') params.set('from', 'home')
+    else params.delete('from')
     if (next === 'home') params.delete('view')
     else params.set('view', next)
     if (nextCategory) params.set('category', nextCategory)
@@ -811,12 +843,13 @@ export default function StudentPortal() {
   }
 
   const morePage = moreViews.find((item) => item.view === view)
-  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', more: 'More' }[view]
-  const backView = morePage ? 'more' : 'home'
+  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', more: 'More' }[view]
+  const profileFromHome = view === 'profile' && searchParams.get('from') === 'home'
+  const backView = morePage && !profileFromHome ? 'more' : 'home'
   const hideFooter = ['scores', 'submissions', 'fees', 'profile'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
     {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
-      <button className="student-icon-button" type="button" aria-label={morePage ? 'Back to More' : 'Back to home'} onClick={() => navigate(backView)}>
+      <button className="student-icon-button student-back-button" type="button" aria-label={backView === 'more' ? 'Back to More' : 'Back to home'} onClick={() => navigate(backView)}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <div className={view === 'classes' ? 'student-class-heading' : 'min-w-0'} data-search-open={view === 'classes' && classSearchOpen}>

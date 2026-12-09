@@ -75,7 +75,13 @@
   cursor: pointer;
 }
 
-.student-icon-button:hover { background: #e9ecfc; }
+@media (hover: hover) and (pointer: fine) {
+  .student-icon-button:not(.student-back-button):hover { background: #e9ecfc; }
+}
+
+.student-back-button { -webkit-tap-highlight-color: transparent; }
+.student-back-button:active { background: #e9ecfc; }
+.student-back-button:focus-visible { outline: 2px solid #074ba2; }
 
 .student-main {
   padding: 3px max(9px, env(safe-area-inset-right)) calc(5rem + env(safe-area-inset-bottom)) max(9px, env(safe-area-inset-left));
@@ -444,37 +450,37 @@
   padding-top: .35rem;
 }
 
-.student-class-filters {
-  --class-filter-padding: .25rem;
+.student-status-filters {
+  --student-filter-padding: .25rem;
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(var(--class-filter-count), minmax(0, 1fr));
-  padding: var(--class-filter-padding);
+  grid-template-columns: repeat(var(--student-filter-count), minmax(0, 1fr));
+  padding: var(--student-filter-padding);
   border: 1px solid #e0e7ff;
   border-radius: 9999px;
   background: #eef2ff;
 }
 
-.student-class-filters::before {
+.student-status-filters::before {
   position: absolute;
   z-index: -1;
-  inset: var(--class-filter-padding) auto var(--class-filter-padding) var(--class-filter-padding);
-  width: calc((100% - 2 * var(--class-filter-padding)) / var(--class-filter-count));
+  inset: var(--student-filter-padding) auto var(--student-filter-padding) var(--student-filter-padding);
+  width: calc((100% - 2 * var(--student-filter-padding)) / var(--student-filter-count));
   border-radius: 9999px;
-  background: linear-gradient(135deg, #504de1, var(--class-accent));
+  background: linear-gradient(135deg, #504de1, #4542c7);
   box-shadow: 0 3px 7px #4542c745;
-  transform: translateX(calc(var(--class-filter-index) * 100%));
+  transform: translateX(calc(var(--student-filter-index) * 100%));
   transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
   pointer-events: none;
   content: "";
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .student-class-filters::before { transition: none; }
+  .student-status-filters::before { transition: none; }
 }
 
-.student-class-filters button {
+.student-status-filters button {
   display: inline-flex;
   min-height: 42px;
   align-items: center;
@@ -489,20 +495,20 @@
   cursor: pointer;
 }
 
-.student-class-filters button[aria-pressed='true'] {
+.student-status-filters button[aria-pressed='true'] {
   color: #fff;
 }
 
-.student-class-filters button svg {
+.student-status-filters button svg {
   width: .75rem;
   height: .75rem;
   flex: none;
 }
 
 @media (max-width: 350px) {
-  .student-class-filters button svg { display: none; }
+  .student-status-filters button svg { display: none; }
 }
-.student-class-filters button[aria-pressed='false']:hover { background: #ffffff65; }
+.student-status-filters button[aria-pressed='false']:hover { background: #ffffff65; }
 
 .student-class-heading {
   display: grid;
