@@ -434,7 +434,7 @@ function BottomNavigation({ view, panel, onView, onPanel }) {
   if (['students', 'pending-fees', 'add-student', 'student-profile'].includes(view)) activeTab = 3
   if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'add-lesson-plan', 'homework', 'class-tests', 'monthly-collection'].includes(view)) activeTab = 4
 
-  return <nav className="org-bottom-nav" aria-label="Organization navigation" style={{ '--org-active-tab': activeTab }}>
+  return <nav className="org-bottom-nav portal-nav-slider" aria-label="Organization navigation" style={{ '--portal-tab-count': 5, '--portal-active-tab': activeTab }}>
     <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
     <PortalNavButton icon={CalendarDays} label="Classes" active={activeTab === 1} onClick={() => onView('classes')} />
     <button type="button" className="org-nav-add" aria-label="Quick actions" aria-haspopup="dialog" aria-expanded={panel === 'actions'}

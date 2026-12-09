@@ -305,46 +305,16 @@
 .org-bottom-nav {
   --portal-nav-active: #5022b4;
   --portal-nav-highlight: #eee5ff;
-  --org-nav-left: max(4px, env(safe-area-inset-left));
-  --org-nav-right: max(4px, env(safe-area-inset-right));
   position: fixed;
   z-index: 20;
   inset-inline: 0;
   bottom: 0;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  align-items: center;
   max-width: var(--org-width);
   min-height: 64px;
   margin-inline: auto;
-  padding: 4px var(--org-nav-right) calc(4px + env(safe-area-inset-bottom)) var(--org-nav-left);
   border-top: 1px solid #eee7f7;
   background: var(--color-surface);
   box-shadow: 0 -3px 14px #50347f0d;
-}
-
-.org-bottom-nav::before {
-  position: absolute;
-  top: calc((100% - env(safe-area-inset-bottom) - 54px) / 2);
-  left: var(--org-nav-left);
-  width: calc((100% - var(--org-nav-left) - var(--org-nav-right)) / 5);
-  height: 54px;
-  border-radius: 9999px;
-  background: var(--portal-nav-active);
-  transform: translateX(calc(var(--org-active-tab) * 100%));
-  transition: transform 280ms cubic-bezier(.22, 1, .36, 1);
-  pointer-events: none;
-  content: "";
-}
-
-.org-bottom-nav > button { position: relative; }
-
-.org-bottom-nav .portal-nav-button:is([aria-current="page"], [aria-expanded="true"]) {
-  background: transparent;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .org-bottom-nav::before { transition: none; }
 }
 
 .org-bottom-nav .org-nav-add {

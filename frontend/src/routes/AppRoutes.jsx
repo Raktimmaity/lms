@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { Action, Panel } from '../components/admin/ui.jsx'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Action, Panel, Resource } from '../components/admin/ui.jsx'
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
+import StudentPortalSkeleton from '../pages/student/StudentPortalSkeleton.jsx'
 import { request } from '../services/api.js'
 import { clearSession, homeFor, sessionFailed, sessionLoading, setSession } from '../store/auth.js'
 
@@ -33,6 +34,7 @@ function RoleGate({ role }) {
 
 export default function AppRoutes() {
   const dispatch = useDispatch()
+  const { pathname } = useLocation()
   const { user, status, organizationCode } = useSelector((state) => state.auth)
   useEffect(() => {
     if (status !== 'loading') return
@@ -46,7 +48,9 @@ export default function AppRoutes() {
     return () => controller.abort()
   }, [dispatch, status])
 
-  if (status === 'loading') return <main role="status" className="grid min-h-dvh place-items-center p-4 text-sm text-secondary">Loading your session…</main>
+  const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton />
+    : <main className="mx-auto max-w-5xl p-4"><Resource resource={{ loading: true }} /></main>
+  if (status === 'loading') return loadingPage
   if (status === 'error') return (
     <main className="grid min-h-dvh place-items-center p-4">
       <Panel><p role="alert" className="mb-4">Unable to reach the server.</p>
@@ -57,7 +61,7 @@ export default function AppRoutes() {
   )
 
   return (
-    <Suspense fallback={<main role="status" className="p-6 text-sm text-secondary">Loading page?</main>}>
+    <Suspense fallback={loadingPage}>
     <Routes>
       <Route path="/" element={<Navigate to={homeFor(user, organizationCode)} replace />} />
       <Route path="/login/:code?" element={<LoginPage />} />

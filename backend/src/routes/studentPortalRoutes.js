@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { cacheRead } from '../middleware/readCache.js'
+import { cacheRead, cacheTtlHeader } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import FeePayment from '../models/FeePayment.js'
 import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
@@ -10,6 +10,7 @@ import StudyResource from '../models/StudyResource.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { billingMonth, enrollmentFees } from '../utils/feeCalendar.js'
+import { groupBy } from '../utils/groupBy.js'
 import { sendHomeworkFile } from '../utils/homeworkStorage.js'
 import { planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
@@ -22,7 +23,9 @@ import studentHomeworkRoutes from './studentHomeworkRoutes.js'
 const router = Router()
 router.use('/homework', studentHomeworkRoutes)
 router.get('/word-of-the-day', async (_req, res) => {
-  res.json(new ApiResponse('Word of the day retrieved', await wordOfDay()))
+  const { word, expiresAt } = await wordOfDay()
+  res.set(cacheTtlHeader, String(Math.max(0, expiresAt - Date.now())))
+  res.json(new ApiResponse('Word of the day retrieved', word))
 })
 
 async function findStudentLesson(req, fields) {
@@ -102,7 +105,7 @@ router.get('/portal', async (req, _res, next) => {
     }).select('name').lean() : [],
   ])
 
-  const paidByEnrollment = Map.groupBy(payments, ({ enrollmentId }) => String(enrollmentId))
+  const paidByEnrollment = groupBy(payments, ({ enrollmentId }) => String(enrollmentId))
   const feeClassNames = new Map(feeClasses.map(({ _id, name }) => [String(_id), name]))
   const fees = feeEnrollments.map((enrollment) => {
     const paid = new Map((paidByEnrollment.get(String(enrollment._id)) ?? [])
@@ -125,7 +128,7 @@ router.get('/portal', async (req, _res, next) => {
   } : null
 
   const lessonSummaries = plans.map(studentLessonSummary)
-  const byClass = Map.groupBy(lessonSummaries, ({ batchId }) => String(batchId))
+  const byClass = groupBy(lessonSummaries, ({ batchId }) => String(batchId))
   const visibleClasses = classes.map((batch) => ({
     _id: batch._id, name: batch.name, type: batch.type, classTypeName: batch.classTypeName, schedule: batch.schedule,
     lessonPlans: (byClass.get(String(batch._id)) ?? []).filter((plan) =>

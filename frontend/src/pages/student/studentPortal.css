@@ -509,13 +509,9 @@
   z-index: 20;
   inset-inline: 0;
   bottom: 0;
-  display: flex;
-  justify-content: space-around;
-  gap: 2px;
   max-width: var(--student-width);
   min-height: 64px;
   margin-inline: auto;
-  padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
   border-top: 1px solid #e8e9f2;
   background: var(--color-surface);
 }

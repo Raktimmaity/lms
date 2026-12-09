@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine, Ellipsis, Trophy,
-  Clock3, GraduationCap, House, Languages, Leaf, List, LogOut, MessageCircle, Search, Star, Volume2, WalletCards, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine, Trophy,
+  Clock3, GraduationCap, Languages, Leaf, List, LogOut, MessageCircle, Search, Star, Volume2, WalletCards, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -9,11 +9,11 @@ import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import { testSchedule } from '../../components/common/classTest.js'
 import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
-import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import { pretty } from '../../components/admin/options.js'
 import { useResource } from '../../hooks/useResource.js'
 import { signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
+import { StudentDashboardSkeleton, StudentNameSkeleton, StudentNavigation, WordOfDaySkeleton } from './StudentPortalSkeleton.jsx'
 import { categories } from './categories.js'
 import { homeworkStatus, homeworkToday } from './homeworkStatus.js'
 import graduationCapArt from './art/graduation-cap.png'
@@ -130,6 +130,8 @@ function WordOfDay() {
     window.speechSynthesis.speak(speech)
   }
 
+  if (resource.loading) return <WordOfDaySkeleton />
+
   return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-2xl border border-teal-200 bg-white shadow-sm">
     <div className="relative isolate overflow-hidden bg-linear-to-br from-emerald-50 via-teal-50 to-teal-100 p-3">
       <div aria-hidden="true" className="pointer-events-none absolute -z-10 inset-y-0 right-0 w-44 text-emerald-700 sm:w-52">
@@ -150,9 +152,9 @@ function WordOfDay() {
           </div>
           <p className="text-xs leading-relaxed text-slate-700 wrap-anywhere">{word.definition}</p>
           {speechError && <p role="status" className="text-xs text-secondary">{speechError}</p>}
-        </> : resource.error ? <button type="button" onClick={resource.retry} className="min-h-11 text-sm font-semibold text-emerald-900 underline">
+        </> : <button type="button" onClick={resource.retry} className="min-h-11 text-sm font-semibold text-emerald-900 underline">
           Retry loading the daily word
-        </button> : <p role="status" className="text-sm text-secondary">Loading today’s word…</p>}
+        </button>}
       </div>
     </div>
     {word && <div className="p-3">
@@ -587,7 +589,9 @@ function ExamScores({ assignments }) {
 }
 
 function studentInitials(name) {
-  return name?.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0]).join('').toUpperCase()
+  const parts = name?.trim().split(/\s+/) ?? []
+  const firstAndLast = parts.length > 1 ? [parts[0], parts.at(-1)] : parts
+  return firstAndLast.map((part) => Array.from(part)[0]).join('').toUpperCase()
 }
 
 function Profile({ data }) {
@@ -640,13 +644,6 @@ export default function StudentPortal() {
   const upcomingLessonIds = new Set(upcomingSlots.map(({ lessonPlan }) => lessonPlan?._id))
   const libraryLessons = lessonEntries.filter(({ plan }) => !upcomingLessonIds.has(plan._id))
   const groups = Object.keys(categories).filter((id) => id !== 'WORD_OF_DAY' && data?.resources.some((item) => item.category === id))
-  const navigation = [
-    ['home', 'Home', House, true],
-    ['learn', 'Learn', BookOpenText, Boolean(data?.resources.length || libraryLessons.length)],
-    ['classes', 'Classes', CalendarDays, Boolean(data?.classes.length)],
-    ['homework', 'Homework', ClipboardPenLine, true],
-    ['more', 'More', Ellipsis, true],
-  ]
 
   function navigate(next, nextCategory = '') {
     if (next !== 'classes') {
@@ -689,11 +686,16 @@ export default function StudentPortal() {
     </header> : <header className="student-top">
       <button className="student-brand py-2" type="button" onClick={() => navigate('home')}>
         <BookOpen size={29} className="shrink-0" fill="#43c0bf" color="#077978" aria-hidden="true" />
-        <span className="min-w-0"><strong className="wrap-anywhere">{data?.organization.name || 'Lexora'}</strong><small>Student Portal</small></span>
+        <span className="min-w-0">
+          {resource.loading ? <StudentNameSkeleton /> : data?.organization.name && <strong className="wrap-anywhere">{data.organization.name}</strong>}
+          <small>Student Portal</small>
+        </span>
       </button>
       <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
       {view === 'home' && <button className="student-icon-button" type="button" aria-label="Open profile" onClick={() => navigate('profile')}>
-        <span className="student-profile-icon"><CircleUserRound size={21} aria-hidden="true" /></span>
+        <span className="student-profile-icon text-xs font-bold" aria-hidden="true">
+          {studentInitials(data?.student.name) || <CircleUserRound size={21} />}
+        </span>
       </button>}
     </header>}
     <main className="student-main">
@@ -701,6 +703,7 @@ export default function StudentPortal() {
         ? <StudentHomework key={category} resource={resource} initialFilter={category === 'Pending' ? 'Pending' : 'All'} />
         : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
         : view === 'more' ? <StudentMore onNavigate={navigate} />
+        : view === 'home' && resource.loading ? <StudentDashboardSkeleton />
         : <Resource resource={resource}>
         {data && <>
           {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
@@ -711,10 +714,6 @@ export default function StudentPortal() {
         </>}
       </Resource>}
     </main>
-    <nav className="student-bottom" aria-label="Student navigation">
-      {navigation.filter((item) => item[3]).map(([id, label, Icon]) => (
-        <PortalNavButton key={id} icon={Icon} label={label} active={view === id || (id === 'more' && Boolean(morePage))} onClick={() => navigate(id)} />
-      ))}
-    </nav>
+    <StudentNavigation activeView={morePage ? 'more' : view} showLearn={Boolean(data?.resources.length || libraryLessons.length)} onNavigate={navigate} />
   </div>
 }

@@ -1,5 +1,6 @@
 const feed = 'https://www.merriam-webster.com/wotd/feed/rss2'
-const calendar = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
+const dayMs = 86_400_000
+const indiaOffsetMs = 330 * 60_000
 const fallbackWords = [
   { word: 'diligent', definition: 'Careful and steady in your work.', bengali: 'পরিশ্রমী ও যত্নশীল', hindi: 'मेहनती और लगनशील',
     synonyms: ['hardworking', 'careful'], antonyms: ['lazy', 'careless'] },
@@ -73,15 +74,15 @@ async function onlineWord() {
 }
 
 export function wordOfDay(now = new Date()) {
-  const day = calendar.format(now)
-  if (cached?.day === day && cached.expiresAt > Date.now()) return cached.result
+  const day = Math.floor((now.getTime() + indiaOffsetMs) / dayMs)
+  const midnight = (day + 1) * dayMs - indiaOffsetMs
+  if (cached?.day === day && cached.expiresAt > now.getTime()) return cached.result
 
-  const entry = { day, expiresAt: Infinity }
+  const entry = { day, expiresAt: midnight }
   entry.result = onlineWord().catch(() => {
-    entry.expiresAt = Date.now() + 10 * 60_000
-    const dayIndex = Math.floor((now.getTime() + 330 * 60_000) / 86_400_000)
-    return fallbackWords[dayIndex % fallbackWords.length]
-  })
+    entry.expiresAt = Math.min(midnight, Date.now() + 10 * 60_000)
+    return fallbackWords[day % fallbackWords.length]
+  }).then((word) => ({ word, expiresAt: entry.expiresAt }))
   cached = entry
   return entry.result
 }

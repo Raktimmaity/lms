@@ -9,6 +9,7 @@ const api = axios.create({
 
 const reads = new Map()
 const maxReads = 128
+const dailyWordPath = '/student/word-of-the-day'
 const fileReads = new Map()
 const pendingFileReads = new Map()
 const maxFileCacheBytes = 24 * 1024 * 1024
@@ -119,6 +120,7 @@ export async function request(path, options = {}) {
   if (cached) return cached.data
 
   const started = generation
+  const requestedAt = Date.now()
   const order = ++requestOrder
   const response = await api({
     url: path, ...config,
@@ -126,10 +128,13 @@ export async function request(path, options = {}) {
   })
   const data = response.data.data
   const ttl = Number(response.headers.get('x-lms-cache-ttl'))
-  if (cacheable && started === generation && ttl > 0 && (reads.get(path)?.order ?? 0) < order) {
+  const expiresAt = path === dailyWordPath
+    ? requestedAt + Math.min(ttl, 86_400_000)
+    : Date.now() + Math.min(ttl, 15_000)
+  if (cacheable && started === generation && expiresAt > Date.now() && (reads.get(path)?.order ?? 0) < order) {
     reads.delete(path)
     if (reads.size >= maxReads) reads.delete(reads.keys().next().value)
-    reads.set(path, { data, order, expiresAt: Date.now() + Math.min(ttl, 15_000) })
+    reads.set(path, { data, order, expiresAt })
   }
   return data
 }

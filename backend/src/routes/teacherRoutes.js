@@ -7,6 +7,7 @@ import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { groupBy } from '../utils/groupBy.js'
 import { lockOrganization, lockTeacher, transaction } from '../utils/management.js'
 import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, password, primarySubject, username } from '../utils/validation.js'
 
@@ -50,7 +51,7 @@ router.get('/', async (req, res) => {
   const results = await paginate(User, filter, page)
   const memberships = await Membership.find({ userId: { $in: results.items.map(({ _id }) => _id) } })
     .populate('organizationId', 'name organizationCode status teacherAccountId primarySubject').lean()
-  const byUser = Map.groupBy(memberships, (membership) => String(membership.userId))
+  const byUser = groupBy(memberships, ({ userId }) => String(userId))
   results.items = results.items.map((teacher) => ({ ...teacher, memberships: byUser.get(String(teacher._id)) ?? [] }))
   res.json(new ApiResponse('Teachers retrieved', results))
 })
