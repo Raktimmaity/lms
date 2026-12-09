@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { cacheRead, cacheTtlHeader } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import FeePayment from '../models/FeePayment.js'
@@ -9,6 +10,7 @@ import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import StudyResource from '../models/StudyResource.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { dictionarySuggestions, lookupDictionary } from '../utils/dictionary.js'
 import { billingMonth, enrollmentFees } from '../utils/feeCalendar.js'
 import { groupBy } from '../utils/groupBy.js'
 import { sendHomeworkFile } from '../utils/homeworkStorage.js'
@@ -21,7 +23,26 @@ import { wordOfDay } from '../utils/wordOfDay.js'
 import studentHomeworkRoutes from './studentHomeworkRoutes.js'
 
 const router = Router()
+const dictionaryWord = z.string().trim().toLowerCase().max(64)
+  .regex(/^[a-z]+(?:[' -][a-z]+)*$/, 'Enter an English word or phrase.')
 router.use('/homework', studentHomeworkRoutes)
+router.get('/dictionary/suggestions/:word', cacheRead, async (req, res) => {
+  const word = parse(dictionaryWord, req.params.word)
+  try {
+    const suggestions = await dictionarySuggestions(word)
+    res.json(new ApiResponse('Dictionary suggestions retrieved', suggestions))
+  } catch {
+    throw new ApiError(503, 'Dictionary suggestions are temporarily unavailable.')
+  }
+})
+router.get('/dictionary/definitions/:word', cacheRead, async (req, res) => {
+  const word = parse(dictionaryWord, req.params.word)
+  res.json(new ApiResponse('Dictionary definitions retrieved', await lookupDictionary(word, { definitionsOnly: true })))
+})
+router.get('/dictionary/:word', cacheRead, async (req, res) => {
+  const word = parse(dictionaryWord, req.params.word)
+  res.json(new ApiResponse('Dictionary entry retrieved', await lookupDictionary(word)))
+})
 router.get('/word-of-the-day', async (_req, res) => {
   const { word, expiresAt } = await wordOfDay()
   res.set(cacheTtlHeader, String(Math.max(0, expiresAt - Date.now())))

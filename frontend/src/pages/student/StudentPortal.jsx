@@ -13,6 +13,7 @@ import { pretty } from '../../components/admin/options.js'
 import { useResource } from '../../hooks/useResource.js'
 import { signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
+import StudentDictionary from './StudentDictionary.jsx'
 import { StudentDashboardSkeleton, StudentNameSkeleton, StudentNavigation, WordOfDaySkeleton } from './StudentPortalSkeleton.jsx'
 import { categories } from './categories.js'
 import { homeworkStatus, homeworkToday } from './homeworkStatus.js'
@@ -30,7 +31,7 @@ const moreViews = [
   { view: 'fees', label: 'Fees', icon: 'fees', tone: 'green' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
-const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'more', ...moreViews.map(({ view }) => view)])
+const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', ...moreViews.map(({ view }) => view)])
 const feeStatuses = {
   paid: { label: 'Paid', color: 'bg-emerald-100 text-emerald-800' },
   pending: { label: 'Pending', color: 'bg-amber-100 text-amber-900' },
@@ -850,7 +851,7 @@ export default function StudentPortal() {
   }
 
   const morePage = moreViews.find((item) => item.view === view)
-  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', more: 'More' }[view]
+  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', dictionary: 'Dictionary', more: 'More' }[view]
   const profileFromHome = view === 'profile' && searchParams.get('from') === 'home'
   const backView = morePage && !profileFromHome ? 'more' : 'home'
   const hideFooter = ['scores', 'submissions', 'fees', 'profile'].includes(view)
@@ -894,6 +895,7 @@ export default function StudentPortal() {
         ? <StudentHomework key={category} resource={resource} initialFilter={category === 'Pending' ? 'Pending' : 'All'} />
         : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
         : view === 'more' ? <StudentMore onNavigate={navigate} />
+        : view === 'dictionary' ? <StudentDictionary />
         : view === 'home' && resource.loading ? <StudentDashboardSkeleton />
         : <Resource resource={resource}>
         {data && <>
