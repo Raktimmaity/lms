@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Action } from '../admin/ui.jsx'
 import { HomeworkFileViewer } from './HomeworkFiles.jsx'
 import FileTypeIcon from './FileTypeIcon.jsx'
-import api from '../../services/api.js'
+import { readPreviewFile } from '../../services/api.js'
 
 function StudyMaterial({ file, endpoint, compact }) {
   const [previewing, setPreviewing] = useState(false)
@@ -15,8 +15,8 @@ function StudyMaterial({ file, endpoint, compact }) {
     setDownloading(true)
     setError('')
     try {
-      const { data } = await api.get(path, { responseType: 'blob', timeout: 45000 })
-      const url = URL.createObjectURL(data)
+      const { data, type } = await readPreviewFile(path)
+      const url = URL.createObjectURL(new Blob([data], { type }))
       const link = document.createElement('a')
       link.href = url
       link.download = file.name

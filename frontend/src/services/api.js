@@ -9,12 +9,19 @@ const api = axios.create({
 
 const reads = new Map()
 const maxReads = 128
+const fileReads = new Map()
+const pendingFileReads = new Map()
+const maxFileCacheBytes = 24 * 1024 * 1024
+let fileCacheBytes = 0
 let session = store.getState().auth.csrfToken
 let generation = 0
 let requestOrder = 0
 
 function invalidateReads() {
   reads.clear()
+  fileReads.clear()
+  pendingFileReads.clear()
+  fileCacheBytes = 0
   generation++
 }
 
@@ -34,6 +41,47 @@ export function readCachedRequest(path) {
 
 export function clearCachedRequest(path) {
   reads.delete(path)
+}
+
+function evictFileRead(key) {
+  const entry = fileReads.get(key)
+  if (!entry) return
+  fileCacheBytes -= entry.size
+  fileReads.delete(key)
+}
+
+export async function readPreviewFile(path, { previewText = false } = {}) {
+  const key = `${previewText ? 'text' : 'binary'}:${path}`
+  const cached = fileReads.get(key)
+  if (cached?.expiresAt > Date.now()) {
+    fileReads.delete(key)
+    fileReads.set(key, cached)
+    return cached.file
+  }
+  evictFileRead(key)
+  if (pendingFileReads.has(key)) return pendingFileReads.get(key)
+
+  const started = generation
+  const pending = api.get(path, {
+    ...(previewText ? { params: { preview: 'text' }, responseType: 'json' } : { responseType: 'arraybuffer' }),
+    timeout: 45000,
+  }).then((response) => {
+    const file = previewText ? { text: response.data.data.text }
+      : { data: response.data, type: response.headers.get('content-type') }
+    const size = previewText ? file.text.length * 2 : file.data.byteLength
+    if (session && started === generation && size <= maxFileCacheBytes) {
+      while (fileReads.size >= 32 || fileCacheBytes + size > maxFileCacheBytes) {
+        evictFileRead(fileReads.keys().next().value)
+      }
+      fileReads.set(key, { file, size, expiresAt: Date.now() + 60_000 })
+      fileCacheBytes += size
+    }
+    return file
+  }).finally(() => {
+    if (pendingFileReads.get(key) === pending) pendingFileReads.delete(key)
+  })
+  pendingFileReads.set(key, pending)
+  return pending
 }
 
 api.interceptors.request.use((config) => {

@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { Worker } from 'node:worker_threads'
 import { v2 as cloudinary } from 'cloudinary'
 import express from 'express'
@@ -16,6 +14,23 @@ const materialTypes = {
   webp: 'image/webp',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+const maxFileBytes = 8 * 1024 * 1024
+const maxCachedBytes = 64 * 1024 * 1024
+const fileCacheTtl = 5 * 60_000
+const cachedFiles = new Map()
+const pendingFiles = new Map()
+let cachedBytes = 0
+
+function evictFile(key) {
+  const cached = cachedFiles.get(key)
+  if (!cached) return
+  cachedBytes -= cached.bytes.length
+  cachedFiles.delete(key)
+}
+
+function fileCacheKey(file, lesson) {
+  return `${lesson ? 'material' : 'homework'}:${file.format}:${file.publicId}`
 }
 
 export const readHomeworkFile = express.raw({
@@ -92,6 +107,9 @@ export async function storeHomeworkFile({ buffer, format, name }, { lesson = fal
 }
 
 export async function discardHomeworkFile(file, { lesson = false } = {}) {
+  const key = fileCacheKey(file, lesson)
+  evictFile(key)
+  pendingFiles.delete(key)
   try {
     await storage().uploader.destroy(file.publicId, lesson ? rawDelivery : delivery)
     return true
@@ -101,16 +119,9 @@ export async function discardHomeworkFile(file, { lesson = false } = {}) {
   }
 }
 
-async function wordPreview(body) {
-  const chunks = []
-  let size = 0
-  for await (const chunk of body) {
-    size += chunk.byteLength
-    if (size > 8 * 1024 * 1024) throw new ApiError(413, 'This Word file is too large to preview.')
-    chunks.push(chunk)
-  }
+async function wordPreview(bytes) {
   const worker = new Worker(new URL('./wordPreviewWorker.js', import.meta.url), {
-    workerData: Buffer.concat(chunks, size),
+    workerData: bytes,
     resourceLimits: { maxOldGenerationSizeMb: 64 },
     execArgv: [],
   })
@@ -128,33 +139,77 @@ async function wordPreview(body) {
   }
 }
 
-export async function sendHomeworkFile(res, file, { lesson = false, previewText = false } = {}) {
+async function loadFile(file, lesson) {
   const client = storage()
-  let response
   try {
     const url = lesson
       ? client.url(file.publicId, { ...rawDelivery, sign_url: true })
       : client.utils.private_download_url(file.publicId, file.format, {
         ...delivery, attachment: false, expires_at: Math.floor(Date.now() / 1000) + 120,
       })
-    response = await fetch(url, { signal: AbortSignal.timeout(30000) })
-  } catch {
+    const response = await fetch(url, { signal: AbortSignal.timeout(30000) })
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      throw new Error('File response unavailable')
+    }
+    const chunks = []
+    let size = 0
+    for await (const chunk of response.body) {
+      size += chunk.byteLength
+      if (size > maxFileBytes) throw new ApiError(413, 'This file is too large to load.')
+      chunks.push(chunk)
+    }
+    return Buffer.concat(chunks, size)
+  } catch (error) {
+    if (error instanceof ApiError) throw error
     throw new ApiError(502, 'Cloudinary could not retrieve this file.')
   }
-  if (!response.ok || !response.body) {
-    await response.body?.cancel()
-    throw new ApiError(502, 'Cloudinary could not retrieve this file.')
+}
+
+async function readStoredFile(file, lesson) {
+  const key = fileCacheKey(file, lesson)
+  const cached = cachedFiles.get(key)
+  if (cached?.expiresAt > Date.now()) {
+    cachedFiles.delete(key)
+    cachedFiles.set(key, cached)
+    return cached
   }
+  evictFile(key)
+  if (pendingFiles.has(key)) return pendingFiles.get(key)
+
+  const pending = loadFile(file, lesson).then((bytes) => {
+    const entry = { bytes, expiresAt: Date.now() + fileCacheTtl }
+    if (pendingFiles.get(key) === pending) {
+      while (cachedFiles.size >= 128 || cachedBytes + bytes.length > maxCachedBytes) {
+        evictFile(cachedFiles.keys().next().value)
+      }
+      cachedFiles.set(key, entry)
+      cachedBytes += bytes.length
+    }
+    return entry
+  }).finally(() => {
+    if (pendingFiles.get(key) === pending) pendingFiles.delete(key)
+  })
+  pendingFiles.set(key, pending)
+  return pending
+}
+
+export async function sendHomeworkFile(res, file, { lesson = false, previewText = false } = {}) {
+  const entry = await readStoredFile(file, lesson)
 
   res.set('Cache-Control', 'private, no-store')
   if (lesson && previewText && ['doc', 'docx'].includes(file.format)) {
-    const text = await wordPreview(response.body)
-    return res.json(new ApiResponse('Word preview retrieved', { text }))
+    entry.preview ??= wordPreview(entry.bytes).catch((error) => {
+      delete entry.preview
+      throw error
+    })
+    return res.json(new ApiResponse('Word preview retrieved', { text: await entry.preview }))
   }
 
   res.set({
     'Content-Type': (lesson ? materialTypes : contentTypes)[file.format],
     'Content-Disposition': lesson ? 'attachment' : 'inline',
+    'Content-Length': String(entry.bytes.length),
   })
-  await pipeline(Readable.fromWeb(response.body), res)
+  return res.end(entry.bytes)
 }

@@ -1,21 +1,64 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { Action } from '../admin/ui.jsx'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
-export default function PdfHomeworkPreview({ data }) {
+function PdfPage({ pdf, number }) {
   const canvas = useRef(null)
-  const [document, setDocument] = useState(null)
-  const [pageNumber, setPageNumber] = useState(1)
+  const [nearby, setNearby] = useState(false)
+  const [aspectRatio, setAspectRatio] = useState('1 / 1.414')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const target = canvas.current
+    const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), {
+      root: target.closest('[data-preview-viewport]'), rootMargin: '350px 0px',
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (!nearby) return
+    const target = canvas.current
+    let active = true
+    let render
+    pdf.getPage(number).then((page) => {
+      if (!active) return
+      const width = page.getViewport({ scale: 1 }).width
+      const viewport = page.getViewport({ scale: Math.min(2, 1100 / width) })
+      setAspectRatio(`${viewport.width} / ${viewport.height}`)
+      target.width = viewport.width
+      target.height = viewport.height
+      render = page.render({ canvas: target, canvasContext: target.getContext('2d'), viewport })
+      return render.promise
+    }).catch(() => {
+      if (active) setError(`Page ${number} could not be displayed.`)
+    })
+    return () => {
+      active = false
+      render?.cancel()
+      target.width = 1
+      target.height = 1
+    }
+  }, [pdf, number, nearby])
+
+  return <div className="relative bg-white shadow-sm">
+    <canvas ref={canvas} aria-label={`PDF page ${number}`} className="block w-full" style={{ aspectRatio }} />
+    {error && <p role="alert" className="absolute inset-x-0 top-0 p-3 text-sm text-red-700">{error}</p>}
+  </div>
+}
+
+export default function PdfHomeworkPreview({ data, zoom }) {
+  const [pdf, setPdf] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
     const task = getDocument({ data: data.slice(0), isEvalSupported: false })
     let active = true
-    task.promise.then((pdf) => {
-      if (active) setDocument(pdf)
+    task.promise.then((document) => {
+      if (active) setPdf(document)
     }, () => {
       if (active) setError('This PDF could not be opened in the preview.')
     })
@@ -25,34 +68,12 @@ export default function PdfHomeworkPreview({ data }) {
     }
   }, [data])
 
-  useEffect(() => {
-    if (!document) return
-    let active = true
-    let render
-    document.getPage(pageNumber).then((page) => {
-      if (!active) return
-      const target = canvas.current
-      const width = page.getViewport({ scale: 1 }).width
-      const viewport = page.getViewport({ scale: Math.min(2, 1100 / width) })
-      target.width = viewport.width
-      target.height = viewport.height
-      render = page.render({ canvas: target, canvasContext: target.getContext('2d'), viewport })
-      return render.promise
-    }).catch(() => {
-      if (active) setError('This page could not be displayed.')
-    })
-    return () => { active = false; render?.cancel() }
-  }, [document, pageNumber])
-
   if (error) return <p className="p-3 text-sm text-red-700" role="alert">{error}</p>
+  if (!pdf) return <p role="status" className="p-3 text-sm text-secondary">Opening PDF…</p>
 
-  return <div>
-    {!document && <p role="status" className="p-3 text-sm text-secondary">Opening PDF…</p>}
-    <canvas ref={canvas} aria-label={`PDF page ${pageNumber}`} className="mx-auto block h-auto max-w-full" hidden={!document} />
-    {document?.numPages > 1 && <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-      <Action quiet disabled={pageNumber === 1} onClick={() => setPageNumber(pageNumber - 1)}>Previous</Action>
-      <span className="text-xs text-secondary">Page {pageNumber} of {document.numPages}</span>
-      <Action quiet disabled={pageNumber === document.numPages} onClick={() => setPageNumber(pageNumber + 1)}>Next</Action>
-    </div>}
+  return <div className="overflow-x-auto">
+    <div className="space-y-2 bg-slate-100" style={{ width: `${zoom * 100}%` }} role="group" aria-label={`${pdf.numPages} PDF pages`}>
+      {Array.from({ length: pdf.numPages }, (_, index) => index + 1).map((number) => <PdfPage key={number} pdf={pdf} number={number} />)}
+    </div>
   </div>
 }
