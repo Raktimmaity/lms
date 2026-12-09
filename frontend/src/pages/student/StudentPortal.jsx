@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine, Trophy,
-  Clock3, GraduationCap, Languages, Leaf, List, LogOut, MessageCircle, Search, Star, Volume2, WalletCards, X } from 'lucide-react'
+  Clock3, GraduationCap, List, LogOut, MessageCircle, Search, Star, Volume2, WalletCards, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -30,7 +30,7 @@ const moreViews = [
   { view: 'fees', label: 'Fees', icon: WalletCards },
   { view: 'profile', label: 'Profile', icon: CircleUserRound },
 ]
-const studentViews = new Set(['classes', 'learn', 'homework', 'more', ...moreViews.map(({ view }) => view)])
+const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'more', ...moreViews.map(({ view }) => view)])
 const feeStatuses = {
   paid: { label: 'Paid', color: 'bg-emerald-100 text-emerald-800' },
   pending: { label: 'Pending', color: 'bg-amber-100 text-amber-900' },
@@ -55,23 +55,26 @@ function formatSlot(slot) {
   return `${pretty(slot.weekday)}, ${classHours(slot)}`
 }
 
-function Greeting({ student, subject }) {
+function Greeting({ student, subject, hasUpcoming }) {
   const hours = Number(hour.format())
   const daypart = hours < 12 ? 'morning' : hours < 17 ? 'afternoon' : 'evening'
-  return <section className="student-greeting">
+  return <section className="student-greeting" data-overlap-upcoming={hasUpcoming}>
     <div>
       <h1 className="text-[clamp(1.25rem,5.5vw,1.75rem)] leading-tight font-bold tracking-tight wrap-anywhere">
         Good {daypart},<br /> <span className="font-extrabold text-4xl">{student.name.split(' ')[0]}</span>!
       </h1>
       <p className="mt-1 text-xs text-slate-600 wrap-anywhere">Let’s work on {subject} today.</p>
     </div>
-    <img className="student-greeting-art" src={studyingArt} alt="" />
+    <div className="student-greeting-art" aria-hidden="true">
+      <img className="student-greeting-illustration" src={studyingArt} alt="" />
+    </div>
   </section>
 }
 
-function Upcoming({ slot, onOpen }) {
+function Upcoming({ slot }) {
   const plan = slot.lessonPlan
-  return <section className="student-upcoming" aria-label="Upcoming class">
+  const params = new URLSearchParams({ view: 'class-details', slot: classSlotKey(slot) })
+  return <Link to={`?${params}`} className="student-upcoming" aria-label={`View upcoming class: ${plan?.title ?? slot.name}`}>
     <img className="student-upcoming-art" src={graduationCapArt} alt="" />
     <span className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
     <strong className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
@@ -83,11 +86,11 @@ function Upcoming({ slot, onOpen }) {
         <CalendarDays size={14} className="shrink-0 text-blue-200" aria-hidden="true" />
         <span><LessonDate value={slot.date} /> · {formatSlot(slot)}</span>
       </p>
-      <button type="button" aria-haspopup="dialog" onClick={onOpen} className="student-upcoming-view">
+      <span className="student-upcoming-view">
         <span>View <ArrowRight size={14} aria-hidden="true" /></span>
-      </button>
+      </span>
     </div>
-  </section>
+  </Link>
 }
 
 function Explore({ groups, onOpen, subject }) {
@@ -112,68 +115,122 @@ function Explore({ groups, onOpen, subject }) {
 function WordOfDay() {
   const resource = useResource('/student/word-of-the-day')
   const [speechError, setSpeechError] = useState('')
+  const [speaking, setSpeaking] = useState(false)
+  const activeSpeech = useRef(null)
+  const preferredVoice = useRef(null)
   const word = resource.data
 
+  useEffect(() => {
+    const synthesis = window.speechSynthesis
+    if (!synthesis) return
+    function prepareVoice() {
+      const voices = synthesis.getVoices()
+      preferredVoice.current = voices.find(({ lang, localService }) => localService && lang.toLowerCase() === 'en-gb')
+        ?? voices.find(({ lang, localService }) => localService && /^en(?:[-_]|$)/i.test(lang))
+        ?? null
+    }
+    prepareVoice()
+    synthesis.addEventListener('voiceschanged', prepareVoice)
+    return () => {
+      synthesis.removeEventListener('voiceschanged', prepareVoice)
+      if (activeSpeech.current) {
+        activeSpeech.current = null
+        synthesis.cancel()
+      }
+    }
+  }, [])
+
   function readAloud() {
-    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+    const synthesis = window.speechSynthesis
+    if (!synthesis || !window.SpeechSynthesisUtterance) {
       setSpeechError('Read aloud is unavailable in this browser.')
       return
     }
     setSpeechError('')
-    window.speechSynthesis.cancel()
-    const speech = new SpeechSynthesisUtterance(word.word)
-    speech.lang = 'en-GB'
-    speech.rate = 0.85
-    speech.onerror = ({ error }) => {
-      if (error !== 'canceled' && error !== 'interrupted') setSpeechError('Read aloud is unavailable right now.')
+    if (activeSpeech.current) {
+      activeSpeech.current = null
+      synthesis.cancel()
+      setSpeaking(false)
+      return
     }
-    window.speechSynthesis.speak(speech)
+    const speech = new SpeechSynthesisUtterance(word.word)
+    speech.voice = preferredVoice.current
+    speech.lang = preferredVoice.current?.lang ?? 'en-GB'
+    speech.rate = 0.85
+    function finish() {
+      if (activeSpeech.current !== speech) return false
+      activeSpeech.current = null
+      setSpeaking(false)
+      return true
+    }
+    speech.onend = finish
+    speech.onerror = ({ error }) => {
+      if (finish() && error !== 'canceled' && error !== 'interrupted') setSpeechError('Read aloud is unavailable right now.')
+    }
+    activeSpeech.current = speech
+    setSpeaking(true)
+    try {
+      synthesis.speak(speech)
+    } catch {
+      if (finish()) setSpeechError('Read aloud is unavailable right now.')
+    }
   }
 
   if (resource.loading) return <WordOfDaySkeleton />
 
-  return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-2xl border border-teal-200 bg-white shadow-sm">
-    <div className="relative isolate overflow-hidden bg-linear-to-br from-emerald-50 via-teal-50 to-teal-100 p-3">
-      <div aria-hidden="true" className="pointer-events-none absolute -z-10 inset-y-0 right-0 w-44 text-emerald-700 sm:w-52">
-        <BookOpen strokeWidth={0.9} className="absolute -right-6 -bottom-9 size-37 -rotate-12 opacity-[.13]" />
-        <Languages strokeWidth={1.1} className="absolute top-2 right-20 size-14 rotate-12 opacity-[.11]" />
-      </div>
-      <div className="space-y-1.5">
-        <h2 id="student-daily-word" className="flex items-center gap-2 text-sm font-semibold text-emerald-950">
-          <Leaf size={17} className="text-emerald-700" aria-hidden="true" /> Word of the Day
+  return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-3xl border border-indigo-100 bg-white shadow-sm">
+    <div className="relative isolate overflow-hidden bg-linear-to-br from-[#171947] to-[#353287] p-4 text-white">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 220 150"
+        className="pointer-events-none absolute -top-2 -right-1 -z-10 w-48 sm:w-56"
+        fontFamily="Georgia, 'Noto Serif Devanagari', 'Noto Serif Bengali', serif" fontWeight="700">
+        <path d="M16 103C49 112 88 19 172 30c37 5 34 42 4 67-24 20-58 28-90 25"
+          fill="none" stroke="#c7d2fe" strokeOpacity=".22" strokeDasharray="3 6" />
+        <text x="34" y="88" transform="rotate(-16 34 88)" fontSize="67" fill="#c4b5fd" fillOpacity=".30">A</text>
+        <text x="102" y="62" transform="rotate(10 102 62)" fontSize="53" fill="#a5f3fc" fillOpacity=".34" lang="hi">अ</text>
+        <text x="140" y="129" transform="rotate(-12 140 129)" fontSize="72" fill="#fbcfe8" fillOpacity=".28" lang="bn">অ</text>
+        <path d="M84 103v12m-6-6h12m98-94v10m-5-5h10" stroke="#e0e7ff" strokeOpacity=".40" strokeLinecap="round" />
+        <circle cx="66" cy="21" r="2" fill="#c4b5fd" fillOpacity=".65" />
+        <circle cx="121" cy="91" r="2.5" fill="#a5f3fc" fillOpacity=".48" />
+      </svg>
+      <div className="space-y-2">
+        <h2 id="student-daily-word" className="flex items-center gap-2 text-xs font-semibold tracking-wide text-indigo-100">
+          <BookOpenText size={16} aria-hidden="true" /> Word of the Day
         </h2>
         {word ? <>
           <div className="flex items-center justify-between gap-3">
-            <h3 className="min-w-0 text-2xl leading-tight font-bold tracking-tight text-teal-950 wrap-anywhere">{word.word}</h3>
-            <button type="button" onClick={readAloud} aria-label={`Pronounce ${word.word}`}
-              className="grid size-11 shrink-0 place-items-center rounded-full bg-emerald-800 text-white shadow-sm transition-colors hover:bg-emerald-900">
-              <Volume2 size={20} aria-hidden="true" />
+            <h3 className="min-w-0 font-serif text-3xl leading-tight font-bold tracking-tight wrap-anywhere">{word.word}</h3>
+            <button type="button" onClick={readAloud} aria-label={speaking ? 'Stop pronunciation' : `Pronounce ${word.word}`}
+              className="grid size-11 shrink-0 place-items-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 transition-colors hover:bg-white/25">
+              {speaking ? <span className="student-word-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+                : <Volume2 size={20} aria-hidden="true" />}
             </button>
           </div>
-          <p className="text-xs leading-relaxed text-slate-700 wrap-anywhere">{word.definition}</p>
-          {speechError && <p role="status" className="text-xs text-secondary">{speechError}</p>}
-        </> : <button type="button" onClick={resource.retry} className="min-h-11 text-sm font-semibold text-emerald-900 underline">
+          <p className="max-w-prose text-sm leading-relaxed text-indigo-50 wrap-anywhere">{word.definition}</p>
+          {speechError && <p role="status" className="text-xs text-indigo-100">{speechError}</p>}
+        </> : <button type="button" onClick={resource.retry} className="min-h-11 text-sm font-semibold text-white underline">
           Retry loading the daily word
         </button>}
       </div>
     </div>
-    {word && <div className="p-3">
-      <dl className="grid grid-cols-2 gap-2 text-xs">
+    {word && <div className="space-y-3 p-4">
+      <dl className="grid grid-cols-2 gap-2">
         {[['Bengali', 'bn', word.bengali], ['Hindi', 'hi', word.hindi]].map(([label, lang, meaning]) => (
-          <div key={lang} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-2">
-            <dt className="text-xs font-semibold text-secondary">{label}</dt>
-            <dd lang={lang} className="mt-1 leading-relaxed font-medium wrap-anywhere">{meaning}</dd>
+          <div key={lang} className="min-w-0 rounded-xl bg-indigo-50/80 px-3 py-2">
+            <dt className="text-xs font-semibold text-indigo-800">{label}</dt>
+            <dd lang={lang} className="mt-1 text-sm leading-relaxed font-medium text-slate-900 wrap-anywhere">{meaning}</dd>
           </div>
         ))}
+      </dl>
+      <dl className="grid grid-cols-2 gap-2 border-t border-indigo-100 pt-3">
         {[
-          ['Synonyms', word.synonyms, 'bg-emerald-50 text-emerald-900'],
-          ['Antonyms', word.antonyms, 'bg-violet-50 text-violet-900'],
+          ['Synonyms', word.synonyms, 'bg-emerald-800'],
+          ['Antonyms', word.antonyms, 'bg-violet-800'],
         ].map(([label, words, color]) => (
           <div key={label} className="min-w-0">
             <dt className="text-xs font-semibold text-secondary">{label}</dt>
             <dd className="mt-1.5">
               {words.length ? <ul className="flex flex-wrap gap-1.5">
-                {words.map((item) => <li key={item} className={`max-w-full rounded-full px-2.5 py-1 text-xs font-medium wrap-anywhere ${color}`}>{item}</li>)}
+                {words.map((item) => <li key={item} className={`max-w-full rounded-full px-2.5 py-1 text-xs font-semibold text-white wrap-anywhere ${color}`}>{item}</li>)}
               </ul> : <span className="text-xs text-secondary">None listed</span>}
             </dd>
           </div>
@@ -247,7 +304,6 @@ function StatIcon({ type }) {
 }
 
 function Home({ data, groups, onNavigate, onLearn, subject }) {
-  const [showUpcoming, setShowUpcoming] = useState(false)
   const assignments = data.homework ?? []
   const today = homeworkToday()
   const homeworkCount = assignments.filter((assignment) => assignment.type !== 'class-test'
@@ -258,10 +314,8 @@ function Home({ data, groups, onNavigate, onLearn, subject }) {
   const [recentTest] = submittedExams(assignments)
   const score = recentTest?.submission.result
   return <div className="space-y-3">
-    <Greeting student={data.student} subject={subject} />
-    {data.upcoming && <Upcoming slot={data.upcoming} onOpen={() => setShowUpcoming(true)} />}
-    {showUpcoming && data.upcoming &&
-      <UpcomingClassDetails slot={data.upcoming} subject={subject} fromHome onClose={() => setShowUpcoming(false)} />}
+    <Greeting student={data.student} subject={subject} hasUpcoming={Boolean(data.upcoming)} />
+    {data.upcoming && <Upcoming slot={data.upcoming} />}
     <div className="student-stats">
       <button type="button" onClick={() => onNavigate('homework', 'Pending')} className="student-quick-tile student-tone-pink">
         <StatIcon type="homework" />
@@ -326,12 +380,20 @@ function LearningView({ resources, lessons, category, subject }) {
 
 const weekdayLabel = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
 
-function UpcomingClassDetails({ slot, subject, onClose, fromHome = false }) {
+function UpcomingClassDialog({ slot, subject, onClose }) {
   const dialog = useRef(null)
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
   }, [])
 
+  return <dialog ref={dialog} aria-labelledby="student-class-details-title" onClose={(event) => {
+    if (event.target === event.currentTarget) onClose()
+  }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
+    <UpcomingClassDetails slot={slot} subject={subject} onBack={() => dialog.current.close()} />
+  </dialog>
+}
+
+function UpcomingClassDetails({ slot, subject, onBack, fromHome = false }) {
   const plan = slot.lessonPlan
   const title = plan?.title || slot.name
   const discussionItems = plan?.discussion?.split(/[,\n]+/).map((item) => item.trim()).filter(Boolean) ?? []
@@ -340,21 +402,15 @@ function UpcomingClassDetails({ slot, subject, onClose, fromHome = false }) {
   const status = plan?.completedAt ? 'Completed' : daysUntil < 0 ? 'Past class' : 'Scheduled'
   const classDuration = (Date.parse(`${slot.date}T${slot.endTime}:00Z`) - Date.parse(`${slot.date}T${slot.startTime}:00Z`)) / 60_000
   const durationLabel = classDuration % 60 === 0 ? `${classDuration / 60} hr` : `${classDuration} min`
-  function close() {
-    dialog.current.close()
-    onClose()
-  }
+  const Heading = fromHome ? 'h1' : 'h2'
 
-  return <dialog ref={dialog} aria-labelledby="student-class-details-title" onClose={(event) => {
-    if (event.target === event.currentTarget) onClose()
-  }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
-    <div className="student-shell student-class-details-shell">
+  return <div className="student-shell student-class-details-shell">
       <header className="student-top student-page-top sticky top-0 z-10">
-        <button type="button" className="student-icon-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={close}>
+        <button type="button" className="student-icon-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={onBack}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <h2 id="student-class-details-title" className="font-bold">Class details</h2>
+          <Heading id="student-class-details-title" className="font-bold">Class details</Heading>
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[.68rem] font-semibold text-emerald-900 ring-1 ring-emerald-300 ring-inset">
             <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> {status}
           </span>
@@ -423,7 +479,6 @@ function UpcomingClassDetails({ slot, subject, onClose, fromHome = false }) {
         </> : <p className="student-panel text-sm text-secondary">No lesson plan has been added for this class yet.</p>}
       </div>
     </div>
-  </dialog>
 }
 
 const classFilters = [
@@ -509,7 +564,7 @@ function ClassesView({ slots, completed, query, subject }) {
       </div>
       <p>{search ? 'No classes match your search.' : emptyMessages[filter]}</p>
     </div>}
-    {selected && <UpcomingClassDetails slot={selected} subject={subject} onClose={() => setSelected(null)} />}
+    {selected && <UpcomingClassDialog slot={selected} subject={subject} onClose={() => setSelected(null)} />}
   </section>
 }
 
@@ -628,6 +683,9 @@ export default function StudentPortal() {
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
   useEffect(() => {
+    if (view === 'class-details') window.scrollTo(0, 0)
+  }, [view])
+  useEffect(() => {
     if (view === 'classes' && classSearchOpen) classSearchInput.current?.focus({ preventScroll: true })
   }, [view, classSearchOpen])
   const selection = searchParams.get('category')
@@ -651,6 +709,7 @@ export default function StudentPortal() {
       setClassQuery('')
     }
     const params = new URLSearchParams(searchParams)
+    params.delete('slot')
     if (next === 'home') params.delete('view')
     else params.set('view', next)
     if (nextCategory) params.set('category', nextCategory)
@@ -659,8 +718,15 @@ export default function StudentPortal() {
     window.scrollTo(0, 0)
   }
 
+  if (view === 'class-details') {
+    const slotKey = searchParams.get('slot')
+    const slot = data?.upcoming && classSlotKey(data.upcoming) === slotKey ? data.upcoming
+      : [...upcomingSlots, ...data?.completedClasses ?? []].find((item) => classSlotKey(item) === slotKey)
+    if (slot) return <UpcomingClassDetails slot={slot} subject={subject} fromHome onBack={() => navigate('home')} />
+  }
+
   const morePage = moreViews.find((item) => item.view === view)
-  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', more: 'More' }[view]
+  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', more: 'More' }[view]
   const backView = morePage ? 'more' : 'home'
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
     {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
@@ -709,6 +775,7 @@ export default function StudentPortal() {
           {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
           {view === 'learn' && <LearningView resources={data.resources} lessons={libraryLessons} category={category} subject={subject} />}
           {view === 'classes' && <ClassesView slots={upcomingSlots} completed={data.completedClasses ?? []} query={classSearchOpen ? classQuery : ''} subject={subject} />}
+          {view === 'class-details' && <p className="student-panel text-sm text-secondary">This class is no longer available.</p>}
           {view === 'fees' && <FeesView fees={data.fees} />}
           {view === 'scores' && <ExamScores assignments={data.homework} />}
         </>}

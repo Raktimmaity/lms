@@ -82,19 +82,31 @@
 }
 
 .student-greeting {
+  --student-greeting-art-height: clamp(10rem, 46vw, 13.5rem);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(5rem, 27%, 7rem);
+  grid-template-columns: minmax(0, 1fr) min(46%, 12.5rem);
   align-items: center;
   gap: 6px;
   padding: 4px 3px;
 }
 
 .student-greeting-art {
+  position: relative;
+  align-self: end;
   width: 100%;
-  height: 76px;
+  height: var(--student-greeting-art-height);
+}
+
+.student-greeting[data-overlap-upcoming="true"] .student-greeting-art {
+  margin-bottom: -3.5rem;
+}
+
+.student-greeting-illustration {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  object-position: right center;
-  background: radial-gradient(ellipse closest-side, #dedbff, transparent);
+  object-position: right bottom;
+  filter: drop-shadow(0 0 6px #a591ff) drop-shadow(0 0 16px #b29dff);
 }
 
 .student-upcoming {
@@ -518,4 +530,31 @@
 
 @media (min-width: 390px) {
   .student-topic { min-height: 74px; }
+}
+.student-word-wave {
+  display: flex;
+  height: 20px;
+  align-items: center;
+  gap: 2px;
+}
+
+.student-word-wave i {
+  width: 2px;
+  height: 35%;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.student-word-wave i:nth-child(even) { height: 65%; }
+.student-word-wave i:nth-child(3) { height: 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .student-word-wave i { animation: student-word-wave 560ms ease-in-out infinite alternate; }
+  .student-word-wave i:nth-child(even) { animation-delay: -360ms; }
+  .student-word-wave i:nth-child(3) { animation-delay: -160ms; }
+}
+
+@keyframes student-word-wave {
+  from { transform: scaleY(.45); }
+  to { transform: scaleY(1); }
 }
