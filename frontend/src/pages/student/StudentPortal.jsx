@@ -1,5 +1,5 @@
-import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine, Trophy,
-  Clock3, GraduationCap, List, LogOut, MessageCircle, Search, Star, Volume2, WalletCards, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
+  Clock3, GraduationCap, List, MessageCircle, Search, Star, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -25,10 +25,10 @@ const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: '
 const feeMonth = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const hour = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })
 const moreViews = [
-  { view: 'scores', label: 'Exam Scores', icon: Trophy },
-  { view: 'submissions', label: 'Submitted Homework', icon: ClipboardPenLine },
-  { view: 'fees', label: 'Fees', icon: WalletCards },
-  { view: 'profile', label: 'Profile', icon: CircleUserRound },
+  { view: 'scores', label: 'Exam Scores', icon: 'score', tone: 'purple' },
+  { view: 'submissions', label: 'Submitted Homework', icon: 'homework', tone: 'pink' },
+  { view: 'fees', label: 'Fees', icon: 'fees', tone: 'green' },
+  { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
 const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'more', ...moreViews.map(({ view }) => view)])
 const feeStatuses = {
@@ -291,14 +291,16 @@ function DashboardClassTests({ tests }) {
 }
 
 const statIconPaths = {
+  logout: 'M4 3h9a2 2 0 0 1 2 2v3h-2V5H4v14h9v-3h2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm13 4 5 5-5 5-1.5-1.5 2.5-2.5H8v-2h10l-2.5-2.5L17 7Z',
+  profile: 'M12 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM3 21a7 7 0 0 1 7-7h4a7 7 0 0 1 7 7v1H3v-1Z',
   homework: 'M9 2h6v2h3a2 2 0 0 1 2 2v3l-6 6-1 4 4-1 3-3v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3V2Zm-2 8v2h6v-2H7Zm0 5v2h4v-2H7Zm8 2 .5-1.8L21 9.7l1.4 1.4-5.5 5.5-1.9.4Z',
   fees: 'M5 3h13a2 2 0 0 1 2 2v1H5a1 1 0 0 0 0 2h15a2 2 0 0 1 2 2v2h-5a3 3 0 0 0 0 6h5v1a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm12 11h5v2h-5a1 1 0 0 1 0-2Z',
   score: 'M6 2h12v2h4v3a5 5 0 0 1-5.5 5 6 6 0 0 1-3.5 2.9V18h2a2 2 0 0 1 2 2v2H7v-2a2 2 0 0 1 2-2h2v-3.1A6 6 0 0 1 7.5 12 5 5 0 0 1 2 7V4h4V2ZM4 6v1a3 3 0 0 0 2.5 3A6 6 0 0 1 6 7.5V6H4Zm14 0v1.5a6 6 0 0 1-.5 2.5A3 3 0 0 0 20 7V6h-2Z',
   exams: 'M7 2h2v3h6V2h2v3h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2V2ZM5 9v2h14V9H5Zm2 5v2h2v-2H7Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-8 4v2h2v-2H7Zm4 0v2h2v-2h-2Z',
 }
 
-function StatIcon({ type }) {
-  return <svg className="student-stat-icon" viewBox="0 0 24 24" aria-hidden="true">
+function StatIcon({ type, className = 'student-stat-icon' }) {
+  return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path fillRule="evenodd" d={statIconPaths[type]} />
   </svg>
 }
@@ -569,78 +571,107 @@ function ClassesView({ slots, completed, query, subject }) {
 }
 
 function FeesView({ fees }) {
-  if (!fees) return <p className="student-panel text-sm text-secondary">No monthly fees are recorded.</p>
-
-  return <section aria-labelledby="student-fees-title" className="space-y-3">
-    <div className="student-panel">
-      <p className="text-sm font-semibold">Pending fees</p>
-      <p className="mt-1 text-xl font-bold text-blue-800">{money.format(fees.pendingFees)}</p>
-      {fees.nextDueDate && <p className="mt-2 text-sm text-secondary">
-        {fees.pendingFees ? 'Oldest due date' : 'Next due date'} {date.format(new Date(`${fees.nextDueDate}T00:00:00Z`))}
-      </p>}
+  return <section aria-labelledby="student-fees-title" className="space-y-3 pt-2">
+    <div className="student-summary-hero student-tone-green">
+      <StatIcon type="fees" className="student-summary-art" />
+      <span className="student-more-icon shrink-0"><StatIcon type="fees" /></span>
+      <div className="relative min-w-0">
+        <h2 className="text-sm font-semibold text-emerald-100">Pending fees</h2>
+        {fees ? <>
+          <p className="text-3xl leading-tight font-bold tabular-nums wrap-anywhere">{money.format(fees.pendingFees)}</p>
+          {fees.nextDueDate && <p className="mt-1 flex items-center gap-1.5 text-xs text-emerald-50">
+            <CalendarDays size={14} className="shrink-0" aria-hidden="true" />
+            <span>{fees.pendingFees ? 'Oldest due date' : 'Next due date'} · {date.format(new Date(`${fees.nextDueDate}T00:00:00Z`))}</span>
+          </p>}
+        </> : <p className="mt-1 text-sm text-emerald-50">No monthly fees are recorded.</p>}
+      </div>
     </div>
-    <div className="student-panel space-y-2">
-      <h2 className="font-bold">Monthly fee status</h2>
-      {fees.history?.length ? <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm" aria-label="Monthly fee status">
-          <thead className="border-b border-border text-xs text-secondary">
-            <tr>
-              <th scope="col" className="py-2 pr-2">Month</th>
-              <th scope="col" className="py-2 pr-2 text-right">Amount</th>
-              <th scope="col" className="py-2 pl-2 text-right">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {fees.history.map(({ billingMonth, amount, status, enrollmentId, className }) => <tr key={`${enrollmentId}-${billingMonth}`}>
-              <th scope="row" className="py-2 pr-2 font-semibold">
-                {feeMonth.format(new Date(`${billingMonth}-01T00:00:00Z`))}
-                {className && <span className="block text-xs font-normal text-secondary wrap-anywhere">{className}</span>}
-              </th>
-              <td className="py-2 pr-2 text-right tabular-nums">{money.format(amount)}</td>
-              <td className="py-2 pl-2 text-right">
-                <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${feeStatuses[status].color}`}>
-                  {feeStatuses[status].label}
-                </span>
-              </td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div> : <p className="text-sm text-secondary">No monthly fee entries yet.</p>}
-    </div>
+    {fees && <section aria-labelledby="student-monthly-fees" className="space-y-2.5">
+      <h2 id="student-monthly-fees" className="px-1 text-sm font-bold">Monthly fee status</h2>
+      {fees.history?.length ? <ul className="space-y-2.5">
+        {fees.history.map(({ billingMonth, amount, status, enrollmentId }) => (
+          <li key={`${enrollmentId}-${billingMonth}`}
+            className="flex items-center gap-2.5 rounded-2xl border border-emerald-100 border-l-4 border-l-emerald-700 bg-white p-3 shadow-sm">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-800 text-white">
+              <CalendarDays size={19} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold">{feeMonth.format(new Date(`${billingMonth}-01T00:00:00Z`))}</h3>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-sm font-bold text-emerald-950 tabular-nums">{money.format(amount)}</p>
+              <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${feeStatuses[status].color}`}>
+                {feeStatuses[status].label}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul> : <p className="student-panel text-sm text-secondary">No monthly fee entries yet.</p>}
+    </section>}
   </section>
 }
 
 function StudentMore({ onNavigate }) {
-  return <nav aria-label="More student options" className="space-y-2">
-    {moreViews.map(({ view, label, icon: Icon }) => <button key={view} type="button" onClick={() => onNavigate(view)}
-      className="student-panel flex min-h-14 w-full items-center gap-3 text-left font-semibold">
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-light text-primary-dark">
-        <Icon size={19} aria-hidden="true" />
+  return <nav aria-labelledby="student-more-title" className="grid grid-cols-2 gap-3 pt-2">
+    {moreViews.map(({ view, label, icon, tone }) => <button key={view} type="button" onClick={() => onNavigate(view)}
+      className={`student-more-tile student-tone-${tone}`}>
+      <div className="student-more-visual">
+        <StatIcon type={icon} className="student-more-art" />
+        <span className="student-more-icon">
+          <StatIcon type={icon} />
+        </span>
+      </div>
+      <span className="student-more-label">
+        <span className="min-w-0 wrap-anywhere">{label}</span>
+        <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
       </span>
-      <span className="flex-1">{label}</span>
-      <ChevronRight size={18} className="text-secondary" aria-hidden="true" />
     </button>)}
   </nav>
 }
 
 function ExamScores({ assignments }) {
   const scores = submittedExams(assignments)
-  return scores.length ? <ul aria-label="Submitted exam scores" className="space-y-2">
-    {scores.map(({ _id, title, className, submission }) => <li key={_id}>
-      <Link to={`/student/class-tests/${_id}?from=scores`} className="student-panel flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-semibold wrap-anywhere">{title}</p>
-          <p className="text-xs text-secondary wrap-anywhere">
-            {className && `${className} · `}{date.format(new Date(submission.createdAt))}
-          </p>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="font-bold tabular-nums text-primary-dark">{submission.result.score} / {submission.result.total}</p>
-          {submission.result.pendingGrading > 0 && <p className="text-xs text-secondary">Awaiting written marks</p>}
-        </div>
-      </Link>
-    </li>)}
-  </ul> : <p className="student-panel text-sm text-secondary">No exam scores yet.</p>
+  return <section aria-labelledby="student-scores-summary" className="space-y-3 pt-2">
+    <div className="student-summary-hero student-tone-purple">
+      <StatIcon type="score" className="student-summary-art" />
+      <span className="student-more-icon"><StatIcon type="score" /></span>
+      <div className="relative min-w-0">
+        <h2 id="student-scores-summary" className="text-sm font-semibold text-violet-100">Attended Exams</h2>
+        <p className="text-3xl leading-tight font-bold tabular-nums">{scores.length}</p>
+      </div>
+    </div>
+    {scores.length ? <ul aria-label="Attended exam scores" className="space-y-2.5">
+      {scores.map(({ _id, title, submission }) => <li key={_id}>
+        <Link to={`/student/class-tests/${_id}?from=scores`}
+          className="block rounded-2xl border border-violet-100 border-l-4 border-l-violet-700 bg-white p-3 shadow-sm transition-colors hover:border-violet-300 hover:border-l-violet-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-violet-800 text-white">
+              <ClipboardPenLine size={19} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold wrap-anywhere">{title}</h3>
+              <p className="mt-0.5 text-xs text-secondary wrap-anywhere">
+                {date.format(new Date(submission.createdAt))}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <p className="rounded-lg bg-violet-50 px-2 py-1.5 text-sm font-bold whitespace-nowrap text-violet-900 tabular-nums"
+                aria-label={`Score: ${submission.result.score} out of ${submission.result.total}`}>
+                {submission.result.score} <span className="text-xs font-semibold text-violet-700">/ {submission.result.total}</span>
+              </p>
+              <ChevronRight size={16} className="text-violet-700" aria-hidden="true" />
+            </div>
+          </div>
+          {submission.result.pendingGrading > 0 && <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">
+            <Clock3 size={13} aria-hidden="true" /> Awaiting written marks
+          </p>}
+        </Link>
+      </li>)}
+    </ul> : <div className="student-panel grid justify-items-center gap-2 py-6 text-center text-sm text-secondary">
+      <span className="grid size-10 place-items-center rounded-xl bg-violet-50 text-violet-700"><StatIcon type="score" /></span>
+      <p>No exam scores yet.</p>
+    </div>}
+  </section>
 }
 
 function studentInitials(name) {
@@ -649,28 +680,73 @@ function studentInitials(name) {
   return firstAndLast.map((part) => Array.from(part)[0]).join('').toUpperCase()
 }
 
-function Profile({ data }) {
+function Profile({ resource }) {
+  const logoutDialog = useRef(null)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const { data } = resource
   const name = data?.student.name
   const initials = studentInitials(name)
   const classNames = data?.student.classNames ?? data?.classes
     ?.filter(({ type }) => type !== 'GRAMMAR_SPECIAL').map(({ name }) => name) ?? []
-  const classLabel = classNames.map((value) => /^\d+$/.test(value.trim()) ? `Class ${value.trim()}` : value).join(', ')
+  const classes = [...new Set(classNames.map((value) => /^\d+$/.test(value.trim()) ? `Class ${value.trim()}` : value))]
 
-  return <section aria-labelledby="student-profile-title" className="space-y-4">
-    {name && <div className="rounded-3xl border border-blue-100 bg-linear-to-br from-blue-50 via-white to-indigo-50 p-6 text-center shadow-sm">
-      <div aria-hidden="true" className="mx-auto grid size-18 place-items-center rounded-full bg-blue-800 text-2xl font-bold text-white">
-        {initials || <CircleUserRound size={32} />}
+  async function confirmLogout() {
+    setLoggingOut(true)
+    try {
+      await signOut()
+    } catch (error) {
+      toast.error(error.message)
+    } finally {
+      setLoggingOut(false)
+    }
+  }
+
+  return <section aria-labelledby="student-profile-title" className="space-y-3 pt-2">
+    <Resource resource={resource}>
+      <div className="student-summary-hero student-tone-blue min-h-36">
+        <StatIcon type="profile" className="student-summary-art" />
+        <div aria-hidden="true" className="relative grid size-17 shrink-0 place-items-center rounded-full border border-white/35 bg-white/20 text-2xl font-bold">
+          {initials || <CircleUserRound size={32} />}
+        </div>
+        <div className="relative min-w-0">
+          <h2 className="text-2xl leading-tight font-bold wrap-anywhere">{name}</h2>
+          <p className="mt-1 text-sm font-medium text-blue-50 wrap-anywhere">{data?.organization.name}</p>
+        </div>
       </div>
-      <h2 className="mt-3 text-xl font-bold wrap-anywhere">{name}</h2>
-      <p className="mt-1 text-sm font-medium text-blue-900 wrap-anywhere">{classLabel || 'No active class'}</p>
-    </div>}
-    <div className="student-panel">
-      <button type="button" className="flex min-h-12 w-full items-center gap-3 rounded-xl px-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
-        onClick={() => signOut().catch((error) => toast.error(error.message))}>
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-red-100"><LogOut size={18} aria-hidden="true" /></span>
-        Log out
-      </button>
-    </div>
+      <dl className="flex min-h-14 items-center rounded-2xl border border-violet-100 border-l-4 border-l-violet-700 bg-white px-4 py-3 shadow-sm">
+        <dt className="shrink-0 pr-4 text-sm font-bold text-violet-950">Class</dt>
+        <dd className="min-w-0 border-l border-violet-200 pl-4">
+          {classes.length ? <ul className="flex flex-wrap gap-1.5">
+            {classes.map((label) => <li key={label} className="max-w-full rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-900 wrap-anywhere">{label}</li>)}
+          </ul> : <span className="text-sm font-medium text-secondary">No active class</span>}
+        </dd>
+      </dl>
+    </Resource>
+    <button type="button" className="flex min-h-14 w-full items-center justify-center gap-2 rounded-none border border-red-600 bg-white px-3 text-sm font-bold text-red-700 hover:bg-red-50"
+      aria-haspopup="dialog" onClick={() => logoutDialog.current.showModal()}>
+      <StatIcon type="logout" className="size-5" />
+      Log out
+    </button>
+    <dialog ref={logoutDialog} className="student-logout-dialog" aria-labelledby="student-logout-title"
+      aria-describedby="student-logout-description" onCancel={(event) => {
+        if (loggingOut) event.preventDefault()
+      }}>
+      <div className="grid size-12 place-items-center rounded-full bg-red-100 text-red-700">
+        <StatIcon type="logout" className="size-6" />
+      </div>
+      <h2 id="student-logout-title" className="mt-3 text-lg font-bold text-slate-900">Log out?</h2>
+      <p id="student-logout-description" className="mt-1 text-sm text-secondary">You’ll need to sign in again to access your student portal.</p>
+      <div className="mt-5 grid grid-cols-2 gap-2">
+        <button type="button" autoFocus disabled={loggingOut} onClick={() => logoutDialog.current.close()}
+          className="min-h-11 rounded-xl border border-blue-100 bg-blue-50 px-3 text-sm font-semibold text-blue-900 hover:bg-blue-100 disabled:opacity-60">
+          Cancel
+        </button>
+        <button type="button" disabled={loggingOut} onClick={confirmLogout}
+          className="min-h-11 rounded-xl bg-red-700 px-3 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-60">
+          {loggingOut ? 'Logging out…' : 'Log out'}
+        </button>
+      </div>
+    </dialog>
   </section>
 }
 
@@ -728,6 +804,7 @@ export default function StudentPortal() {
   const morePage = moreViews.find((item) => item.view === view)
   const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', more: 'More' }[view]
   const backView = morePage ? 'more' : 'home'
+  const hideFooter = ['scores', 'submissions', 'fees', 'profile'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
     {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
       <button className="student-icon-button" type="button" aria-label={morePage ? 'Back to More' : 'Back to home'} onClick={() => navigate(backView)}>
@@ -764,8 +841,8 @@ export default function StudentPortal() {
         </span>
       </button>}
     </header>}
-    <main className="student-main">
-      {view === 'profile' ? <Profile data={data} /> : view === 'homework'
+    <main className={`student-main${hideFooter ? ' student-main-without-footer' : ''}`}>
+      {view === 'profile' ? <Profile resource={resource} /> : view === 'homework'
         ? <StudentHomework key={category} resource={resource} initialFilter={category === 'Pending' ? 'Pending' : 'All'} />
         : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
         : view === 'more' ? <StudentMore onNavigate={navigate} />
@@ -781,6 +858,7 @@ export default function StudentPortal() {
         </>}
       </Resource>}
     </main>
-    <StudentNavigation activeView={morePage ? 'more' : view} showLearn={Boolean(data?.resources.length || libraryLessons.length)} onNavigate={navigate} />
+    {!hideFooter && <StudentNavigation activeView={morePage ? 'more' : view}
+      showLearn={Boolean(data?.resources.length || libraryLessons.length)} onNavigate={navigate} />}
   </div>
 }
