@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
-  Clock3, List, MessageCircle, Search, Star, Volume2, X } from 'lucide-react'
+  Clock3, List, MessageCircle, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -797,7 +797,7 @@ function Profile({ resource }) {
   </section>
 }
 
-export default function StudentPortal() {
+export default function StudentPortal({ darkMode, onToggleTheme }) {
   const resource = useResource('/student/portal')
   const [classSearchOpen, setClassSearchOpen] = useState(false)
   const [classQuery, setClassQuery] = useState('')
@@ -875,13 +875,17 @@ export default function StudentPortal() {
         onClick={() => setClassSearchOpen((open) => !open)}>
         {classSearchOpen ? <X size={21} aria-hidden="true" /> : <Search size={21} aria-hidden="true" />}
       </button>}
-    </header> : <header className="student-top">
-      <button className="student-brand py-2" type="button" onClick={() => navigate('home')}>
+    </header> : <header className="student-top student-brand-top">
+      <button className="student-brand py-2" type="button" aria-label={data?.organization.name ? undefined : 'Student home'} onClick={() => navigate('home')}>
         <BookOpen size={29} className="shrink-0" fill="#43c0bf" color="#077978" aria-hidden="true" />
         <span className="min-w-0">
           {resource.loading ? <StudentNameSkeleton /> : data?.organization.name && <strong className="wrap-anywhere">{data.organization.name}</strong>}
-          <small>Student Portal</small>
         </span>
+      </button>
+      <button className="student-icon-button student-theme-toggle" type="button" aria-label="Dark mode" aria-pressed={darkMode}
+        title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} onClick={onToggleTheme}>
+        <Moon className="student-theme-moon" size={21} fill="currentColor" aria-hidden="true" />
+        <Sun className="student-theme-sun" size={22} fill="currentColor" aria-hidden="true" />
       </button>
       <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
       {view === 'home' && <button className="student-icon-button" type="button" aria-label="Open profile" onClick={() => navigate('profile')}>

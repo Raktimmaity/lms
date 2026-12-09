@@ -1,4 +1,4 @@
-import { Bell, BookA, BookOpen, BookOpenText, CalendarDays, CircleUserRound, ClipboardPenLine, Ellipsis, House } from 'lucide-react'
+import { Bell, BookA, BookOpen, BookOpenText, CalendarDays, CircleUserRound, ClipboardPenLine, Ellipsis, House, Moon, Sun } from 'lucide-react'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import './studentPortal.css'
 
@@ -30,7 +30,7 @@ export function StudentNavigation({ activeView, showLearn, onNavigate }) {
 }
 
 export function StudentNameSkeleton() {
-  return <span aria-hidden="true" className="mb-1 block h-4 w-28 rounded bg-slate-200 motion-safe:animate-pulse" />
+  return <span aria-hidden="true" className="block h-4 w-28 max-w-full rounded bg-slate-200 motion-safe:animate-pulse" />
 }
 
 export function WordOfDaySkeleton() {
@@ -76,13 +76,15 @@ export function StudentDashboardSkeleton() {
   </div>
 }
 
-export default function StudentPortalSkeleton() {
+export default function StudentPortalSkeleton({ darkMode }) {
+  const ThemeIcon = darkMode ? Sun : Moon
   return <div className="student-shell student-home">
     <header className="student-top" aria-hidden="true">
       <div className="student-brand">
         <BookOpen size={29} fill="#43c0bf" color="#077978" />
-        <span><StudentNameSkeleton /><small>Student Portal</small></span>
+        <StudentNameSkeleton />
       </div>
+      <ThemeIcon size={21} fill="currentColor" className={`mx-auto ${darkMode ? 'student-theme-sun' : 'student-theme-moon'}`} />
       <Bell size={22} className="mx-auto" />
       <span className="student-profile-icon mx-auto"><CircleUserRound size={21} /></span>
     </header>

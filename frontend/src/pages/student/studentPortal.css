@@ -30,9 +30,13 @@
     linear-gradient(155deg, #eef4fb, #fbfcff 52%);
 }
 
+.student-brand-top {
+  grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
+}
+
 .student-home .student-top {
   min-height: var(--student-home-header-height);
-  grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
+  grid-template-columns: minmax(0, 1fr) repeat(3, 44px);
   margin-bottom: 0;
   background: transparent;
 }
@@ -59,12 +63,10 @@
   cursor: pointer;
 }
 
-.student-brand strong, .student-brand small {
+.student-brand strong {
   display: block;
   line-height: 1.2;
 }
-
-.student-brand small { color: #48477e; font-size: .72rem; }
 
 .student-icon-button {
   display: grid;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Action, Panel, Resource } from '../components/admin/ui.jsx'
@@ -7,6 +7,7 @@ import NotFoundPage from '../pages/NotFoundPage.jsx'
 import StudentPortalSkeleton from '../pages/student/StudentPortalSkeleton.jsx'
 import { request } from '../services/api.js'
 import { clearSession, homeFor, sessionFailed, sessionLoading, setSession } from '../store/auth.js'
+import '../pages/student/studentTheme.css'
 
 const LoginPage = lazy(() => import('../pages/auth/LoginPage.jsx'))
 const ChangePassword = lazy(() => import('../pages/auth/ChangePassword.jsx'))
@@ -36,6 +37,30 @@ export default function AppRoutes() {
   const dispatch = useDispatch()
   const { pathname } = useLocation()
   const { user, status, organizationCode } = useSelector((state) => state.auth)
+  const isStudentRoute = /^\/student(?:\/|$)/i.test(pathname)
+  const [studentDark, setStudentDark] = useState(() => {
+    try {
+      return localStorage.getItem('lms-student-theme') === 'dark'
+    } catch {
+      return false
+    }
+  })
+  useLayoutEffect(() => {
+    if (!isStudentRoute) return
+    document.documentElement.dataset.studentTheme = studentDark ? 'dark' : 'light'
+    return () => { delete document.documentElement.dataset.studentTheme }
+  }, [isStudentRoute, studentDark])
+
+  function toggleStudentTheme() {
+    const next = !studentDark
+    setStudentDark(next)
+    try {
+      localStorage.setItem('lms-student-theme', next ? 'dark' : 'light')
+    } catch {
+      // The theme still works for the current session.
+    }
+  }
+
   useEffect(() => {
     if (status !== 'loading') return
     const controller = new AbortController()
@@ -48,7 +73,7 @@ export default function AppRoutes() {
     return () => controller.abort()
   }, [dispatch, status])
 
-  const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton />
+  const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton darkMode={studentDark} />
     : <main className="mx-auto max-w-5xl p-4"><Resource resource={{ loading: true }} /></main>
   if (status === 'loading') return loadingPage
   if (status === 'error') return (
@@ -87,7 +112,7 @@ export default function AppRoutes() {
         <Route path="/organization/dashboard" element={<OrganizationDashboard />} />
       </Route>
       <Route element={<RoleGate role="STUDENT" />}>
-        <Route path="/student" element={<StudentPortal />} />
+        <Route path="/student" element={<StudentPortal darkMode={studentDark} onToggleTheme={toggleStudentTheme} />} />
         <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
         <Route path="/student/homework/:homeworkId/practice" element={<StudentPracticeExam />} />
         <Route path="/student/class-tests/:homeworkId" element={<StudentPracticeExam classTest />} />
