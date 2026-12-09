@@ -173,9 +173,6 @@ function WordOfDay() {
           </div>
         ))}
       </dl>
-      {word.online && <p className="border-t border-border pt-2 text-xs text-secondary">
-        Daily word from <a className="underline" href="https://www.merriam-webster.com/word-of-the-day" target="_blank" rel="noreferrer">Merriam-Webster</a>
-      </p>}
     </div>}
   </section>
 }
