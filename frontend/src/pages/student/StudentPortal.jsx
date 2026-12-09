@@ -525,10 +525,19 @@ function ClassesView({ slots, completed, query, subject }) {
   }
   const EmptyIcon = search ? Search : classFilters.find(({ id }) => id === filter).icon
   return <section aria-labelledby="student-classes-title" className="student-classes">
-    <div className="student-class-filters" role="group" aria-label="Class filters">
+    <div className="student-summary-hero student-tone-blue min-h-28">
+      <img src={graduationCapArt} alt="" className="student-classes-hero-art" />
+      <span className="student-more-icon shrink-0"><StatIcon type="exams" /></span>
+      <div className="relative min-w-0">
+        <h2 className="text-sm font-semibold text-blue-50">Scheduled classes</h2>
+        <p className="text-3xl leading-tight font-bold tabular-nums">{slots.length}</p>
+      </div>
+    </div>
+    <div className="student-class-filters" role="group" aria-label="Class filters"
+      style={{ '--class-filter-index': classFilters.findIndex(({ id }) => id === filter), '--class-filter-count': classFilters.length }}>
       {classFilters.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-pressed={filter === id}
         onClick={() => setFilter(id)}>
-        <Icon size={14} aria-hidden="true" /> {label}{id === 'upcoming' && ` (${slots.length})`}
+        <Icon size={16} aria-hidden="true" /> {label}
       </button>)}
     </div>
     {filter === 'monthly' && <label className="student-class-month">
@@ -551,7 +560,7 @@ function ClassesView({ slots, completed, query, subject }) {
               {Boolean(plan.practiceQuestionCount) && <span className="student-class-chapter">Practice available</span>}
             </span>}
           </span>
-          <ChevronRight className="student-class-arrow" size={21} aria-hidden="true" />
+          <span className="student-class-arrow"><ChevronRight size={18} aria-hidden="true" /></span>
         </button>
       }} />
     </div> : <div className="student-class-empty" role="status">
@@ -813,7 +822,6 @@ export default function StudentPortal() {
       <div className={view === 'classes' ? 'student-class-heading' : 'min-w-0'} data-search-open={view === 'classes' && classSearchOpen}>
         <div className="student-page-heading-copy">
           <h1 id={`student-${view}-title`} className="font-bold">{pageTitle}</h1>
-          {view === 'classes' && data && <p className="student-class-count"><CalendarDays size={13} aria-hidden="true" /> {upcomingSlots.length} scheduled</p>}
         </div>
         {view === 'classes' && <div id="student-class-search" className="student-class-search" inert={!classSearchOpen}>
           <input ref={classSearchInput} type="search" aria-label="Search classes" placeholder="Search classes"
