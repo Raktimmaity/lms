@@ -1,11 +1,11 @@
-import { ArrowRight, Check, CirclePlay, Download, ExternalLink, Eye, FolderOpen, ListChecks } from 'lucide-react'
+import { ArrowRight, Check, CirclePlay, ClipboardList, Download, ExternalLink, Eye, FolderOpen, ListChecks } from 'lucide-react'
 import { useState } from 'react'
 import { Action } from '../admin/ui.jsx'
 import { HomeworkFileViewer } from './HomeworkFiles.jsx'
 import FileTypeIcon from './FileTypeIcon.jsx'
 import api from '../../services/api.js'
 
-function StudyMaterial({ file, endpoint }) {
+function StudyMaterial({ file, endpoint, compact }) {
   const [previewing, setPreviewing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
@@ -29,17 +29,19 @@ function StudyMaterial({ file, endpoint }) {
     }
   }
 
-  return <li className="rounded-xl border border-border bg-white p-2">
-    <div className="flex flex-wrap items-center gap-2">
+  return <li className={compact ? 'rounded-lg border border-border bg-slate-50 p-1.5' : 'rounded-xl border border-border bg-white p-2'}>
+    <div className={`flex flex-wrap items-center ${compact ? 'gap-1' : 'gap-2'}`}>
       <button type="button" onClick={() => setPreviewing(true)} aria-haspopup="dialog" aria-label={`Preview ${file.name}`}
-        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm text-primary-dark hover:bg-primary-light">
+        className={`flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left hover:bg-primary-light ${compact ? 'text-xs text-heading' : 'text-sm text-primary-dark'}`}>
         <FileTypeIcon file={file} />
         <span className="min-w-0 flex-1 font-semibold wrap-anywhere">{file.name}</span>
-        <Eye size={18} className="shrink-0" aria-hidden="true" />
-        <span className="hidden text-xs font-semibold sm:inline">Preview</span>
+        <Eye size={compact ? 15 : 18} className="shrink-0 text-primary-dark" aria-hidden="true" />
+        <span className={compact ? 'hidden text-xs font-semibold text-primary-dark min-[420px]:inline' : 'hidden text-xs font-semibold sm:inline'}>Preview</span>
       </button>
       <button type="button" onClick={download} disabled={downloading} aria-label={`Download ${file.name}`}
-        className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 text-sm font-semibold text-primary-dark hover:bg-primary-light disabled:opacity-60">
+        className={compact
+          ? 'inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-blue-700 px-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60'
+          : 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 text-sm font-semibold text-primary-dark hover:bg-primary-light disabled:opacity-60'}>
         <Download size={16} aria-hidden="true" />
         {downloading ? 'Downloading…' : 'Download'}
       </button>
@@ -77,16 +79,16 @@ function PracticeAnswer({ question, number }) {
   </article>
 }
 
-function ContentHeading({ icon: Icon, inline, children }) {
-  return <h3 className={inline ? 'flex items-center gap-2.5 text-base font-bold' : 'font-semibold'}>
-    {inline && <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-light text-primary-dark">
-      <Icon size={18} aria-hidden="true" />
+function ContentHeading({ icon: Icon, inline, compact, children }) {
+  return <h3 className={compact ? 'flex items-center gap-2 text-sm font-bold' : inline ? 'flex items-center gap-2.5 text-base font-bold' : 'font-semibold'}>
+    {inline && <span className={`grid shrink-0 place-items-center ${compact ? 'size-8 rounded-full bg-blue-800 text-white' : 'size-9 rounded-xl bg-primary-light text-primary-dark'}`}>
+      <Icon size={compact ? 17 : 18} aria-hidden="true" />
     </span>}
     {children}
   </h3>
 }
 
-export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false }) {
+export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false, compact = false }) {
   const { materials = [], videos = [], questions = [] } = plan
   const [expanded, setExpanded] = useState(false)
   const showPracticeAnswers = showAnswers && questions.length > 0
@@ -94,14 +96,19 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
   const canStartPractice = Boolean(practicePath && questionCount > 0)
   if (!materials.length && !videos.length && !showPracticeAnswers && !canStartPractice) return null
 
-  const sectionClass = inline ? 'space-y-4 rounded-2xl border border-border bg-white p-4 sm:p-5' : 'space-y-2'
+  const sectionClass = compact ? 'space-y-2 rounded-2xl border border-border bg-white p-3 shadow-sm'
+    : inline ? 'space-y-4 rounded-2xl border border-border bg-white p-4 sm:p-5' : 'space-y-2'
   const sections = <>
     {materials.length > 0 && <section className={sectionClass}>
-      <ContentHeading icon={FolderOpen} inline={inline}>Study materials</ContentHeading>
-      <ul className="space-y-2">{materials.map((file) => <StudyMaterial key={file._id} file={file} endpoint={materialEndpoint} />)}</ul>
+      <ContentHeading icon={FolderOpen} inline={inline} compact={compact}>Study materials
+        {compact && <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[.65rem] font-medium text-slate-600">
+          {materials.length} {materials.length === 1 ? 'file' : 'files'}
+        </span>}
+      </ContentHeading>
+      <ul className="space-y-2">{materials.map((file) => <StudyMaterial key={file._id} file={file} endpoint={materialEndpoint} compact={compact} />)}</ul>
     </section>}
     {videos.length > 0 && <section className={sectionClass}>
-      <ContentHeading icon={CirclePlay} inline={inline}>Video lectures</ContentHeading>
+      <ContentHeading icon={CirclePlay} inline={inline} compact={compact}>Video lectures</ContentHeading>
       {videos.map(({ _id, title, videoId }) => <div key={_id} className={inline ? 'overflow-hidden rounded-xl border border-border' : 'space-y-2'}>
         <div className={inline ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-background px-3 py-2.5' : 'space-y-1'}>
           <h4 className="min-w-0 font-semibold wrap-anywhere">{title}</h4>
@@ -118,11 +125,16 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
       <ContentHeading icon={ListChecks} inline={inline}>Practice questions</ContentHeading>
       {questions.map((question, index) => <PracticeAnswer key={question._id} question={question} number={index + 1} />)}
     </section>}
-    {canStartPractice && <section className={sectionClass}>
-      <ContentHeading icon={ListChecks} inline={inline}>Practice exam</ContentHeading>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-secondary">{questionCount} {questionCount === 1 ? 'question' : 'questions'}</p>
-        <Action to={practicePath}>Start Now <ArrowRight size={16} aria-hidden="true" /></Action>
+    {canStartPractice && <section className={compact ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-2xl border border-border bg-white p-3 shadow-sm' : sectionClass}>
+      <ContentHeading icon={ListChecks} inline={inline} compact={compact}>{compact ? 'Practice' : 'Practice exam'}</ContentHeading>
+      <div className={compact ? 'contents' : 'flex flex-wrap items-center justify-between gap-2'}>
+        <p className={compact ? 'col-start-1 row-start-2 flex items-center gap-1.5 text-xs text-secondary' : 'text-sm text-secondary'}>
+          {compact && <ClipboardList size={14} className="shrink-0 text-blue-800" aria-hidden="true" />}
+          <span>{questionCount} {questionCount === 1 ? 'question' : 'questions'}</span>
+        </p>
+        <Action to={practicePath} {...(compact ? {
+          className: 'col-start-2 row-span-2 row-start-1 inline-flex min-h-9 items-center gap-1.5 self-center rounded-lg bg-linear-to-r from-blue-700 to-violet-700 px-3 text-xs font-semibold text-white shadow-sm',
+        } : {})}>Start Now <ArrowRight size={16} aria-hidden="true" /></Action>
       </div>
     </section>}
   </>

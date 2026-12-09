@@ -90,7 +90,7 @@ router.get('/portal', async (req, _res, next) => {
     }).select('enrollmentId billingMonth amountPaise').lean() : [],
     classes.length ? LessonPlan.find({
       organizationId, batchId: { $in: classes.map(({ _id }) => _id) },
-      $or: [{ date: { $gte: today } }, ...lessonContentDetails.split(' ').map((field) => ({
+      $or: [{ date: { $gte: today } }, { completedAt: { $ne: null } }, ...lessonContentDetails.split(' ').map((field) => ({
         [`${field}.0`]: { $exists: true },
       }))],
     }).select(`${planDetails} ${lessonContentDetails}`).sort({ date: 1, startTime: 1 }).lean() : [],
@@ -124,11 +124,13 @@ router.get('/portal', async (req, _res, next) => {
     history: fees.flatMap(({ feeHistory }) => feeHistory).sort((a, b) => b.billingMonth.localeCompare(a.billingMonth)),
   } : null
 
-  const byClass = Map.groupBy(plans.map(studentLessonSummary), ({ batchId }) => String(batchId))
+  const lessonSummaries = plans.map(studentLessonSummary)
+  const byClass = Map.groupBy(lessonSummaries, ({ batchId }) => String(batchId))
   const visibleClasses = classes.map((batch) => ({
     _id: batch._id, name: batch.name, type: batch.type, classTypeName: batch.classTypeName, schedule: batch.schedule,
     lessonPlans: (byClass.get(String(batch._id)) ?? []).filter((plan) =>
-      plan.materials.length || plan.videos?.length || plan.practiceQuestionCount || scheduledSlot(batch, plan.date, plan.startTime)),
+      plan.materials.length || plan.videos?.length || plan.practiceQuestionCount ||
+      (plan.date >= today && scheduledSlot(batch, plan.date, plan.startTime))),
   }))
   const upcoming = upcomingSpecial ?? upcomingClasses[0] ?? null
   const lessonFor = (slot) => byClass.get(String(slot.batchId))?.find(({ date, startTime }) =>
@@ -136,6 +138,10 @@ router.get('/portal', async (req, _res, next) => {
   const upcomingSlots = upcomingClasses.map((slot) => ({ ...slot, lessonPlanId: lessonFor(slot)?._id }))
   const homeUpcoming = upcoming ? { ...upcoming, lessonPlan: lessonFor(upcoming) } : null
   const classNames = new Map(classes.map(({ _id, name }) => [String(_id), name]))
+  const completedClasses = lessonSummaries.filter(({ completedAt }) => completedAt).map((plan) => ({
+    batchId: plan.batchId, name: classNames.get(String(plan.batchId)), date: plan.date,
+    startTime: plan.startTime, endTime: plan.endTime, lessonPlan: plan,
+  }))
   const submissions = homework.length ? await HomeworkSubmission.find({
     organizationId, studentId: student._id, homeworkId: { $in: homework.map(({ _id }) => _id) },
   }).select('homeworkId file remarks reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').lean() : []
@@ -144,7 +150,7 @@ router.get('/portal', async (req, _res, next) => {
   res.json(new ApiResponse('Student portal retrieved', {
     student: { name: student.name, classNames: enrolledClasses.map(({ name }) => name) },
     organization: { name: organization.name, primarySubject: organization.primarySubject || 'English' },
-    upcoming: homeUpcoming, upcomingClasses: upcomingSlots, classes: visibleClasses,
+    upcoming: homeUpcoming, upcomingClasses: upcomingSlots, completedClasses, classes: visibleClasses,
     resources, fees: feeSummary,
     homework: homework.map((item) => ({
       ...publicHomework(item), className: classNames.get(String(item.batchId)),

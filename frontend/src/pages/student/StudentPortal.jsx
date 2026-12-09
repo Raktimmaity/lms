@@ -1,12 +1,13 @@
-import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, ChevronRight, CircleUserRound, ClipboardPenLine, Ellipsis, Trophy,
-  Clock3, GraduationCap, House, Languages, Leaf, LogOut, Volume2, WalletCards } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine, Ellipsis, Trophy,
+  Clock3, GraduationCap, House, Languages, Leaf, List, LogOut, MessageCircle, Search, Star, Volume2, WalletCards, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Resource } from '../../components/admin/ui.jsx'
 import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import { testSchedule } from '../../components/common/classTest.js'
-import LessonSummary, { LessonCompletionBadge, LessonDate } from '../../components/common/LessonSummary.jsx'
+import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import { pretty } from '../../components/admin/options.js'
@@ -15,6 +16,8 @@ import { signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
 import { categories } from './categories.js'
 import { homeworkStatus, homeworkToday } from './homeworkStatus.js'
+import graduationCapArt from './art/graduation-cap.png'
+import studyingArt from './art/studying.png'
 import './studentPortal.css'
 
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
@@ -57,33 +60,34 @@ function Greeting({ student, subject }) {
   const daypart = hours < 12 ? 'morning' : hours < 17 ? 'afternoon' : 'evening'
   return <section className="student-greeting">
     <div>
-      <h1 className="text-xl leading-tight font-bold tracking-tight wrap-anywhere min-[390px]:text-[1.5rem]">
-        Good {daypart}, {student.name.split(' ')[0]}!
+      <h1 className="text-[clamp(1.25rem,5.5vw,1.75rem)] leading-tight font-bold tracking-tight wrap-anywhere">
+        Good {daypart},<br /> <span className="font-extrabold text-4xl">{student.name.split(' ')[0]}</span>!
       </h1>
-      <p className="mt-1 text-sm text-indigo-950 wrap-anywhere">Let’s work on {subject} today.</p>
+      <p className="mt-1 text-xs text-slate-600 wrap-anywhere">Let’s work on {subject} today.</p>
     </div>
-    <div className="student-greeting-art" aria-hidden="true">
-      <Leaf className="student-leaf student-leaf-one" /><Leaf className="student-leaf student-leaf-two" />
-      <span className="student-plant-pot" /><span className="student-art-book">{subject}</span>
-    </div>
+    <img className="student-greeting-art" src={studyingArt} alt="" />
   </section>
 }
 
 function Upcoming({ slot, onOpen }) {
   const plan = slot.lessonPlan
-  return <button type="button" aria-haspopup="dialog" onClick={onOpen} className="student-upcoming">
-    <GraduationCap className="student-upcoming-art" fill="currentColor" aria-hidden="true" />
+  return <section className="student-upcoming" aria-label="Upcoming class">
+    <img className="student-upcoming-art" src={graduationCapArt} alt="" />
     <span className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
     <strong className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
       {plan?.title ?? 'Lesson plan pending'}
     </strong>
-    {plan && <span className="mt-2 block space-y-1 text-xs wrap-anywhere min-[390px]:text-sm">
-      <span className="block"><b>Chapter</b> {plan.chapter}</span>
-      <span className="block"><b>Topic</b> {plan.topic}</span>
-    </span>}
-    <span className="mt-2 block text-xs min-[390px]:text-sm"><LessonDate value={slot.date} /> · {formatSlot(slot)}</span>
-    <span className="student-upcoming-arrow"><ChevronRight size={22} aria-hidden="true" /></span>
-  </button>
+    {plan && <p className="mt-1 text-xs wrap-anywhere">{plan.chapter} · Topic: {plan.topic}</p>}
+    <div className="mt-1 flex items-center justify-between gap-2">
+      <p className="flex items-center gap-1.5 text-xs wrap-anywhere">
+        <CalendarDays size={14} className="shrink-0 text-blue-200" aria-hidden="true" />
+        <span><LessonDate value={slot.date} /> · {formatSlot(slot)}</span>
+      </p>
+      <button type="button" aria-haspopup="dialog" onClick={onOpen} className="student-upcoming-view">
+        <span>View <ArrowRight size={14} aria-hidden="true" /></span>
+      </button>
+    </div>
+  </section>
 }
 
 function Explore({ groups, onOpen, subject }) {
@@ -126,35 +130,35 @@ function WordOfDay() {
     window.speechSynthesis.speak(speech)
   }
 
-  return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-3xl border border-emerald-100 bg-white shadow-sm">
-    <div className="relative isolate overflow-hidden bg-linear-to-br from-emerald-50 via-teal-50 to-cyan-50 p-4 sm:p-5">
+  return <section aria-labelledby="student-daily-word" className="overflow-hidden rounded-2xl border border-teal-200 bg-white shadow-sm">
+    <div className="relative isolate overflow-hidden bg-linear-to-br from-emerald-50 via-teal-50 to-teal-100 p-3">
       <div aria-hidden="true" className="pointer-events-none absolute -z-10 inset-y-0 right-0 w-44 text-emerald-700 sm:w-52">
         <BookOpen strokeWidth={0.9} className="absolute -right-6 -bottom-9 size-37 -rotate-12 opacity-[.13]" />
         <Languages strokeWidth={1.1} className="absolute top-2 right-20 size-14 rotate-12 opacity-[.11]" />
       </div>
-      <div className="space-y-3">
+      <div className="space-y-1.5">
         <h2 id="student-daily-word" className="flex items-center gap-2 text-sm font-semibold text-emerald-950">
           <Leaf size={17} className="text-emerald-700" aria-hidden="true" /> Word of the Day
         </h2>
         {word ? <>
           <div className="flex items-center justify-between gap-3">
-            <h3 className="min-w-0 text-3xl leading-tight font-bold tracking-tight text-emerald-950 wrap-anywhere">{word.word}</h3>
+            <h3 className="min-w-0 text-2xl leading-tight font-bold tracking-tight text-teal-950 wrap-anywhere">{word.word}</h3>
             <button type="button" onClick={readAloud} aria-label={`Pronounce ${word.word}`}
               className="grid size-11 shrink-0 place-items-center rounded-full bg-emerald-800 text-white shadow-sm transition-colors hover:bg-emerald-900">
               <Volume2 size={20} aria-hidden="true" />
             </button>
           </div>
-          <p className="text-sm leading-relaxed text-slate-700 wrap-anywhere">{word.definition}</p>
+          <p className="text-xs leading-relaxed text-slate-700 wrap-anywhere">{word.definition}</p>
           {speechError && <p role="status" className="text-xs text-secondary">{speechError}</p>}
         </> : resource.error ? <button type="button" onClick={resource.retry} className="min-h-11 text-sm font-semibold text-emerald-900 underline">
           Retry loading the daily word
         </button> : <p role="status" className="text-sm text-secondary">Loading today’s word…</p>}
       </div>
     </div>
-    {word && <div className="space-y-3 p-4 sm:p-5">
-      <dl className="grid grid-cols-2 gap-2.5 text-sm">
+    {word && <div className="p-3">
+      <dl className="grid grid-cols-2 gap-2 text-xs">
         {[['Bengali', 'bn', word.bengali], ['Hindi', 'hi', word.hindi]].map(([label, lang, meaning]) => (
-          <div key={lang} className="min-w-0 rounded-2xl bg-slate-50 p-3">
+          <div key={lang} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-2">
             <dt className="text-xs font-semibold text-secondary">{label}</dt>
             <dd lang={lang} className="mt-1 leading-relaxed font-medium wrap-anywhere">{meaning}</dd>
           </div>
@@ -227,6 +231,19 @@ function DashboardClassTests({ tests }) {
   </section>
 }
 
+const statIconPaths = {
+  homework: 'M9 2h6v2h3a2 2 0 0 1 2 2v3l-6 6-1 4 4-1 3-3v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3V2Zm-2 8v2h6v-2H7Zm0 5v2h4v-2H7Zm8 2 .5-1.8L21 9.7l1.4 1.4-5.5 5.5-1.9.4Z',
+  fees: 'M5 3h13a2 2 0 0 1 2 2v1H5a1 1 0 0 0 0 2h15a2 2 0 0 1 2 2v2h-5a3 3 0 0 0 0 6h5v1a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm12 11h5v2h-5a1 1 0 0 1 0-2Z',
+  score: 'M6 2h12v2h4v3a5 5 0 0 1-5.5 5 6 6 0 0 1-3.5 2.9V18h2a2 2 0 0 1 2 2v2H7v-2a2 2 0 0 1 2-2h2v-3.1A6 6 0 0 1 7.5 12 5 5 0 0 1 2 7V4h4V2ZM4 6v1a3 3 0 0 0 2.5 3A6 6 0 0 1 6 7.5V6H4Zm14 0v1.5a6 6 0 0 1-.5 2.5A3 3 0 0 0 20 7V6h-2Z',
+  exams: 'M7 2h2v3h6V2h2v3h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2V2ZM5 9v2h14V9H5Zm2 5v2h2v-2H7Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-8 4v2h2v-2H7Zm4 0v2h2v-2h-2Z',
+}
+
+function StatIcon({ type }) {
+  return <svg className="student-stat-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path fillRule="evenodd" d={statIconPaths[type]} />
+  </svg>
+}
+
 function Home({ data, groups, onNavigate, onLearn, subject }) {
   const [showUpcoming, setShowUpcoming] = useState(false)
   const assignments = data.homework ?? []
@@ -242,34 +259,34 @@ function Home({ data, groups, onNavigate, onLearn, subject }) {
     <Greeting student={data.student} subject={subject} />
     {data.upcoming && <Upcoming slot={data.upcoming} onOpen={() => setShowUpcoming(true)} />}
     {showUpcoming && data.upcoming &&
-      <UpcomingClassDetails slot={data.upcoming} fromHome onClose={() => setShowUpcoming(false)} />}
-    <div className="student-stats flex flex-wrap gap-2">
+      <UpcomingClassDetails slot={data.upcoming} subject={subject} fromHome onClose={() => setShowUpcoming(false)} />}
+    <div className="student-stats">
       <button type="button" onClick={() => onNavigate('homework', 'Pending')} className="student-quick-tile student-tone-pink">
-        <ClipboardPenLine size={24} aria-hidden="true" />
+        <StatIcon type="homework" />
         <span className="text-xs font-semibold">Homework</span>
-        <strong className="text-sm text-pink-800">{homeworkCount} pending</strong>
+        <strong>{homeworkCount} pending</strong>
       </button>
-      <button type="button" disabled={!data.fees} onClick={() => onNavigate('fees')} className="student-quick-tile">
-        <WalletCards size={24} aria-hidden="true" />
+      <button type="button" disabled={!data.fees} onClick={() => onNavigate('fees')} className="student-quick-tile student-tone-green">
+        <StatIcon type="fees" />
         <span className="text-xs font-semibold">Fees</span>
-        <strong className="text-sm text-emerald-800">{data.fees?.pendingFees ? `${money.format(data.fees.pendingFees)} due`
+        <strong>{data.fees?.pendingFees ? `${money.format(data.fees.pendingFees)} due`
           : data.fees ? 'Up to date' : 'No fees'}</strong>
       </button>
       {recentTest ? <Link to={`/student/class-tests/${recentTest._id}`} className="student-quick-tile student-tone-purple">
-        <Trophy size={24} aria-hidden="true" />
+        <StatIcon type="score" />
         <span className="text-xs font-semibold">Recent Exam Score</span>
-        <strong className="text-sm text-violet-900">{score.score} / {score.total}</strong>
-        {score.pendingGrading > 0 && <span className="text-xs text-secondary">Awaiting written marks</span>}
+        <strong>{score.score} / {score.total}</strong>
+        {score.pendingGrading > 0 && <span>Awaiting written marks</span>}
       </Link> : <div className="student-quick-tile student-tone-purple">
-        <Trophy size={24} aria-hidden="true" />
+        <StatIcon type="score" />
         <span className="text-xs font-semibold">Recent Exam Score</span>
-        <span className="text-xs text-secondary">No exams taken yet</span>
+        <span>No exams taken yet</span>
       </div>}
       <div className="student-quick-tile student-tone-blue">
-        <CalendarDays size={24} aria-hidden="true" />
+        <StatIcon type="exams" />
         <span className="text-xs font-semibold">Upcoming Exams</span>
-        <strong className="text-sm text-blue-900">{upcomingTests} scheduled</strong>
-        {openTests > 0 && <span className="text-xs font-semibold text-blue-800">{openTests} open now</span>}
+        <strong>{upcomingTests} scheduled</strong>
+        {openTests > 0 && <span>{openTests} open now</span>}
       </div>
     </div>
     <WordOfDay />
@@ -305,7 +322,9 @@ function LearningView({ resources, lessons, category, subject }) {
   </section>
 }
 
-function UpcomingClassDetails({ slot, onClose, fromHome = false }) {
+const weekdayLabel = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' })
+
+function UpcomingClassDetails({ slot, subject, onClose, fromHome = false }) {
   const dialog = useRef(null)
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
@@ -313,6 +332,12 @@ function UpcomingClassDetails({ slot, onClose, fromHome = false }) {
 
   const plan = slot.lessonPlan
   const title = plan?.title || slot.name
+  const discussionItems = plan?.discussion?.split(/[,\n]+/).map((item) => item.trim()).filter(Boolean) ?? []
+  const classDate = new Date(`${slot.date}T00:00:00Z`)
+  const daysUntil = (classDate - new Date(`${homeworkToday()}T00:00:00Z`)) / 86_400_000
+  const status = plan?.completedAt ? 'Completed' : daysUntil < 0 ? 'Past class' : 'Scheduled'
+  const classDuration = (Date.parse(`${slot.date}T${slot.endTime}:00Z`) - Date.parse(`${slot.date}T${slot.startTime}:00Z`)) / 60_000
+  const durationLabel = classDuration % 60 === 0 ? `${classDuration / 60} hr` : `${classDuration} min`
   function close() {
     dialog.current.close()
     onClose()
@@ -321,84 +346,168 @@ function UpcomingClassDetails({ slot, onClose, fromHome = false }) {
   return <dialog ref={dialog} aria-labelledby="student-class-details-title" onClose={(event) => {
     if (event.target === event.currentTarget) onClose()
   }} className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
-    <div className="student-shell">
+    <div className="student-shell student-class-details-shell">
       <header className="student-top student-page-top sticky top-0 z-10">
         <button type="button" className="student-icon-button" aria-label={fromHome ? 'Back to dashboard' : 'Back to upcoming classes'} onClick={close}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
-        <h2 id="student-class-details-title" className="font-bold">Class details</h2>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <h2 id="student-class-details-title" className="font-bold">Class details</h2>
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[.68rem] font-semibold text-emerald-900 ring-1 ring-emerald-300 ring-inset">
+            <span className="size-1.5 rounded-full bg-current" aria-hidden="true" /> {status}
+          </span>
+        </div>
       </header>
-      <div className="space-y-4 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] min-[420px]:px-4">
-        <section className="space-y-4 rounded-3xl border border-blue-100 bg-linear-to-br from-blue-50 via-white to-indigo-50 p-4 shadow-sm min-[420px]:p-5">
-          <div className="flex items-start gap-3">
-            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-100 text-blue-800">
-              <GraduationCap size={23} aria-hidden="true" />
+      <div className="space-y-2.5 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <section className="space-y-2.5 rounded-2xl border-t-3 border-blue-700 bg-white p-3 shadow-sm">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-linear-to-br from-sky-600 to-indigo-700 text-white shadow-sm">
+              <GraduationCap size={21} aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h3 className="text-xl leading-tight font-bold tracking-tight wrap-anywhere min-[420px]:text-2xl">{title}</h3>
-              {plan?.completedAt && <div className="mt-2"><LessonCompletionBadge /></div>}
+              <h3 className="text-lg leading-tight font-bold tracking-tight wrap-anywhere">{title}</h3>
+              <p className="mt-0.5 text-xs text-slate-600 wrap-anywhere">{subject}{plan?.chapter && ` · ${plan.chapter}`}</p>
             </div>
           </div>
-          <dl className="grid grid-cols-2 gap-2 text-sm">
-            <div className="min-w-0 rounded-xl border border-blue-100 bg-white/80 p-2.5">
+          <dl className="grid grid-cols-2 gap-2 text-xs">
+            <div className="min-w-0 rounded-lg border border-sky-200 bg-sky-100/60 p-2">
               <dt className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
                 <CalendarDays size={15} className="text-blue-700" aria-hidden="true" /> Date
               </dt>
-              <dd className="mt-1 leading-tight font-semibold"><LessonDate value={slot.date} /></dd>
+              <dd className="mt-1 flex flex-wrap items-center gap-1 font-semibold"><LessonDate value={slot.date} />
+                <span className="rounded-full bg-blue-800 px-1.5 py-0.5 text-[.65rem] text-white">{weekdayLabel.format(classDate)}</span>
+              </dd>
             </div>
-            <div className="min-w-0 rounded-xl border border-blue-100 bg-white/80 p-2.5">
+            <div className="min-w-0 rounded-lg border border-indigo-200 bg-indigo-100/60 p-2">
               <dt className="flex items-center gap-1.5 text-xs font-semibold text-secondary">
                 <Clock3 size={15} className="text-blue-700" aria-hidden="true" /> Time
               </dt>
-              <dd className="mt-1 leading-tight font-semibold">{classHours(slot)}</dd>
+              <dd className="mt-1 flex flex-wrap items-center gap-1 leading-tight font-semibold">
+                <span>{classHours(slot)}</span>
+                {classDuration > 0 && <span className="rounded-full bg-indigo-800 px-1.5 py-0.5 text-[.65rem] text-white">{durationLabel}</span>}
+              </dd>
             </div>
           </dl>
+          {status === 'Scheduled' && <p className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200 ring-inset">
+            <span className="size-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+            {daysUntil === 0 ? 'Starts today' : `Starts in ${daysUntil} ${daysUntil === 1 ? 'day' : 'days'}`}
+          </p>}
         </section>
         {plan ? <>
-          <section className="student-panel space-y-3">
-            <h3 className="flex items-center gap-2 font-bold">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-800">
-                <BookOpenText size={18} aria-hidden="true" />
-              </span>
-              Lesson overview
-            </h3>
-            <dl className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm">
-              <div className="min-w-0">
-                <dt className="text-xs font-semibold text-secondary">Chapter</dt>
-                <dd className="mt-1 font-medium wrap-anywhere">{plan.chapter}</dd>
+          <details open className="student-panel group">
+            <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
+              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><BookOpenText size={17} aria-hidden="true" /></span>
+              Lesson overview <ChevronRight size={17} className="ml-auto text-slate-500 group-open:-rotate-90" aria-hidden="true" />
+            </summary>
+            <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+              <div className="min-w-0 rounded-lg bg-sky-50 p-2">
+                <dt className="flex items-center gap-1 text-sky-900"><BookOpen size={13} aria-hidden="true" /> Chapter</dt>
+                <dd className="mt-0.5 font-semibold wrap-anywhere">{plan.chapter}</dd>
               </div>
-              <div className="min-w-0">
-                <dt className="text-xs font-semibold text-secondary">Topic</dt>
-                <dd className="mt-1 font-medium wrap-anywhere">{plan.topic}</dd>
+              <div className="min-w-0 rounded-lg bg-violet-50 p-2">
+                <dt className="flex items-center gap-1 text-violet-900"><List size={13} aria-hidden="true" /> Topic</dt>
+                <dd className="mt-0.5 font-semibold wrap-anywhere">{plan.topic}</dd>
               </div>
             </dl>
-            <div className="space-y-1 border-t border-blue-100 pt-3">
-              <h4 className="text-sm font-bold">Discussion</h4>
-              <p className="text-sm leading-6 whitespace-pre-wrap wrap-anywhere">{plan.discussion}</p>
-            </div>
-          </section>
+            {discussionItems.length > 0 && <div className="mt-2 space-y-1">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold"><MessageCircle size={14} aria-hidden="true" /> Discussion</h3>
+              <ul className="list-disc space-y-0.5 pl-5 text-xs leading-relaxed wrap-anywhere marker:text-blue-800">
+                {discussionItems.map((item, index) => <li key={index}>{item}</li>)}
+              </ul>
+            </div>}
+          </details>
           <LessonContent plan={plan} materialEndpoint={`/student/lesson-plans/${plan._id}/materials`}
-            practicePath={`/student/practice/${plan._id}?from=${fromHome ? 'home' : 'classes'}`} inline />
+            practicePath={`/student/practice/${plan._id}?from=${fromHome ? 'home' : 'classes'}`} inline compact />
         </> : <p className="student-panel text-sm text-secondary">No lesson plan has been added for this class yet.</p>}
       </div>
     </div>
   </dialog>
 }
 
-function ClassesView({ slots }) {
+const classFilters = [
+  { id: 'upcoming', label: 'All Upcoming', icon: CalendarDays },
+  { id: 'starred', label: 'Starred', icon: Star },
+  { id: 'completed', label: 'Completed', icon: Check },
+  { id: 'monthly', label: 'Monthly View', icon: CalendarDays },
+]
+
+function classSlotKey(slot) {
+  return `${slot.batchId}-${slot.date}-${slot.startTime}`
+}
+
+function ClassesView({ slots, completed, query, subject }) {
   const [selected, setSelected] = useState(null)
-  return <section aria-labelledby="student-classes-title">
-    {slots.length ? <CalendarTimeline items={slots} label="Upcoming classes by date"
-      getKey={(slot) => `${slot.batchId}-${slot.date}-${slot.startTime}`}
-      renderItem={(slot) => <button type="button" aria-haspopup="dialog" onClick={() => setSelected(slot)}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-3 text-left hover:bg-primary-light/30 focus-visible:-outline-offset-2">
-        <span className="min-w-0">
-          <span className="block font-bold wrap-anywhere">{slot.lessonPlan?.title || slot.name}</span>
-          <span className="mt-1 block text-xs font-medium text-secondary">{classHours(slot)}</span>
-        </span>
-        <ChevronRight size={20} className="shrink-0 text-primary" aria-hidden="true" />
-      </button>} /> : <p className="student-panel text-sm text-secondary">No upcoming classes scheduled.</p>}
-    {selected && <UpcomingClassDetails slot={selected} onClose={() => setSelected(null)} />}
+  const [filter, setFilter] = useState('upcoming')
+  const [month, setMonth] = useState(() => homeworkToday().slice(0, 7))
+  const userId = useSelector((state) => state.auth.user?._id)
+  const storageKey = `lms-starred-classes:${userId}`
+  const [starred] = useState(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(storageKey))
+      return new Set(Array.isArray(stored) ? stored : [])
+    } catch {
+      return new Set()
+    }
+  })
+
+  const history = [...new Map([...slots, ...completed].map((slot) => [classSlotKey(slot), slot])).values()]
+  const filterItems = {
+    upcoming: slots,
+    starred: history.filter((slot) => starred.has(classSlotKey(slot))),
+    completed,
+    monthly: history.filter((slot) => slot.date.startsWith(`${month}-`)),
+  }
+  const search = query.trim().toLowerCase()
+  const items = filterItems[filter].filter(({ name, lessonPlan: plan }) =>
+    !search || [name, plan?.title, plan?.topic, plan?.chapter].some((value) => value?.toLowerCase().includes(search)))
+  const emptyMessages = {
+    upcoming: 'No upcoming classes scheduled.', starred: 'No starred classes.',
+    completed: 'No completed classes yet.', monthly: 'No classes available for this month.',
+  }
+  const EmptyIcon = search ? Search : classFilters.find(({ id }) => id === filter).icon
+  return <section aria-labelledby="student-classes-title" className="student-classes">
+    <div className="student-class-filters" role="group" aria-label="Class filters">
+      {classFilters.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-pressed={filter === id}
+        onClick={() => setFilter(id)}>
+        <Icon size={14} aria-hidden="true" /> {label}{id === 'upcoming' && ` (${slots.length})`}
+      </button>)}
+    </div>
+    {filter === 'monthly' && <label className="student-class-month">
+      Month <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+    </label>}
+    {items.length ? <div className="student-class-timeline">
+      <CalendarTimeline items={items} label="Classes by date" getKey={classSlotKey} renderItem={(slot) => {
+        const plan = slot.lessonPlan
+        const title = plan?.title || slot.name
+        return <button type="button" className="student-class-card" aria-haspopup="dialog" onClick={() => setSelected(slot)}>
+          <span className="min-w-0">
+            <span className="student-class-card-head">
+              <strong>{title}</strong>
+              {plan?.chapter && <span className="student-class-chapter">{plan.chapter}</span>}
+            </span>
+            <span className="student-class-hours"><Clock3 size={14} aria-hidden="true" /> {classHours(slot)}</span>
+            {plan?.topic && <span className="student-class-topic"><b>Topic</b> {plan.topic}</span>}
+            {Boolean(plan?.materials?.length || plan?.practiceQuestionCount) && <span className="mt-1.5 flex flex-wrap gap-1">
+              {Boolean(plan.materials?.length) && <span className="student-class-chapter">Materials attached</span>}
+              {Boolean(plan.practiceQuestionCount) && <span className="student-class-chapter">Practice available</span>}
+            </span>}
+          </span>
+          <ChevronRight className="student-class-arrow" size={21} aria-hidden="true" />
+        </button>
+      }} />
+    </div> : <div className="student-class-empty" role="status">
+      <div key={filter} className="student-class-empty-art" aria-hidden="true">
+        <svg viewBox="0 0 88 64" fill="none">
+          <circle cx="44" cy="32" r="26" fill="#efedff" />
+          <circle cx="44" cy="32" r="31" stroke="#dcd7ff" stroke-dasharray="3 5" />
+          <circle cx="10" cy="22" r="2" fill="#c4b8fa" />
+          <circle cx="77" cy="45" r="3" fill="#d4c9ff" />
+        </svg>
+        <EmptyIcon className="student-class-empty-icon" size={26} />
+      </div>
+      <p>{search ? 'No classes match your search.' : emptyMessages[filter]}</p>
+    </div>}
+    {selected && <UpcomingClassDetails slot={selected} subject={subject} onClose={() => setSelected(null)} />}
   </section>
 }
 
@@ -508,9 +617,15 @@ function Profile({ data }) {
 
 export default function StudentPortal() {
   const resource = useResource('/student/portal')
+  const [classSearchOpen, setClassSearchOpen] = useState(false)
+  const [classQuery, setClassQuery] = useState('')
+  const classSearchInput = useRef(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
+  useEffect(() => {
+    if (view === 'classes' && classSearchOpen) classSearchInput.current?.focus({ preventScroll: true })
+  }, [view, classSearchOpen])
   const selection = searchParams.get('category')
   const category = (view === 'learn' && Object.hasOwn(categories, selection))
     || (view === 'homework' && selection === 'Pending') ? selection : ''
@@ -534,6 +649,10 @@ export default function StudentPortal() {
   ]
 
   function navigate(next, nextCategory = '') {
+    if (next !== 'classes') {
+      setClassSearchOpen(false)
+      setClassQuery('')
+    }
     const params = new URLSearchParams(searchParams)
     if (next === 'home') params.delete('view')
     else params.set('view', next)
@@ -546,18 +665,36 @@ export default function StudentPortal() {
   const morePage = moreViews.find((item) => item.view === view)
   const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', more: 'More' }[view]
   const backView = morePage ? 'more' : 'home'
-  return <div className="student-shell">
-    {pageTitle ? <header className="student-top student-page-top">
+  return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
+    {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
       <button className="student-icon-button" type="button" aria-label={morePage ? 'Back to More' : 'Back to home'} onClick={() => navigate(backView)}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
-      <h1 id={`student-${view}-title`} className="font-bold">{pageTitle}</h1>
+      <div className={view === 'classes' ? 'student-class-heading' : 'min-w-0'} data-search-open={view === 'classes' && classSearchOpen}>
+        <div className="student-page-heading-copy">
+          <h1 id={`student-${view}-title`} className="font-bold">{pageTitle}</h1>
+          {view === 'classes' && data && <p className="student-class-count"><CalendarDays size={13} aria-hidden="true" /> {upcomingSlots.length} scheduled</p>}
+        </div>
+        {view === 'classes' && <div id="student-class-search" className="student-class-search" inert={!classSearchOpen}>
+          <input ref={classSearchInput} type="search" aria-label="Search classes" placeholder="Search classes"
+            value={classQuery} onChange={(event) => setClassQuery(event.target.value)} />
+        </div>}
+      </div>
+      {view === 'classes' && <button type="button" className="student-icon-button"
+        aria-label={classSearchOpen ? 'Close class search' : 'Search classes'}
+        aria-expanded={classSearchOpen} aria-controls="student-class-search"
+        onClick={() => setClassSearchOpen((open) => !open)}>
+        {classSearchOpen ? <X size={21} aria-hidden="true" /> : <Search size={21} aria-hidden="true" />}
+      </button>}
     </header> : <header className="student-top">
       <button className="student-brand py-2" type="button" onClick={() => navigate('home')}>
         <BookOpen size={29} className="shrink-0" fill="#43c0bf" color="#077978" aria-hidden="true" />
         <span className="min-w-0"><strong className="wrap-anywhere">{data?.organization.name || 'Lexora'}</strong><small>Student Portal</small></span>
       </button>
       <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
+      {view === 'home' && <button className="student-icon-button" type="button" aria-label="Open profile" onClick={() => navigate('profile')}>
+        <span className="student-profile-icon"><CircleUserRound size={21} aria-hidden="true" /></span>
+      </button>}
     </header>}
     <main className="student-main">
       {view === 'profile' ? <Profile data={data} /> : view === 'homework'
@@ -568,7 +705,7 @@ export default function StudentPortal() {
         {data && <>
           {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
           {view === 'learn' && <LearningView resources={data.resources} lessons={libraryLessons} category={category} subject={subject} />}
-          {view === 'classes' && <ClassesView slots={upcomingSlots} />}
+          {view === 'classes' && <ClassesView slots={upcomingSlots} completed={data.completedClasses ?? []} query={classSearchOpen ? classQuery : ''} subject={subject} />}
           {view === 'fees' && <FeesView fees={data.fees} />}
           {view === 'scores' && <ExamScores assignments={data.homework} />}
         </>}
