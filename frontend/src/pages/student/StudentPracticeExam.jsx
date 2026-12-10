@@ -100,7 +100,7 @@ function HomeworkPracticeResult({ result, questions, backTo, backLabel }) {
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15"><Trophy size={22} aria-hidden="true" /></span>
           <div className="min-w-0">
-            <h2 ref={heading} id="practice-score-title" tabIndex={-1} className="font-bold">Your score</h2>
+            <h2 ref={heading} id="practice-score-title" tabIndex={-1} className="font-bold focus:outline-none">Your score</h2>
             <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-blue-50">
               {result.autoSubmitted ? <Zap size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
               {result.autoSubmitted ? 'Automatically submitted' : 'Practice test submitted'}
