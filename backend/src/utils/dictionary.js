@@ -3,6 +3,29 @@ import { fetchData, related, translate, wordList } from './vocabulary.js'
 
 const entriesByWord = new Map()
 const bengaliScript = /\p{Script=Bengali}/u
+const partsOfSpeech = new Map([
+  ['n', 'noun'], ['v', 'verb'], ['adj', 'adjective'], ['adv', 'adverb'], ['u', 'other'],
+])
+
+async function fallbackEntries(word) {
+  const query = new URLSearchParams({ sp: word, md: 'd', max: '10' })
+  const matches = await fetchData(`https://api.datamuse.com/words?${query}`)
+  if (!Array.isArray(matches)) throw new Error('Unexpected Datamuse response')
+
+  const meanings = new Map()
+  const match = matches.find((item) => item?.word?.toLowerCase() === word)
+  for (const sense of match?.defs ?? []) {
+    const separator = sense.indexOf('\t')
+    if (separator < 0) continue
+    const definition = sense.slice(separator + 1).trim()
+    if (!definition) continue
+    const partOfSpeech = partsOfSpeech.get(sense.slice(0, separator)) ?? 'other'
+    if (!meanings.has(partOfSpeech)) meanings.set(partOfSpeech, { partOfSpeech, definitions: [] })
+    meanings.get(partOfSpeech).definitions.push({ definition })
+  }
+
+  return [{ meanings: [...meanings.values()] }]
+}
 
 async function fetchDefinitions(word) {
   let entries
@@ -11,11 +34,18 @@ async function fetchDefinitions(word) {
       signal: AbortSignal.timeout(4500), redirect: 'error',
     })
     if (response.status !== 404) {
-      if (!response.ok) throw new Error('Dictionary unavailable')
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
       entries = await response.json()
+      if (!Array.isArray(entries)) throw new Error('Unexpected dictionary response')
     }
-  } catch {
-    throw new ApiError(503, 'Dictionary lookup is temporarily unavailable. Please try again.')
+  } catch (error) {
+    console.warn('Free Dictionary API lookup failed:', error.cause?.code ?? error.message)
+    try {
+      entries = await fallbackEntries(word)
+    } catch (fallbackError) {
+      console.warn('Datamuse dictionary fallback failed:', fallbackError.cause?.code ?? fallbackError.message)
+      throw new ApiError(503, 'Dictionary lookup is temporarily unavailable. Please try again.')
+    }
   }
 
   const sourceMeanings = Array.isArray(entries) ? entries.flatMap((entry) => entry.meanings ?? []) : []
