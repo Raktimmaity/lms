@@ -42,6 +42,33 @@ function AssignmentSummary({ assignment, status }) {
   </span>
 }
 
+function PracticeSubmission({ path, submission, remarks }) {
+  const result = submission?.result
+  const Icon = submission ? ChartNoAxesCombined : ClipboardList
+  return <section aria-labelledby="homework-practice-title" className="student-panel space-y-4">
+    <div className="flex items-center gap-3">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-blue-100 text-blue-800">
+        <Icon size={22} aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <h3 id="homework-practice-title" className="font-bold">{submission ? 'Your submission' : 'Take the practice test'}</h3>
+        {submission?.autoSubmitted && <p className="mt-0.5 text-sm text-secondary">Automatically submitted</p>}
+      </div>
+    </div>
+    {submission ? result && <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border p-3">
+      <div><dt className="text-xs font-medium text-secondary">Questions</dt><dd className="mt-1 text-lg font-bold tabular-nums">{result.total}</dd></div>
+      <div><dt className="text-xs font-medium text-secondary">Score</dt><dd className="mt-1 text-lg font-bold tabular-nums">{result.score} / {result.total}</dd></div>
+    </dl> : <p className="flex items-start gap-2 rounded-xl bg-blue-50 p-3 text-sm leading-relaxed">
+      <Info size={17} className="mt-0.5 shrink-0 text-blue-700" aria-hidden="true" />
+      Switching tabs during the test automatically submits your answers.
+    </p>}
+    <Action to={`${path}/practice`} className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+      {submission ? 'View results' : 'Start practice test'} <ArrowRight size={18} aria-hidden="true" />
+    </Action>
+    {remarks}
+  </section>
+}
+
 function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
   const dialog = useRef(null)
   const [preview, setPreview] = useState(false)
@@ -81,61 +108,50 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
           {submission || isPractice ? 'Homework Details' : 'Submit Homework'}
         </h2>
       </header>
-      <div className="space-y-3 px-3 pt-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <section className="rounded-2xl border border-blue-100 border-l-4 border-l-blue-700 bg-white p-3 shadow-sm">
-          <div className="flex items-start justify-between gap-2">
-            <AssignmentSummary assignment={assignment} status={status} />
-            <AssignmentStatus status={status} />
+      <div className="space-y-4 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4">
+        <section className="student-summary-hero student-tone-blue min-h-32">
+          <ClipboardList className="student-summary-art" aria-hidden="true" strokeWidth={1.25} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <p className="text-xs font-semibold">{isPractice ? 'Practice test' : 'Homework'}</p>
+              <AssignmentStatus status={status} />
+            </div>
+            <h3 className="mt-1.5 text-xl leading-tight font-bold wrap-anywhere">{assignment.title}</h3>
+            {(assignment.chapter || assignment.topic) && <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-sm">
+              {assignment.chapter && <>
+                <dt className="font-bold">Chapter:</dt>
+                <dd className="wrap-anywhere">{assignment.chapter}</dd>
+              </>}
+              {assignment.topic && <>
+                <dt className="font-bold">Topic:</dt>
+                <dd className="wrap-anywhere">{assignment.topic}</dd>
+              </>}
+            </dl>}
+            <p className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
+              <CalendarDays size={15} aria-hidden="true" />
+              {assignment.dueDate ? <>Due <LessonDate value={assignment.dueDate} /></> : 'No due date'}
+            </p>
+            {submittedAt && <p className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-white/30 pt-2 text-xs">
+              {submittedLabel} <span aria-hidden="true">·</span>
+              <time dateTime={submittedAt.toISOString()} className="inline-flex items-center gap-1">
+                <Clock3 size={13} aria-hidden="true" /> {submittedDate.format(submittedAt)}, {submittedTime.format(submittedAt)}
+              </time>
+            </p>}
           </div>
-          {submittedAt && <p className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-slate-200 pt-2 text-xs text-slate-600">
-            {submittedLabel} <span aria-hidden="true">·</span>
-            <time dateTime={submittedAt.toISOString()} className="inline-flex items-center gap-1">
-              <Clock3 size={13} aria-hidden="true" /> {submittedDate.format(submittedAt)}, {submittedTime.format(submittedAt)}
-            </time>
-          </p>}
         </section>
-        {assignment.instructions && <section className="space-y-1">
+        {assignment.instructions && <section className="student-panel space-y-2">
           <h3 className="text-sm font-bold">Instructions</h3>
-          <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{assignment.instructions}</p>
+          <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{assignment.instructions}</p>
         </section>}
         {assignment.attachments?.length > 0 && <HomeworkAttachments files={assignment.attachments} endpoint={`${path}/attachments`} compact />}
-        <section className="space-y-1.5">
+        {isPractice ? <PracticeSubmission path={path} submission={submission} remarks={remarks} /> : <section className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="text-sm font-bold">Your Submission</h3>
             {submittedAt && <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[.68rem] text-slate-700">
               Submitted {submittedDate.format(submittedAt)}
             </span>}
           </div>
-          {isPractice && submission?.autoSubmitted ? <div className="student-panel space-y-2.5">
-            <p className="inline-flex items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-1 text-[.68rem] font-medium text-violet-900">
-              <Info size={13} aria-hidden="true" /> Automatically submitted
-            </p>
-            {submission.result && <div className="grid grid-cols-2 items-center divide-x divide-slate-200">
-              <div className="flex min-w-0 items-center gap-2 pr-2">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-600">
-                  <ClipboardList size={17} aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="text-xs font-bold">{submission.result.total} {submission.result.total === 1 ? 'Question' : 'Questions'}</p>
-                  <p className="text-[.68rem] text-slate-600">Auto-scored</p>
-                </div>
-              </div>
-              <div className="pl-2 text-right">
-                <p className="text-xs font-bold">Score: {submission.result.score} / {submission.result.total}</p>
-                <p className="text-[.68rem] text-slate-600">Review to see correct answers</p>
-              </div>
-            </div>}
-            <Action to={`${path}/practice`} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-violet-700 px-3 text-xs font-bold text-white shadow-sm hover:bg-violet-800">
-              <ChartNoAxesCombined size={16} aria-hidden="true" /> View Results <ArrowRight size={15} aria-hidden="true" />
-            </Action>
-            {remarks}
-          </div> : isPractice ? <div className="student-panel space-y-2">
-            {!submission && <p className="text-xs text-secondary">Switching tabs during the test will submit your answers automatically.</p>}
-            <Action to={`${path}/practice`}>
-              {submission ? 'View results' : 'Start practice test'}
-            </Action>
-            {remarks}
-          </div> : submission?.file ? <div className="rounded-xl border border-border bg-white p-2.5 shadow-sm">
+          {submission?.file ? <div className="rounded-xl border border-border bg-white p-2.5 shadow-sm">
             <button type="button" aria-haspopup="dialog" onClick={() => setPreview(true)}
               className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg text-left">
               <FileTypeIcon file={submission.file} />
@@ -147,7 +163,7 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
             </button>
             {remarks && <div className="mt-2 border-t border-slate-200 pt-2">{remarks}</div>}
           </div> : submission ? remarks : <HomeworkUpload path={`${path}/submission`} onUploaded={onSubmitted} compact />}
-        </section>
+        </section>}
       </div>
     </div>
     {preview && <HomeworkFileViewer file={submission.file} path={`${path}/submission/file`} onClose={() => setPreview(false)} />}
