@@ -95,6 +95,27 @@ router.post('/lesson-plans/:id/practice', async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice exam graded', result))
 })
 
+router.get('/syllabus', async (req, res) => {
+  const { organizationId, classes } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  const syllabusPlans = classes.length ? await LessonPlan.find({
+    organizationId, batchId: { $in: classes.map(({ _id }) => _id) },
+  }).select('chapter completedAt -_id').sort({ createdAt: 1, _id: 1 }).lean() : []
+
+  const syllabusChapters = new Map()
+  for (const plan of syllabusPlans) {
+    const chapter = plan.chapter?.trim().replace(/\s+/g, ' ')
+    if (!chapter) continue
+    const key = chapter.toLowerCase()
+    const progress = syllabusChapters.get(key) ?? { chapter, total: 0, completed: 0 }
+    progress.total += 1
+    if (plan.completedAt) progress.completed += 1
+    syllabusChapters.set(key, progress)
+  }
+
+  res.set('Cache-Control', 'private, no-store')
+  res.json(new ApiResponse('Syllabus retrieved', [...syllabusChapters.values()]))
+})
+
 router.get('/portal', async (req, _res, next) => {
   req.studentContext = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
   next()
@@ -104,22 +125,23 @@ router.get('/portal', async (req, _res, next) => {
   const currentMonth = billingMonth()
   const { today, upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes, new Date(), Infinity)
   const feeEnrollments = enrollments.filter(({ monthlyFee }) => monthlyFee > 0)
+  const classIds = classes.map(({ _id }) => _id)
   const [resources, payments, plans, homework, feeClasses] = await Promise.all([
     classes.length ? StudyResource.find({
-      organizationId, archivedAt: null, $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
+      organizationId, archivedAt: null, $or: [{ batchId: null }, { batchId: { $in: classIds } }],
     }).select('category title content createdAt').sort({ createdAt: -1, _id: -1 }).lean() : [],
     feeEnrollments.length ? FeePayment.find({
       organizationId, enrollmentId: { $in: feeEnrollments.map(({ _id }) => _id) },
       billingMonth: { $lt: currentMonth },
     }).select('enrollmentId billingMonth amountPaise').lean() : [],
     classes.length ? LessonPlan.find({
-      organizationId, batchId: { $in: classes.map(({ _id }) => _id) },
+      organizationId, batchId: { $in: classIds },
       $or: [{ date: { $gte: today } }, { completedAt: { $ne: null } }, ...lessonContentDetails.split(' ').map((field) => ({
         [`${field}.0`]: { $exists: true },
       }))],
     }).select(`${planDetails} ${lessonContentDetails}`).sort({ date: 1, startTime: 1 }).lean() : [],
     classes.length ? Homework.find({
-      organizationId, deletedAt: null, batchId: { $in: classes.map(({ _id }) => _id) },
+      organizationId, deletedAt: null, batchId: { $in: classIds },
     }).select(homeworkDetails).sort({ createdAt: -1, _id: -1 }).lean() : [],
     feeEnrollments.length ? Batch.find({
       organizationId, _id: { $in: feeEnrollments.map(({ batchId }) => batchId) },

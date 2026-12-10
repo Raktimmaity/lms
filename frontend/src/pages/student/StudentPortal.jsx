@@ -29,6 +29,7 @@ const moreViews = [
   { view: 'scores', label: 'Exam Scores', icon: 'score', tone: 'purple' },
   { view: 'submissions', label: 'Submitted Homework', icon: 'homework', tone: 'pink' },
   { view: 'fees', label: 'Fees', icon: 'fees', tone: 'green' },
+  { view: 'syllabus', label: 'Syllabus Completion', icon: 'exams', tone: 'blue' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
 const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', ...moreViews.map(({ view }) => view)])
@@ -592,6 +593,11 @@ function ClassesView({ slots, completed, query, subject }) {
               {plan?.chapter && <span className="student-class-chapter">{plan.chapter}</span>}
             </span>
             <span className="student-class-hours"><Clock3 size={14} aria-hidden="true" /> {classHours(slot)}</span>
+            {plan?.completedAt ? <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+              <Check size={13} aria-hidden="true" /> Completed
+            </span> : <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+              <Clock3 size={13} aria-hidden="true" /> {plan ? 'Not completed' : 'No lesson plan'}
+            </span>}
             {plan?.topic && <span className="student-class-topic"><b>Topic</b> {plan.topic}</span>}
             {Boolean(plan?.materials?.length || plan?.practiceQuestionCount) && <span className="mt-1.5 flex flex-wrap gap-1">
               {Boolean(plan.materials?.length) && <span className="student-class-chapter">Materials attached</span>}
@@ -674,6 +680,69 @@ function StudentMore({ onNavigate }) {
       </span>
     </button>)}
   </nav>
+}
+
+function SyllabusCompletion({ chapters = [] }) {
+  if (!chapters.length) return <div className="student-panel mt-2 grid justify-items-center gap-2 py-6 text-center text-sm text-secondary">
+    <span className="grid size-11 place-items-center rounded-xl bg-blue-100 text-blue-800">
+      <BookOpenText size={23} aria-hidden="true" />
+    </span>
+    <p>No lesson plans have been added for your classes yet.</p>
+  </div>
+
+  const completedChapters = chapters.filter(({ total, completed }) => completed === total).length
+
+  return <section aria-labelledby="student-syllabus-title" className="space-y-3 pt-2">
+    <div className="student-summary-hero student-tone-blue min-h-28">
+      <BookOpenText className="student-summary-art" strokeWidth={1.3} aria-hidden="true" />
+      <span className="student-more-icon shrink-0"><BookOpenText size={24} aria-hidden="true" /></span>
+      <div className="relative min-w-0 max-w-72 flex-1">
+        <h2 className="text-sm font-semibold text-blue-50">Chapters completed</h2>
+        <p className="mt-0.5 text-3xl leading-tight font-bold tabular-nums">
+          {completedChapters} <span className="text-base font-semibold text-blue-50">of {chapters.length}</span>
+        </p>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/25" aria-hidden="true">
+          <div className="h-full rounded-full bg-white" style={{ width: `${completedChapters / chapters.length * 100}%` }} />
+        </div>
+      </div>
+    </div>
+    <div className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm">
+      <table aria-labelledby="student-syllabus-title" className="w-full text-left text-sm">
+        <thead className="bg-blue-50 text-blue-900">
+          <tr>
+            <th scope="col" className="w-10 px-2.5 py-3 text-center text-xs">Sl.</th>
+            <th scope="col" className="px-2 py-3 text-xs">Chapter name</th>
+            <th scope="col" className="w-30 px-2.5 py-3 text-xs sm:w-40">Status</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200">
+          {chapters.map(({ chapter, total, completed }, index) => {
+            const [status, color, bar, Icon] = completed === 0
+              ? ['Not completed', 'bg-slate-100 text-slate-700', '', null]
+              : completed === total
+                ? ['Completed', 'bg-emerald-100 text-emerald-800', 'bg-emerald-600', Check]
+                : ['In progress', 'bg-amber-100 text-amber-900', 'bg-amber-600', Clock3]
+            return <tr key={chapter}>
+              <td className="px-2.5 py-3 text-center text-xs font-semibold tabular-nums text-secondary">{index + 1}</td>
+              <th scope="row" className="px-2 py-3 leading-snug font-semibold wrap-anywhere">
+                {chapter}
+                <span className="mt-1 block text-xs font-normal tabular-nums text-secondary">{completed} of {total} lessons</span>
+                <span className="mt-1.5 block h-1 max-w-32 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                  <span className={`block h-full rounded-full ${bar}`} style={{ width: `${completed / total * 100}%` }} />
+                </span>
+              </th>
+              <td className="px-2.5 py-3">
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs leading-tight font-semibold ${color}`}>
+                  {Icon && <Icon size={13} className="shrink-0" aria-hidden="true" />}
+                  {status}
+                </span>
+              </td>
+            </tr>
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>
 }
 
 function ExamScores({ assignments }) {
@@ -805,6 +874,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
+  const syllabus = useResource(view === 'syllabus' ? '/student/syllabus' : null)
   useEffect(() => {
     if (view === 'class-details') window.scrollTo(0, 0)
   }, [view])
@@ -900,6 +970,9 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
         : view === 'more' ? <StudentMore onNavigate={navigate} />
         : view === 'dictionary' ? <StudentDictionary />
+        : view === 'syllabus' ? <Resource resource={syllabus}>
+          {syllabus.data && <SyllabusCompletion chapters={syllabus.data} />}
+        </Resource>
         : view === 'home' && resource.loading ? <StudentDashboardSkeleton />
         : <Resource resource={resource}>
         {data && <>
