@@ -32,7 +32,7 @@ export async function studentWorkspace(userId, session = null, loginOrganization
   const student = await Student.findOne({
     userId, status: { $nin: ['BLOCKED', 'DELETED'] },
     ...(loginOrganizationId && { organizationId: loginOrganizationId }),
-  }).select('name organizationId').session(session).lean()
+  }).select('name organizationId studyFeedback').session(session).lean()
   if (!student) throw new ApiError(403, 'Ask your organization to enable access to your student portal.')
 
   const { organizationId } = student

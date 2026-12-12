@@ -8,6 +8,7 @@ import { Field } from '../../components/admin/fields.jsx'
 import { useSaveForm } from '../../components/admin/forms.js'
 import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
+import { studyFeedbackStatuses } from '../../components/common/studyFeedback.js'
 import { useCatalog, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
 
@@ -199,7 +200,7 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
       {selected ? <Panel>
         <StudentDetails enrollment={selected} archived={archived} saving={saving}
           recordPayment={recordPayment} enableLogin={enableLogin} changeStatus={changeStatus}
-          tab={profileTab} setTab={setProfileTab} />
+          tab={profileTab} setTab={setProfileTab} path={path} onFeedbackSaved={profile.retry} />
       </Panel> : <Panel><p className="text-sm text-secondary">Student enrollment is unavailable.</p></Panel>}
     </Resource>
     {credentials && <StudentLoginDialog credentials={credentials} onClose={() => setCredentials(null)} />}
@@ -294,7 +295,46 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
 }
 
 
-function StudentDetails({ enrollment, archived, saving, recordPayment, enableLogin, changeStatus, tab, setTab }) {
+function StudyFeedbackForm({ path, student, onSaved }) {
+  const feedback = student.studyFeedback
+  const [status, setStatus] = useState(feedback?.status ?? '')
+  const [note, setNote] = useState(feedback?.note ?? '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const changed = status !== feedback?.status || note.trim() !== (feedback?.note ?? '')
+
+  async function save(event) {
+    event.preventDefault()
+    if (saving || !status || !changed) return
+    setSaving(true)
+    setError('')
+    try {
+      await request(`${path}/students/${student._id}/study-feedback`, {
+        method: 'patch', data: { status, note: note.trim() },
+      })
+      toast.success('Study feedback saved.')
+      onSaved()
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <form onSubmit={save} className="space-y-3">
+    <Field name="study-status" label="Study status" required disabled={saving} value={status}
+      onChange={(event) => setStatus(event.target.value)}
+      options={[{ value: '', label: 'Choose a status' }, ...Object.entries(studyFeedbackStatuses).map(([value, { label }]) => ({ value, label }))]} />
+    <Field name="study-note" label="Note to student (optional)" multiline rows={4} maxLength={1000}
+      disabled={saving} value={note} onChange={(event) => setNote(event.target.value)} />
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    <Action type="submit" disabled={saving || !status || !changed}>
+      {saving ? 'Saving…' : 'Save feedback'}
+    </Action>
+  </form>
+}
+
+function StudentDetails({ enrollment, archived, saving, recordPayment, enableLogin, changeStatus, tab, setTab, path, onFeedbackSaved }) {
   const { _id, studentId, batchId, batchName, monthlyFee, pendingFees, feeHistory = [] } = enrollment
   const blocked = studentId?.status === 'BLOCKED'
   const canManage = studentId && studentId.status !== 'DELETED'
@@ -326,7 +366,7 @@ function StudentDetails({ enrollment, archived, saving, recordPayment, enableLog
       </div>}
     </div>
     <div role="group" aria-label="Profile sections" className="flex gap-1 rounded-xl bg-primary-light p-1">
-      {[['basic', 'Basic Details'], ['fees', 'Fees']].map(([value, label]) => <button key={value} type="button"
+      {[['basic', 'Basic Details'], ['fees', 'Fees'], ['feedback', 'Feedback']].map(([value, label]) => <button key={value} type="button"
         aria-pressed={tab === value} onClick={() => setTab(value)}
         className="min-h-10 flex-1 rounded-lg px-2 text-sm font-semibold text-primary-dark aria-pressed:bg-white aria-pressed:shadow-sm">
         {label}
@@ -340,7 +380,9 @@ function StudentDetails({ enrollment, archived, saving, recordPayment, enableLog
         </div>)}
       </dl>
       {canManage && !studentId.userId && !blocked && <Action quiet disabled={saving} onClick={() => enableLogin(studentId._id)}>Enable student login</Action>}
-    </> : <>
+    </> : tab === 'feedback' ? (canManage
+      ? <StudyFeedbackForm key={studentId._id} path={path} student={studentId} onSaved={onFeedbackSaved} />
+      : <p className="text-sm text-secondary">Feedback is unavailable for this student.</p>) : <>
       <dl className="grid grid-cols-2 gap-3 rounded-xl bg-primary-light p-3 text-sm">
         <div><dt className="text-secondary">Monthly fee</dt><dd className="font-bold">{currency.format(monthlyFee ?? 0)}</dd></div>
         <div><dt className="text-secondary">Pending fees</dt>

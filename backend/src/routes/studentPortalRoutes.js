@@ -28,6 +28,10 @@ const dictionaryWord = z.string().trim().toLowerCase().max(64)
   .regex(/^[a-z]+(?:[' -][a-z]+)*$/, 'Enter an English word or phrase.')
 router.use('/homework', studentHomeworkRoutes)
 router.use(studentDoubtRoutes)
+router.get('/study-feedback', async (req, res) => {
+  const { student } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  res.json(new ApiResponse('Study feedback retrieved', student.studyFeedback ?? null))
+})
 router.get('/dictionary/suggestions/:word', cacheRead, async (req, res) => {
   const word = parse(dictionaryWord, req.params.word)
   try {

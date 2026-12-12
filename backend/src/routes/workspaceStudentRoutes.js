@@ -4,7 +4,7 @@ import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import Enrollment from '../models/Enrollment.js'
 import FeePayment from '../models/FeePayment.js'
-import Student from '../models/Student.js'
+import Student, { studyFeedbackStatuses } from '../models/Student.js'
 import User from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
@@ -23,6 +23,10 @@ const studentQuery = pageQuery.extend({
   feeStatus: z.enum(['pending', 'paid', 'current', 'no-fee']).optional(),
 })
 const paymentSchema = z.strictObject({ billingMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) })
+const feedbackSchema = z.strictObject({
+  status: z.enum(studyFeedbackStatuses),
+  note: z.string().trim().max(1000).default(''),
+})
 const temporaryPassword = 'nopass'
 
 async function createStudentLogin(student, passwordHash, session) {
@@ -102,7 +106,8 @@ router.get('/students', async (req, res) => {
     items = items.slice((page - 1) * limit, page * limit)
   }
   await Enrollment.populate(items, [
-    { path: 'studentId', match: { organizationId: req.organizationId }, select: 'name mobile userId status' },
+    { path: 'studentId', match: { organizationId: req.organizationId }, select: enrollmentId
+      ? 'name mobile userId status studyFeedback' : 'name mobile userId status' },
     { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
   ])
   res.json(new ApiResponse('Students retrieved', { items, total, page, limit, billingMonth: currentMonth }))
@@ -196,6 +201,17 @@ async function updateStudentStatus(req, res, status) {
 router.patch('/students/:studentId/status', (req, res) => {
   const { status } = parse(z.strictObject({ status: z.enum(['ACTIVE', 'BLOCKED']) }), req.body)
   return updateStudentStatus(req, res, status)
+})
+
+router.patch('/students/:studentId/study-feedback', async (req, res) => {
+  const _id = parse(objectId, req.params.studentId)
+  const feedback = { ...parse(feedbackSchema, req.body), updatedAt: new Date() }
+  const student = await Student.findOneAndUpdate({
+    _id, organizationId: req.organizationId, status: { $ne: 'DELETED' },
+  }, { $set: { studyFeedback: feedback } }, { returnDocument: 'after', runValidators: true })
+    .select('studyFeedback').lean()
+  if (!student) throw new ApiError(404, 'Student not found.')
+  res.json(new ApiResponse('Study feedback saved', student.studyFeedback))
 })
 
 router.delete('/students/:studentId', (req, res) => updateStudentStatus(req, res, 'DELETED'))

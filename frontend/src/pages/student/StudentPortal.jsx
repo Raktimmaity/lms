@@ -1,15 +1,16 @@
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
-  Clock3, List, MessageCircle, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
+  Clock3, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Resource } from '../../components/admin/ui.jsx'
+import { Panel, Resource } from '../../components/admin/ui.jsx'
 import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import { testSchedule } from '../../components/common/classTest.js'
 import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
 import LessonDoubts, { AskDoubt } from '../../components/common/LessonDoubts.jsx'
+import { studyFeedbackStatuses } from '../../components/common/studyFeedback.js'
 import { pretty } from '../../components/admin/options.js'
 import { useList, useResource } from '../../hooks/useResource.js'
 import { signOut } from '../../services/api.js'
@@ -32,6 +33,7 @@ const moreViews = [
   { view: 'fees', label: 'Fees', icon: 'fees', tone: 'green' },
   { view: 'syllabus', label: 'Syllabus Completion', icon: 'exams', tone: 'blue' },
   { view: 'ask-doubt', label: 'Ask Doubt', icon: 'doubt', tone: 'purple' },
+  { view: 'study-feedback', label: 'Study Feedback', icon: 'feedback', tone: 'green' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
 const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', 'ask-doubt-form', ...moreViews.map(({ view }) => view)])
@@ -354,6 +356,7 @@ const statIconPaths = {
 
 function StatIcon({ type, className = 'student-stat-icon' }) {
   if (type === 'doubt') return <MessageCircle className={className} aria-hidden="true" />
+  if (type === 'feedback') return <MessageSquareText className={className} aria-hidden="true" />
   return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path fillRule="evenodd" d={statIconPaths[type]} />
   </svg>
@@ -809,6 +812,27 @@ function ExamScores({ assignments }) {
   </section>
 }
 
+function StudyFeedback() {
+  const resource = useResource('/student/study-feedback')
+  const feedback = resource.data
+  const status = studyFeedbackStatuses[feedback?.status]
+  return <section aria-labelledby="student-study-feedback-title" className="pt-2">
+    <Resource resource={resource}>
+      <Panel className="space-y-3">
+        {status ? <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${status.color}`}>{status.label}</span>
+            <time dateTime={feedback.updatedAt} className="text-xs text-secondary">
+              Updated {date.format(new Date(feedback.updatedAt))}
+            </time>
+          </div>
+          {feedback.note && <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{feedback.note}</p>}
+        </> : <p className="text-sm text-secondary">Your teacher hasn’t added study feedback yet.</p>}
+      </Panel>
+    </Resource>
+  </section>
+}
+
 function studentInitials(name) {
   const parts = name?.trim().split(/\s+/) ?? []
   const firstAndLast = parts.length > 1 ? [parts[0], parts.at(-1)] : parts
@@ -1000,6 +1024,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
           navigate('ask-doubt')
         }} /></div>
         : view === 'dictionary' ? <StudentDictionary />
+        : view === 'study-feedback' ? <StudyFeedback />
         : view === 'syllabus' ? <Resource resource={syllabus}>
           {syllabus.data && <SyllabusCompletion chapters={syllabus.data} />}
         </Resource>
