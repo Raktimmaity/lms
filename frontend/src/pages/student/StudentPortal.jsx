@@ -9,8 +9,9 @@ import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import { testSchedule } from '../../components/common/classTest.js'
 import LessonSummary, { LessonDate } from '../../components/common/LessonSummary.jsx'
 import LessonContent from '../../components/common/LessonContent.jsx'
+import LessonDoubts, { AskDoubt } from '../../components/common/LessonDoubts.jsx'
 import { pretty } from '../../components/admin/options.js'
-import { useResource } from '../../hooks/useResource.js'
+import { useList, useResource } from '../../hooks/useResource.js'
 import { signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
 import StudentDictionary from './StudentDictionary.jsx'
@@ -30,9 +31,11 @@ const moreViews = [
   { view: 'submissions', label: 'Submitted Homework', icon: 'homework', tone: 'pink' },
   { view: 'fees', label: 'Fees', icon: 'fees', tone: 'green' },
   { view: 'syllabus', label: 'Syllabus Completion', icon: 'exams', tone: 'blue' },
+  { view: 'ask-doubt', label: 'Ask Doubt', icon: 'doubt', tone: 'purple' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
-const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', ...moreViews.map(({ view }) => view)])
+const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', 'ask-doubt-form', ...moreViews.map(({ view }) => view)])
+const doubtsPath = '/student/doubts'
 const feeStatuses = {
   paid: { label: 'Paid', color: 'bg-emerald-100 text-emerald-800' },
   pending: { label: 'Pending', color: 'bg-amber-100 text-amber-900' },
@@ -350,6 +353,7 @@ const statIconPaths = {
 }
 
 function StatIcon({ type, className = 'student-stat-icon' }) {
+  if (type === 'doubt') return <MessageCircle className={className} aria-hidden="true" />
   return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path fillRule="evenodd" d={statIconPaths[type]} />
   </svg>
@@ -889,6 +893,8 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const [searchParams, setSearchParams] = useSearchParams()
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
+  const doubts = useList(['more', 'ask-doubt', 'ask-doubt-form'].includes(view) ? doubtsPath : null)
+  const doubtTopics = useResource(['ask-doubt', 'ask-doubt-form'].includes(view) ? `${doubtsPath}/lessons` : null)
   const syllabus = useResource(view === 'syllabus' ? '/student/syllabus' : null)
   useEffect(() => {
     if (view === 'class-details') window.scrollTo(0, 0)
@@ -936,13 +942,15 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   }
 
   const morePage = moreViews.find((item) => item.view === view)
-  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', dictionary: 'Dictionary', more: 'More' }[view]
+  const askingDoubt = view === 'ask-doubt-form'
+  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', dictionary: 'Dictionary', more: 'More', 'ask-doubt-form': 'Ask Doubt' }[view]
   const profileFromHome = view === 'profile' && searchParams.get('from') === 'home'
-  const backView = morePage && !profileFromHome ? 'more' : 'home'
-  const hideFooter = ['scores', 'submissions', 'fees', 'profile'].includes(view)
+  const backView = askingDoubt ? 'ask-doubt' : morePage && !profileFromHome ? 'more' : 'home'
+  const backLabel = askingDoubt ? 'Back to My doubts' : backView === 'more' ? 'Back to More' : 'Back to home'
+  const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
     {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
-      <button className="student-icon-button student-back-button" type="button" aria-label={backView === 'more' ? 'Back to More' : 'Back to home'} onClick={() => navigate(backView)}>
+      <button className="student-icon-button student-back-button" type="button" aria-label={backLabel} onClick={() => navigate(backView)}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <div className={view === 'classes' ? 'student-class-heading' : 'min-w-0'} data-search-open={view === 'classes' && classSearchOpen}>
@@ -984,6 +992,13 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         ? <StudentHomework key={category} resource={resource} initialFilter={category === 'Pending' ? 'Pending' : 'All'} />
         : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
         : view === 'more' ? <StudentMore onNavigate={navigate} />
+        : view === 'ask-doubt' ? <LessonDoubts path={doubtsPath} doubts={doubts} organizationLogo={data?.organization.logo}
+          onAsk={() => navigate('ask-doubt-form')} />
+        : askingDoubt ? <div className="pt-2"><AskDoubt path={doubtsPath} portal={resource} topics={doubtTopics} onSent={() => {
+          if (doubts.page === 1) doubts.retry()
+          else doubts.setPage(1)
+          navigate('ask-doubt')
+        }} /></div>
         : view === 'dictionary' ? <StudentDictionary />
         : view === 'syllabus' ? <Resource resource={syllabus}>
           {syllabus.data && <SyllabusCompletion chapters={syllabus.data} />}

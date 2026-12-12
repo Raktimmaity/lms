@@ -90,7 +90,7 @@ export function useList(path, initial = {}) {
   for (const [key, value] of Object.entries(filters)) {
     if (value) query.set(key, value)
   }
-  const resource = useResource(`${path}?${query}`)
+  const resource = useResource(path ? `${path}?${query}` : null)
   return {
     ...resource, page, setPage, filters,
     setFilter(key, value) {

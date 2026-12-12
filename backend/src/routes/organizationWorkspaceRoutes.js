@@ -24,6 +24,7 @@ import workspaceLearningRoutes from './workspaceLearningRoutes.js'
 import workspaceLessonPlanRoutes from './workspaceLessonPlanRoutes.js'
 import workspaceHomeworkRoutes from './workspaceHomeworkRoutes.js'
 import workspaceClassTypeRoutes from './workspaceClassTypeRoutes.js'
+import { teacherDoubtRoutes } from './lessonDoubtRoutes.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 
 const router = Router()
@@ -68,6 +69,7 @@ router.use('/workspaces/:organizationId', workspaceLearningRoutes)
 router.use('/workspaces/:organizationId', workspaceLessonPlanRoutes)
 router.use('/workspaces/:organizationId', workspaceHomeworkRoutes)
 router.use('/workspaces/:organizationId', workspaceClassTypeRoutes)
+router.use('/workspaces/:organizationId', teacherDoubtRoutes)
 
 router.patch('/workspaces/:organizationId/settings', async (req, res) => {
   const changes = parse(z.strictObject({ primarySubject }), req.body)

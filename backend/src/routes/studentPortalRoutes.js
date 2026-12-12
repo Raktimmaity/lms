@@ -21,11 +21,13 @@ import { gradePractice, practiceQuestions, practiceSubmission } from '../utils/p
 import { objectId, parse } from '../utils/validation.js'
 import { wordOfDay } from '../utils/wordOfDay.js'
 import studentHomeworkRoutes from './studentHomeworkRoutes.js'
+import { studentDoubtRoutes } from './lessonDoubtRoutes.js'
 
 const router = Router()
 const dictionaryWord = z.string().trim().toLowerCase().max(64)
   .regex(/^[a-z]+(?:[' -][a-z]+)*$/, 'Enter an English word or phrase.')
 router.use('/homework', studentHomeworkRoutes)
+router.use(studentDoubtRoutes)
 router.get('/dictionary/suggestions/:word', cacheRead, async (req, res) => {
   const word = parse(dictionaryWord, req.params.word)
   try {
@@ -209,7 +211,7 @@ router.get('/portal', async (req, _res, next) => {
     [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {
     student: { name: student.name, classNames: enrolledClasses.map(({ name }) => name) },
-    organization: { name: organization.name, primarySubject: organization.primarySubject || 'English' },
+    organization: { name: organization.name, logo: organization.logo, primarySubject: organization.primarySubject || 'English' },
     upcoming: homeUpcoming, upcomingClasses: upcomingSlots, completedClasses, classes: visibleClasses,
     resources, fees: feeSummary,
     homework: homework.map((item) => ({

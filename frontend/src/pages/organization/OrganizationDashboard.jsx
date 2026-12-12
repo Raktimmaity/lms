@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardList, ClipboardPenLine,
-  Ellipsis, House, Info, Layers3, LayoutGrid, List, LogOut, Pencil, Plus, ReceiptText, Settings, Star, Trash2, UsersRound, WalletCards, X,
+  Ellipsis, House, Info, Layers3, LayoutGrid, List, LogOut, MessageCircle, Pencil, Plus, ReceiptText, Settings, Star, Trash2, UsersRound, WalletCards, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -10,8 +10,9 @@ import { Action, Pagination, Resource, Rows, Status } from '../../components/adm
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import { formatTime } from '../../components/common/formatTime.js'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
+import LessonDoubts from '../../components/common/LessonDoubts.jsx'
 import { classTypeLabel, pretty, recordsFor } from '../../components/admin/options.js'
-import { useResource } from '../../hooks/useResource.js'
+import { useList, useResource } from '../../hooks/useResource.js'
 import { request, signOut } from '../../services/api.js'
 import BatchForm from '../super-admin/batches/BatchForm.jsx'
 import Students, { AddStudent } from './Students.jsx'
@@ -31,7 +32,7 @@ const metrics = [
   { label: 'Monthly Collection', icon: WalletCards, tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
   { label: 'Pending Fees', icon: ReceiptText, tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
 ]
-const dashboardViews = new Set(['classes', 'lesson-plans', 'class-tests', ...metrics.map(({ view }) => view)])
+const dashboardViews = new Set(['classes', 'lesson-plans', 'class-tests', 'student-doubts', ...metrics.map(({ view }) => view)])
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const quickActionsDelay = 180
 
@@ -244,6 +245,7 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
   const [saving, setSaving] = useState(null)
   const [selectedBatch, setSelectedBatch] = useState(null)
   const path = `/organization/workspaces/${organization._id}`
+  const doubts = useList(view === 'student-doubts' ? `${path}/doubts` : null)
   const subject = organization.primarySubject || 'English'
   const dashboardQuery = new URLSearchParams({ page })
   if (view === 'active-batches') dashboardQuery.set('batchStatus', 'ACTIVE')
@@ -308,6 +310,7 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
   }
 
   if (view === 'learning') return <LearningContent path={path} />
+  if (view === 'student-doubts') return <LessonDoubts path={`${path}/doubts`} doubts={doubts} teacher />
 
   if (view === 'lesson-plans' || view === 'add-lesson-plan') {
     return <LessonPlansMenu path={path} onChanged={dashboard.retry} onBack={() => onView('home')}
@@ -372,7 +375,7 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
   </div>
 }
 
-function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onAddLessonPlan, onHomework, onClassTests, onDetails, onSubject }) {
+function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, onLearning, onLessonPlans, onAddLessonPlan, onHomework, onClassTests, onDoubts, onDetails, onSubject }) {
   const dialog = useRef(null)
   const quickActions = panel === 'actions'
   useEffect(() => {
@@ -417,6 +420,7 @@ function DashboardSheet({ panel, onClose, organization, onCreate, onAddStudent, 
     {panel === 'more' && <div className="grid gap-1">
       {organization && <button type="button" onClick={onSubject} className="org-menu-action"><Settings size={18} aria-hidden="true" /> Primary subject</button>}
       {organization && <button type="button" onClick={onLessonPlans} className="org-menu-action"><ClipboardPenLine size={18} aria-hidden="true" /> Lesson Plans</button>}
+      {organization && <button type="button" onClick={onDoubts} className="org-menu-action"><MessageCircle size={18} aria-hidden="true" /> Student Doubts</button>}
       {organization && <button type="button" onClick={onHomework} className="org-menu-action"><ClipboardPenLine size={18} aria-hidden="true" /> Homework</button>}
       {organization && <button type="button" onClick={onClassTests} className="org-menu-action"><ClipboardList size={18} aria-hidden="true" /> Class Tests</button>}
       {organization && <button type="button" onClick={onLearning} className="org-menu-action"><BookOpen size={18} aria-hidden="true" /> Learning content</button>}
@@ -432,7 +436,7 @@ function BottomNavigation({ view, panel, onView, onPanel }) {
   let activeTab = 0
   if (['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
   if (['students', 'pending-fees', 'add-student', 'student-profile'].includes(view)) activeTab = 3
-  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'add-lesson-plan', 'homework', 'class-tests', 'monthly-collection'].includes(view)) activeTab = 4
+  if (panel === 'more' || ['subject', 'learning', 'lesson-plans', 'add-lesson-plan', 'homework', 'class-tests', 'monthly-collection', 'student-doubts'].includes(view)) activeTab = 4
 
   return <nav className="org-bottom-nav portal-nav-slider" aria-label="Organization navigation" style={{ '--portal-tab-count': 5, '--portal-active-tab': activeTab }}>
     <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
@@ -497,7 +501,7 @@ export default function OrganizationDashboard() {
   const editClassView = view === 'edit-class'
   const classDetailsView = view === 'class-details'
   const studentPageTitles = { students: 'Students', 'pending-fees': 'Pending Fees', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
-  const reportTitle = { 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection' }[view]
+  const reportTitle = { 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts' }[view]
   const backView = editClassView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 
@@ -579,6 +583,7 @@ export default function OrganizationDashboard() {
       onCreate={() => { setPanel(null); showView('create') }}
       onAddStudent={() => { setPanel(null); showView('add-student') }}
       onLessonPlans={() => { setPanel(null); showView('lesson-plans') }}
+      onDoubts={() => { setPanel(null); showView('student-doubts') }}
       onAddLessonPlan={() => { setPanel(null); showView('add-lesson-plan') }}
       onHomework={() => { setPanel(null); showView('homework') }}
       onClassTests={() => { setPanel(null); showView('class-tests') }}
