@@ -8,6 +8,7 @@ import { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { code, lockOrganization, lockTeacher, transaction } from '../utils/management.js'
+import { publicUserPhones } from '../utils/phoneProtection.js'
 import { literalSearch, name, objectId, paginate, paging, parse, parsePatch } from '../utils/validation.js'
 
 const router = Router()
@@ -167,15 +168,19 @@ router.get('/', async (req, res) => {
   const results = await paginate(Batch, filter, page)
   await Batch.populate(results.items, [
     { path: 'organizationId', select: 'name organizationCode status' },
-    { path: 'teacherId', select: 'name username' },
+    { path: 'teacherId', select: 'name username phoneUsernameEncrypted', options: { lean: true } },
   ])
+  for (const batch of results.items) {
+    if (batch.teacherId) batch.teacherId = publicUserPhones(batch.teacherId)
+  }
   res.json(new ApiResponse('Batches retrieved', results))
 })
 
 router.get('/:id', async (req, res) => {
   const batch = await Batch.findById(parse(objectId, req.params.id))
-    .populate('organizationId', 'name organizationCode status type').populate('teacherId', 'name username').lean()
+    .populate('organizationId', 'name organizationCode status type').populate('teacherId', 'name username phoneUsernameEncrypted').lean()
   if (!batch) throw new ApiError(404, 'Batch not found.')
+  if (batch.teacherId) batch.teacherId = publicUserPhones(batch.teacherId)
   res.json(new ApiResponse('Batch retrieved', batch))
 })
 

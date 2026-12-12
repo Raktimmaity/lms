@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { loadEnv } from '../src/config/env.js'
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js'
 import User from '../src/models/User.js'
+import { accountUsername, protectUsername } from '../src/utils/phoneProtection.js'
+import { verifyPhoneDataKey } from '../src/utils/migratePhoneData.js'
 import { email, name, password, username } from '../src/utils/validation.js'
 
 const schema = z.object({
@@ -25,13 +27,16 @@ async function seed() {
   const values = result.data
   try {
     await connectDatabase(MONGODB_URI)
+    await verifyPhoneDataKey()
     await User.init()
-    let existing = await User.findOne({ username: values.SUPER_ADMIN_USERNAME })
+    const login = values.SUPER_ADMIN_USERNAME
+    const usernameFilter = { username: { $in: [accountUsername(login), login] } }
+    let existing = await User.findOne(usernameFilter)
     if (!existing) {
       try {
         await User.create({
           name: values.SUPER_ADMIN_NAME,
-          username: values.SUPER_ADMIN_USERNAME,
+          ...protectUsername(login),
           email: values.SUPER_ADMIN_EMAIL,
           passwordHash: await bcrypt.hash(values.SUPER_ADMIN_PASSWORD, 12),
           role: 'SUPER_ADMIN',
@@ -40,7 +45,7 @@ async function seed() {
         return
       } catch (error) {
         if (error.code !== 11000) throw error
-        existing = await User.findOne({ username: values.SUPER_ADMIN_USERNAME })
+        existing = await User.findOne(usernameFilter)
       }
     }
 

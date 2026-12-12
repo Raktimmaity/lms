@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { publicUserPhones } from '../utils/phoneProtection.js'
 
 export const roles = ['SUPER_ADMIN', 'TEACHER', 'STUDENT']
 export const statuses = ['ACTIVE', 'INACTIVE']
@@ -9,6 +10,8 @@ const schema = new mongoose.Schema({
   username: { type: String, required: true, unique: true, trim: true, lowercase: true },
   email: { type: String, trim: true, lowercase: true },
   mobile: { type: String, index: true },
+  mobileEncrypted: String,
+  phoneUsernameEncrypted: String,
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, required: true, enum: roles, index: true },
   status: { type: String, enum: statuses, default: 'ACTIVE' },
@@ -23,7 +26,7 @@ const schema = new mongoose.Schema({
       delete value.passwordHash
       delete value.tokenVersion
       delete value.scheduleRevision
-      return value
+      return publicUserPhones(value)
     },
   },
 })

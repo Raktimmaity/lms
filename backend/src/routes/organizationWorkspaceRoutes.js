@@ -26,6 +26,7 @@ import workspaceHomeworkRoutes from './workspaceHomeworkRoutes.js'
 import workspaceClassTypeRoutes from './workspaceClassTypeRoutes.js'
 import { teacherDoubtRoutes } from './lessonDoubtRoutes.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
+import { publicOrganizationPhone } from '../utils/phoneProtection.js'
 
 const router = Router()
 const fields = 'name organizationCode type logo description contactPerson email mobile address primarySubject'
@@ -48,7 +49,7 @@ router.get('/workspaces', cacheRead, async (req, res) => {
       : { teacherAccountId: { $exists: false } }),
   }).select(fields).sort({ name: 1 }).lean()
 
-  res.json(new ApiResponse('Organization workspaces retrieved', organizations))
+  res.json(new ApiResponse('Organization workspaces retrieved', organizations.map(publicOrganizationPhone)))
 })
 
 router.use('/workspaces/:organizationId', async (req, _res, next) => {

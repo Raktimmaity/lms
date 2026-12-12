@@ -37,6 +37,19 @@ async function main() {
     if (stopping) return
 
     try {
+      const { migratePhoneData } = await import('./src/utils/migratePhoneData.js')
+      await migratePhoneData()
+    } catch {
+      if (!stopping) {
+        console.error('Phone data migration failed. Check PHONE_DATA_KEY and database write access.')
+        process.exitCode = 1
+      }
+      return
+    }
+
+    if (stopping) return
+
+    try {
       const listening = once(server, 'listening')
       server.listen(env.PORT, '0.0.0.0')
       await listening

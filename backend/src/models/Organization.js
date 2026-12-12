@@ -1,5 +1,6 @@
 import mongoose from 'mongoose'
 import { statuses } from './User.js'
+import { publicOrganizationPhone } from '../utils/phoneProtection.js'
 
 export const organizationTypes = ['PRIVATE_TUITION', 'SCHOOL', 'COACHING', 'ONLINE']
 export const tuitionTypes = ['PRIVATE_TUITION', 'COACHING', 'ONLINE']
@@ -20,6 +21,6 @@ const schema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   teacherAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', unique: true, sparse: true },
   scheduleRevision: { type: Number, default: 0, select: false },
-}, { timestamps: true })
+}, { timestamps: true, toJSON: { transform: (_document, value) => publicOrganizationPhone(value) } })
 
 export default mongoose.model('Organization', schema)

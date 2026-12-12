@@ -7,6 +7,7 @@ import Organization from '../models/Organization.js'
 import { canSignInToOrganization, requireCsrf } from '../middleware/auth.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { accountUsername, phoneHash, phoneUsernamePrefix } from '../utils/phoneProtection.js'
 import { mobile, parse, password } from '../utils/validation.js'
 
 const credential = z.string().min(1).refine((value) => Buffer.byteLength(value) <= 72)
@@ -42,13 +43,17 @@ export default function authRoutes(session) {
       throw new ApiError(403, 'Use the application login form.')
     }
     const { identifier, password, organizationCode } = parse(loginSchema, req.body)
-    let user = await User.findOne({ username: identifier.toLowerCase() }).select('+passwordHash +tokenVersion')
-    if (!user) {
+    const login = identifier.toLowerCase()
+    let user
+    if (!login.startsWith(phoneUsernamePrefix)) {
+      user = await User.findOne({ username: accountUsername(login) }).select('+passwordHash +tokenVersion')
       const normalized = mobile.safeParse(identifier)
-      if (normalized.success) {
-        user = await User.findOne({ username: normalized.data }).select('+passwordHash +tokenVersion')
+      if (!user && normalized.success) {
+        if (normalized.data !== login) {
+          user = await User.findOne({ username: accountUsername(normalized.data) }).select('+passwordHash +tokenVersion')
+        }
         if (!user) {
-          const matches = await User.find({ mobile: normalized.data }).limit(2).select('+passwordHash +tokenVersion')
+          const matches = await User.find({ mobile: phoneHash(normalized.data) }).limit(2).select('+passwordHash +tokenVersion')
           if (matches.length === 1) [user] = matches
         }
       }

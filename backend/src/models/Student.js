@@ -13,6 +13,7 @@ const schema = new mongoose.Schema({
   name: { type: String, required: true },
   nameKey: { type: String, required: true, select: false },
   mobile: { type: String, required: true },
+  mobileEncrypted: { type: String, required: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', unique: true, sparse: true },
   status: { type: String, enum: ['ACTIVE', 'BLOCKED', 'DELETED'], default: 'ACTIVE' },
   studyFeedback: studyFeedbackSchema,

@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import dotenv from 'dotenv'
 import { z } from 'zod'
+import { phoneKeyPattern } from '../utils/phoneProtection.js'
 
 const envFile = fileURLToPath(new URL('../../.env', import.meta.url))
 
@@ -17,6 +18,7 @@ const schema = z.object({
     /^mongodb(?:\+srv)?:\/\/[^/?#\s<>]+\/english_tuition_lms(?:\?[^#\s<>]*)?$/,
   ),
   JWT_SECRET: z.string().min(32).optional(),
+  PHONE_DATA_KEY: z.string().regex(phoneKeyPattern),
   JWT_EXPIRES_IN: z.string().regex(/^\d{1,6}[smhd]$/).default('8h').transform((value) => {
     const seconds = { s: 1, m: 60, h: 3600, d: 86400 }
     return Number(value.slice(0, -1)) * seconds[value.at(-1)]

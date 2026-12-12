@@ -217,7 +217,7 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
     </>, actionsContainer)}
     <div className="mb-2 flex items-center justify-end gap-1">
       {showSearch && <div className="min-w-0 flex-1">
-        <input ref={searchInput} type="text" inputMode="search" aria-label="Search by name or phone" placeholder="Search by name or phone"
+        <input ref={searchInput} type="text" inputMode="search" aria-label="Search by name or full phone number" placeholder="Name or full phone number"
           maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }}
           className="min-h-11 w-full rounded-full border-0 bg-white px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
       </div>}

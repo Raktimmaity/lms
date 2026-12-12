@@ -10,6 +10,7 @@ import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
+import { accountUsername, decryptPhone, phoneHash, protectMobile, protectUsername } from '../utils/phoneProtection.js'
 import { literalSearch, mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
@@ -30,17 +31,18 @@ const feedbackSchema = z.strictObject({
 const temporaryPassword = 'nopass'
 
 async function createStudentLogin(student, passwordHash, session) {
+  const loginId = decryptPhone(student.mobileEncrypted)
   const linkedUser = student.userId
     ? await User.findOne({ _id: student.userId, role: 'STUDENT' }).select('+tokenVersion').session(session)
     : null
   if (await User.exists({
     ...(linkedUser && { _id: { $ne: linkedUser._id } }),
-    $or: [{ username: student.mobile }, { mobile: student.mobile }],
+    $or: [{ username: accountUsername(loginId) }, { mobile: student.mobile }],
   }).session(session)) {
     throw new ApiError(409, 'This phone number is already used by another account. Enter a unique student phone number.')
   }
   const credentials = {
-    name: student.name, username: student.mobile, mobile: student.mobile, passwordHash,
+    name: student.name, ...protectUsername(loginId), mobile: student.mobile, mobileEncrypted: student.mobileEncrypted, passwordHash,
     status: 'ACTIVE', mustChangePassword: true,
   }
   if (linkedUser) {
@@ -52,7 +54,7 @@ async function createStudentLogin(student, passwordHash, session) {
     student.userId = user._id
   }
   await student.save({ session })
-  return { studentName: student.name, loginId: student.mobile, temporaryPassword }
+  return { studentName: student.name, loginId, temporaryPassword }
 }
 
 router.get('/class-options', async (req, res) => {
@@ -72,9 +74,10 @@ router.get('/students', async (req, res) => {
   }
   if (search) {
     const pattern = literalSearch(search)
+    const number = mobile.safeParse(search)
     filter.studentId = { $in: await Student.distinct('_id', {
       organizationId: req.organizationId,
-      $or: [{ name: pattern }, { mobile: pattern }],
+      $or: [{ name: pattern }, ...(number.success ? [{ mobile: phoneHash(number.data) }] : [])],
     }) }
   }
   const enrollments = feeStatus
@@ -107,9 +110,14 @@ router.get('/students', async (req, res) => {
   }
   await Enrollment.populate(items, [
     { path: 'studentId', match: { organizationId: req.organizationId }, select: enrollmentId
-      ? 'name mobile userId status studyFeedback' : 'name mobile userId status' },
+      ? 'name mobileEncrypted userId status studyFeedback' : 'name mobileEncrypted userId status', options: { lean: true } },
     { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
   ])
+  for (const item of items) {
+    if (!item.studentId) continue
+    const { mobileEncrypted, ...student } = item.studentId
+    item.studentId = { ...student, mobile: decryptPhone(mobileEncrypted) }
+  }
   res.json(new ApiResponse('Students retrieved', { items, total, page, limit, billingMonth: currentMonth }))
 })
 
@@ -124,8 +132,9 @@ router.post('/students', async (req, res) => {
     const batch = await Batch.findOne({ _id: values.batchId, organizationId, status: 'ACTIVE' }).session(session)
     if (!batch) throw new ApiError(404, 'Select an active class in this organization.')
 
-    const identity = { organizationId, nameKey: studentName.normalize('NFKC').toLowerCase(), mobile: values.mobile }
-    const student = await Student.findOneAndUpdate(identity, { $setOnInsert: { name: studentName } }, {
+    const { mobile, mobileEncrypted } = protectMobile(values.mobile)
+    const identity = { organizationId, nameKey: studentName.normalize('NFKC').toLowerCase(), mobile }
+    const student = await Student.findOneAndUpdate(identity, { $setOnInsert: { name: studentName, mobileEncrypted } }, {
       session, upsert: true, returnDocument: 'after', runValidators: true,
     })
     if (student.status === 'BLOCKED') {

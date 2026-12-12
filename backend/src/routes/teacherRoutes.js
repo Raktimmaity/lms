@@ -9,6 +9,7 @@ import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { groupBy } from '../utils/groupBy.js'
 import { lockOrganization, lockTeacher, transaction } from '../utils/management.js'
+import { accountUsername, protectMobile, protectUsername, publicUserPhones } from '../utils/phoneProtection.js'
 import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, password, primarySubject, username } from '../utils/validation.js'
 
 const router = Router()
@@ -19,7 +20,7 @@ const schema = z.strictObject({
 const listQuery = z.strictObject({ ...paging, organizationId: objectId.optional(), membershipStatus: z.enum(statuses).optional() })
 
 router.post('/', async (req, res) => {
-  const { password, organizationIds, ...values } = parse(schema, req.body)
+  const { password, organizationIds, username: login, mobile: number, ...values } = parse(schema, req.body)
   const passwordHash = await bcrypt.hash(password, 12)
   const teacher = await transaction(async (session) => {
     for (const id of organizationIds) {
@@ -31,7 +32,9 @@ router.post('/', async (req, res) => {
         throw new ApiError(409, 'Select active organizations for the teacher.')
       }
     }
-    const [user] = await User.create([{ ...values, passwordHash, role: 'TEACHER' }], { session })
+    const [user] = await User.create([{
+      ...values, ...protectUsername(login), ...protectMobile(number), passwordHash, role: 'TEACHER',
+    }], { session })
     await Membership.insertMany(organizationIds.map((organizationId) => ({ organizationId, userId: user._id })), { session })
     return user
   })
@@ -43,7 +46,10 @@ router.get('/', async (req, res) => {
   const filter = { role: 'TEACHER' }
   if (search) {
     const term = literalSearch(search)
-    filter.$or = [{ name: term }, { username: term }]
+    const login = search.toLowerCase()
+    const storedUsername = accountUsername(login)
+    filter.$or = [{ name: term }, { username: { $regex: term, $not: /^p1:/ } }]
+    if (storedUsername !== login) filter.$or.push({ username: storedUsername })
   }
   if (organizationId) {
     filter._id = { $in: await Membership.distinct('userId', { organizationId, ...(membershipStatus && { status: membershipStatus }) }) }
@@ -52,7 +58,9 @@ router.get('/', async (req, res) => {
   const memberships = await Membership.find({ userId: { $in: results.items.map(({ _id }) => _id) } })
     .populate('organizationId', 'name organizationCode status teacherAccountId primarySubject').lean()
   const byUser = groupBy(memberships, ({ userId }) => String(userId))
-  results.items = results.items.map((teacher) => ({ ...teacher, memberships: byUser.get(String(teacher._id)) ?? [] }))
+  results.items = results.items.map((teacher) => ({
+    ...publicUserPhones(teacher), memberships: byUser.get(String(teacher._id)) ?? [],
+  }))
   res.json(new ApiResponse('Teachers retrieved', results))
 })
 

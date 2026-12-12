@@ -5,13 +5,15 @@ import bcrypt from 'bcryptjs'
 import { loadEnv } from '../src/config/env.js'
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js'
 import User from '../src/models/User.js'
+import { accountUsername } from '../src/utils/phoneProtection.js'
+import { verifyPhoneDataKey } from '../src/utils/migratePhoneData.js'
 import { password, username } from '../src/utils/validation.js'
 
 export async function resetSuperAdminPassword(login, newPassword) {
   const identifier = username.parse(login)
   const passwordHash = await bcrypt.hash(password.parse(newPassword), 12)
   const result = await User.updateOne(
-    { username: identifier, role: 'SUPER_ADMIN', status: 'ACTIVE' },
+    { username: { $in: [accountUsername(identifier), identifier] }, role: 'SUPER_ADMIN', status: 'ACTIVE' },
     { $set: { passwordHash, mustChangePassword: false }, $inc: { tokenVersion: 1 } },
   )
   return result.matchedCount === 1
@@ -73,6 +75,7 @@ async function main() {
 
   try {
     await connectDatabase(MONGODB_URI)
+    await verifyPhoneDataKey()
     if (!(await resetSuperAdminPassword(login, candidate))) {
       console.error('No active Super Admin matched that username.')
       process.exitCode = 1

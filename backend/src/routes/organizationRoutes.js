@@ -10,6 +10,7 @@ import ApiResponse from '../utils/ApiResponse.js'
 import { code, lockOrganization, transaction } from '../utils/management.js'
 import { deleteOrganization } from '../utils/deleteOrganization.js'
 import { email, literalSearch, mobile, name, objectId, paginate, paging, parse, parsePatch, primarySubject } from '../utils/validation.js'
+import { accountUsername, encryptPhone, phoneHash, protectMobile, protectUsername, publicOrganizationPhone } from '../utils/phoneProtection.js'
 
 const router = Router()
 const status = z.enum(statuses)
@@ -42,14 +43,14 @@ router.post('/', async (req, res) => {
   const loginId = values.mobile
   const passwordHash = await bcrypt.hash(temporaryPassword, 12)
   const organization = await transaction(async (session) => {
-    if (await User.exists({ $or: [{ username: loginId }, { mobile: loginId }] }).session(session)) {
+    if (await User.exists({ $or: [{ username: accountUsername(loginId) }, { mobile: phoneHash(loginId) }] }).session(session)) {
       throw new ApiError(409, 'This mobile number is already used for an account.')
     }
     const [teacher] = await User.create([{
       name: values.contactPerson || values.name,
       primarySubject: values.primarySubject,
-      username: loginId,
-      mobile: loginId,
+      ...protectUsername(loginId),
+      ...protectMobile(loginId),
       email: values.email || undefined,
       passwordHash,
       role: 'TEACHER',
@@ -57,6 +58,7 @@ router.post('/', async (req, res) => {
     }], { session })
     const [created] = await Organization.create([{
       ...values,
+      mobile: encryptPhone(loginId),
       organizationCode: code('ORG'),
       createdBy: req.user._id,
       teacherAccountId: teacher._id,
@@ -81,7 +83,7 @@ router.get('/', async (req, res) => {
   const results = await paginate(Organization, filter, page)
   const [teachers, batches] = await counts(results.items.map(({ _id }) => _id))
   results.items = results.items.map((item) => ({
-    ...item, teacherCount: teachers.get(String(item._id)) ?? 0, batchCount: batches.get(String(item._id)) ?? 0,
+    ...publicOrganizationPhone(item), teacherCount: teachers.get(String(item._id)) ?? 0, batchCount: batches.get(String(item._id)) ?? 0,
   }))
   res.json(new ApiResponse('Organizations retrieved', results))
 })
@@ -95,12 +97,15 @@ router.get('/:id', async (req, res) => {
     Batch.countDocuments({ organizationId: id }),
     Batch.countDocuments({ organizationId: id, status: 'ACTIVE' }),
   ])
-  res.json(new ApiResponse('Organization retrieved', { ...organization, teacherCount: teachers, batchCount: batches, activeBatchCount: activeBatches }))
+  res.json(new ApiResponse('Organization retrieved', {
+    ...publicOrganizationPhone(organization), teacherCount: teachers, batchCount: batches, activeBatchCount: activeBatches,
+  }))
 })
 
 router.patch('/:id', async (req, res) => {
   const id = parse(objectId, req.params.id)
   const changes = parsePatch(schema, req.body)
+  if (changes.mobile) changes.mobile = encryptPhone(changes.mobile)
   const updated = await transaction(async (session) => {
     const organization = await lockOrganization(id, session)
     if (changes.type && !tuitionTypes.includes(changes.type) &&
