@@ -178,10 +178,24 @@ router.get('/portal', async (req, _res, next) => {
       plan.materials.length || plan.videos?.length || plan.practiceQuestionCount ||
       (plan.date >= today && scheduledSlot(batch, plan.date, plan.startTime))),
   }))
-  const upcoming = upcomingSpecial ?? upcomingClasses[0] ?? null
   const lessonFor = (slot) => byClass.get(String(slot.batchId))?.find(({ date, startTime }) =>
     date === slot.date && startTime === slot.startTime)
   const upcomingSlots = upcomingClasses.map((slot) => ({ ...slot, lessonPlanId: lessonFor(slot)?._id }))
+  let upcoming = upcomingSpecial && !lessonFor(upcomingSpecial)?.completedAt
+    ? upcomingSpecial
+    : upcomingClasses.find((slot) => !lessonFor(slot)?.completedAt)
+  if (!upcoming) {
+    // Each timetable slot repeats weekly. Check its next occurrence when this week's lessons are complete.
+    for (const slot of upcomingClasses) {
+      const date = new Date(`${slot.date}T00:00:00Z`)
+      let next = slot
+      do {
+        date.setUTCDate(date.getUTCDate() + 7)
+        next = { ...next, date: date.toISOString().slice(0, 10), delay: next.delay + 7 * 24 * 60 }
+      } while (lessonFor(next)?.completedAt)
+      if (!upcoming || next.delay < upcoming.delay) upcoming = next
+    }
+  }
   const homeUpcoming = upcoming ? { ...upcoming, lessonPlan: lessonFor(upcoming) } : null
   const classNames = new Map(classes.map(({ _id, name }) => [String(_id), name]))
   const completedClasses = lessonSummaries.filter(({ completedAt }) => completedAt).map((plan) => ({

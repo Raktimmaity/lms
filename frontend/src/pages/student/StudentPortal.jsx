@@ -73,13 +73,24 @@ function Greeting({ student, subject, hasUpcoming }) {
   </section>
 }
 
+function ClassCompletionBadge({ plan }) {
+  const completed = Boolean(plan?.completedAt)
+  const Icon = completed ? Check : Clock3
+  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs leading-tight ${completed
+    ? 'bg-emerald-600 font-bold text-white'
+    : 'bg-slate-100 font-semibold text-slate-700'}`}>
+    <Icon size={13} className="shrink-0" aria-hidden="true" />
+    {completed ? 'Completed' : plan ? 'Not completed' : 'No lesson plan'}
+  </span>
+}
+
 function Upcoming({ slot }) {
   const plan = slot.lessonPlan
   const params = new URLSearchParams({ view: 'class-details', slot: classSlotKey(slot) })
-  return <Link to={`?${params}`} className="student-upcoming" aria-label={`View upcoming class: ${plan?.title ?? slot.name}`}>
+  return <Link to={`?${params}`} className="student-upcoming" aria-labelledby="student-upcoming-label student-upcoming-title">
     <img className="student-upcoming-art" src={graduationCapArt} alt="" />
-    <span className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
-    <strong className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
+    <span id="student-upcoming-label" className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
+    <strong id="student-upcoming-title" className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
       {plan?.title ?? 'Lesson plan pending'}
     </strong>
     {plan && <p className="mt-1 text-xs wrap-anywhere">{plan.chapter} · Topic: {plan.topic}</p>}
@@ -592,12 +603,10 @@ function ClassesView({ slots, completed, query, subject }) {
               <strong>{title}</strong>
               {plan?.chapter && <span className="student-class-chapter">{plan.chapter}</span>}
             </span>
-            <span className="student-class-hours"><Clock3 size={14} aria-hidden="true" /> {classHours(slot)}</span>
-            {plan?.completedAt ? <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800">
-              <Check size={13} aria-hidden="true" /> Completed
-            </span> : <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-              <Clock3 size={13} aria-hidden="true" /> {plan ? 'Not completed' : 'No lesson plan'}
-            </span>}
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="student-class-hours"><Clock3 size={14} aria-hidden="true" /> {classHours(slot)}</span>
+              <ClassCompletionBadge plan={plan} />
+            </span>
             {plan?.topic && <span className="student-class-topic"><b>Topic</b> {plan.topic}</span>}
             {Boolean(plan?.materials?.length || plan?.practiceQuestionCount) && <span className="mt-1.5 flex flex-wrap gap-1">
               {Boolean(plan.materials?.length) && <span className="student-class-chapter">Materials attached</span>}
@@ -707,32 +716,38 @@ function SyllabusCompletion({ chapters = [] }) {
       </div>
     </div>
     <div className="overflow-hidden rounded-2xl border border-blue-100 bg-white shadow-sm">
-      <table aria-labelledby="student-syllabus-title" className="w-full text-left text-sm">
+      <table aria-label="Chapter completion" className="w-full text-left text-sm">
         <thead className="bg-blue-50 text-blue-900">
           <tr>
             <th scope="col" className="w-10 px-2.5 py-3 text-center text-xs">Sl.</th>
             <th scope="col" className="px-2 py-3 text-xs">Chapter name</th>
-            <th scope="col" className="w-30 px-2.5 py-3 text-xs sm:w-40">Status</th>
+            <th scope="col" className="w-24 px-2 py-3 text-xs sm:w-36">Progress</th>
+            <th scope="col" className="w-24 px-2 py-3 text-xs sm:w-40">Status</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200">
           {chapters.map(({ chapter, total, completed }, index) => {
             const [status, color, bar, Icon] = completed === 0
-              ? ['Not completed', 'bg-slate-100 text-slate-700', '', null]
+              ? ['Not completed', 'bg-slate-100 font-semibold text-slate-700', '', null]
               : completed === total
-                ? ['Completed', 'bg-emerald-100 text-emerald-800', 'bg-emerald-600', Check]
-                : ['In progress', 'bg-amber-100 text-amber-900', 'bg-amber-600', Clock3]
+                ? ['Completed', 'bg-emerald-600 font-bold text-white', 'bg-emerald-600', Check]
+                : ['Progress', 'bg-amber-600 font-bold text-white', 'bg-amber-600', Clock3]
             return <tr key={chapter}>
               <td className="px-2.5 py-3 text-center text-xs font-semibold tabular-nums text-secondary">{index + 1}</td>
               <th scope="row" className="px-2 py-3 leading-snug font-semibold wrap-anywhere">
                 {chapter}
-                <span className="mt-1 block text-xs font-normal tabular-nums text-secondary">{completed} of {total} lessons</span>
-                <span className="mt-1.5 block h-1 max-w-32 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-                  <span className={`block h-full rounded-full ${bar}`} style={{ width: `${completed / total * 100}%` }} />
-                </span>
               </th>
-              <td className="px-2.5 py-3">
-                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs leading-tight font-semibold ${color}`}>
+              <td className="px-2 py-3">
+                <span className="mb-1 block text-xs tabular-nums text-secondary">{completed} of {total} lessons</span>
+                <div role="progressbar" aria-label={`${chapter} progress`}
+                  aria-valuemin={0} aria-valuemax={total} aria-valuenow={completed}
+                  aria-valuetext={`${completed} of ${total} lessons completed`}
+                  className="h-2 overflow-hidden rounded-full bg-slate-100">
+                  <div className={`h-full rounded-full ${bar}`} style={{ width: `${completed / total * 100}%` }} />
+                </div>
+              </td>
+              <td className="px-2 py-3">
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs leading-tight ${color}`}>
                   {Icon && <Icon size={13} className="shrink-0" aria-hidden="true" />}
                   {status}
                 </span>
@@ -985,7 +1000,6 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         </>}
       </Resource>}
     </main>
-    {!hideFooter && <StudentNavigation activeView={morePage ? 'more' : view}
-      showLearn={Boolean(data?.resources.length || libraryLessons.length)} onNavigate={navigate} />}
+    {!hideFooter && <StudentNavigation activeView={morePage ? 'more' : view} onNavigate={navigate} />}
   </div>
 }

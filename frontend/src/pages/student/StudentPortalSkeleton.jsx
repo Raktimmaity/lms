@@ -1,4 +1,4 @@
-import { Bell, BookA, BookOpen, BookOpenText, CalendarDays, CircleUserRound, ClipboardPenLine, Ellipsis, House, Moon, Sun } from 'lucide-react'
+import { Bell, BookA, BookOpen, CalendarDays, CircleUserRound, ClipboardPenLine, Ellipsis, House, Moon, Sun } from 'lucide-react'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import './studentPortal.css'
 
@@ -7,17 +7,15 @@ const studentTabs = [
   ['classes', 'Classes', CalendarDays],
   ['dictionary', 'Dictionary', BookA],
   ['homework', 'Homework', ClipboardPenLine],
-  ['learn', 'Learn', BookOpenText],
   ['more', 'More', Ellipsis],
 ]
 
-export function StudentNavigation({ activeView, showLearn, onNavigate }) {
-  const tabs = studentTabs.filter(([id]) => id !== 'learn' || showLearn)
-  const activeTab = tabs.findIndex(([id]) => id === activeView)
+export function StudentNavigation({ activeView, onNavigate }) {
+  const activeTab = studentTabs.findIndex(([id]) => id === activeView)
   const activeOnRight = activeTab > 2
   return <nav className="student-bottom portal-nav-slider" aria-label="Student navigation" data-active-side={activeOnRight ? 'right' : 'left'}
-    style={{ '--student-right-tabs': tabs.length - 3, '--student-side-index': activeOnRight ? activeTab - 3 : Math.max(0, activeTab) }}>
-    {tabs.map(([id, label, Icon]) => id === 'dictionary' ? (
+    style={{ '--student-right-tabs': studentTabs.length - 3, '--student-side-index': activeOnRight ? activeTab - 3 : Math.max(0, activeTab) }}>
+    {studentTabs.map(([id, label, Icon]) => id === 'dictionary' ? (
       <button key={id} type="button" className="student-nav-dictionary"
         aria-current={activeView === id ? 'page' : undefined} disabled={!onNavigate}
         onClick={onNavigate && (() => onNavigate(id))}>
