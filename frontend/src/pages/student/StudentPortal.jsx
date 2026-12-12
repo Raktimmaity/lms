@@ -13,9 +13,11 @@ import LessonDoubts, { AskDoubt } from '../../components/common/LessonDoubts.jsx
 import { studyFeedbackStatuses } from '../../components/common/studyFeedback.js'
 import { pretty } from '../../components/admin/options.js'
 import { useList, useResource } from '../../hooks/useResource.js'
-import { signOut } from '../../services/api.js'
+import { clearCachedRequest, signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
 import StudentDictionary from './StudentDictionary.jsx'
+import StudentNotifications from './StudentNotifications.jsx'
+import { useStudentNotifications } from './StudentNotificationContext.js'
 import { StudentDashboardSkeleton, StudentNameSkeleton, StudentNavigation, WordOfDaySkeleton } from './StudentPortalSkeleton.jsx'
 import { categories } from './categories.js'
 import { homeworkStatus, homeworkToday } from './homeworkStatus.js'
@@ -36,7 +38,7 @@ const moreViews = [
   { view: 'study-feedback', label: 'Study Feedback', icon: 'feedback', tone: 'green' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
-const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', 'ask-doubt-form', ...moreViews.map(({ view }) => view)])
+const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', 'ask-doubt-form', 'notifications', ...moreViews.map(({ view }) => view)])
 const doubtsPath = '/student/doubts'
 const feeStatuses = {
   paid: { label: 'Paid', color: 'bg-emerald-100 text-emerald-800' },
@@ -680,21 +682,27 @@ function FeesView({ fees }) {
   </section>
 }
 
-function StudentMore({ onNavigate }) {
+function StudentMore({ onNavigate, unreadByView }) {
   return <nav aria-labelledby="student-more-title" className="grid grid-cols-2 gap-3 pt-2">
-    {moreViews.map(({ view, label, icon, tone }) => <button key={view} type="button" onClick={() => onNavigate(view)}
-      className={`student-more-tile student-tone-${tone}`}>
-      <div className="student-more-visual">
-        <StatIcon type={icon} className="student-more-art" />
-        <span className="student-more-icon">
-          <StatIcon type={icon} />
+    {moreViews.map(({ view, label, icon, tone }) => {
+      const unread = unreadByView[view] ?? 0
+      return <button key={view} type="button" onClick={() => onNavigate(view)}
+        aria-label={unread > 0 ? `${label}, ${unread} unread notifications` : undefined}
+        className={`student-more-tile student-tone-${tone}`}>
+        <div className="student-more-visual">
+          <StatIcon type={icon} className="student-more-art" />
+          <span className="student-more-icon">
+            <StatIcon type={icon} />
+          </span>
+          {unread > 0 && <span aria-hidden="true"
+            className="absolute top-0 right-0 rounded-full bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">{unread > 99 ? '99+' : unread}</span>}
+        </div>
+        <span className="student-more-label">
+          <span className="min-w-0 wrap-anywhere">{label}</span>
+          <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
         </span>
-      </div>
-      <span className="student-more-label">
-        <span className="min-w-0 wrap-anywhere">{label}</span>
-        <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
-      </span>
-    </button>)}
+      </button>
+    })}
   </nav>
 }
 
@@ -819,9 +827,9 @@ function StudyFeedback() {
   return <section aria-labelledby="student-study-feedback-title" className="pt-2">
     <Resource resource={resource}>
       <Panel className="space-y-3">
-        {status ? <>
+        {feedback ? <>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${status.color}`}>{status.label}</span>
+            {status && <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${status.color}`}>{status.label}</span>}
             <time dateTime={feedback.updatedAt} className="text-xs text-secondary">
               Updated {date.format(new Date(feedback.updatedAt))}
             </time>
@@ -911,6 +919,7 @@ function Profile({ resource }) {
 
 export default function StudentPortal({ darkMode, onToggleTheme }) {
   const resource = useResource('/student/portal')
+  const notifications = useStudentNotifications()
   const [classSearchOpen, setClassSearchOpen] = useState(false)
   const [classQuery, setClassQuery] = useState('')
   const classSearchInput = useRef(null)
@@ -941,7 +950,21 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const libraryLessons = lessonEntries.filter(({ plan }) => !upcomingLessonIds.has(plan._id))
   const groups = Object.keys(categories).filter((id) => id !== 'WORD_OF_DAY' && data?.resources.some((item) => item.category === id))
 
+  function refreshNotificationView(next) {
+    if (['home', 'classes', 'homework', 'learn', 'scores', 'submissions'].includes(next)) resource.retry()
+    if (next === 'ask-doubt') {
+      clearCachedRequest(`${doubtsPath}?page=1`)
+      doubts.setPage(1)
+      doubts.retry()
+    }
+  }
+
   function navigate(next, nextCategory = '') {
+    if (next === 'notifications') void notifications.markRead()
+    if (view === 'more' && notifications.unreadByView[next] > 0) {
+      void notifications.markViewRead(next)
+      refreshNotificationView(next)
+    }
     if (next !== 'classes') {
       setClassSearchOpen(false)
       setClassQuery('')
@@ -967,9 +990,9 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
 
   const morePage = moreViews.find((item) => item.view === view)
   const askingDoubt = view === 'ask-doubt-form'
-  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', dictionary: 'Dictionary', more: 'More', 'ask-doubt-form': 'Ask Doubt' }[view]
-  const profileFromHome = view === 'profile' && searchParams.get('from') === 'home'
-  const backView = askingDoubt ? 'ask-doubt' : morePage && !profileFromHome ? 'more' : 'home'
+  const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', dictionary: 'Dictionary', more: 'More', 'ask-doubt-form': 'Ask Doubt', notifications: 'Notifications' }[view]
+  const openedFromHome = view === 'profile' && searchParams.get('from') === 'home'
+  const backView = askingDoubt ? 'ask-doubt' : morePage && !openedFromHome ? 'more' : 'home'
   const backLabel = askingDoubt ? 'Back to My doubts' : backView === 'more' ? 'Back to More' : 'Back to home'
   const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
@@ -1004,7 +1027,15 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         <Moon className="student-theme-moon" size={21} fill="currentColor" aria-hidden="true" />
         <Sun className="student-theme-sun" size={22} fill="currentColor" aria-hidden="true" />
       </button>
-      <button className="student-icon-button" type="button" aria-label="Notifications" onClick={() => toast('No notifications to display.')}><Bell size={22} /></button>
+      <button className="student-icon-button relative" type="button"
+        aria-label={notifications.unread ? `Notifications, ${notifications.unread} unread` : 'Notifications'}
+        onClick={() => navigate('notifications')}>
+        <Bell size={22} aria-hidden="true" />
+        {notifications.unread > 0 && <span aria-hidden="true"
+          className="absolute top-0 right-0 min-w-4 rounded-full bg-red-700 px-0.5 text-center text-[0.6rem] leading-4 font-bold text-white">
+          {notifications.unread > 99 ? '99+' : notifications.unread}
+        </span>}
+      </button>
       {view === 'home' && <button className="student-icon-button" type="button" aria-label="Open profile" onClick={() => navigate('profile')}>
         <span className="student-profile-icon text-xs font-bold" aria-hidden="true">
           {studentInitials(data?.student.name) || <CircleUserRound size={21} />}
@@ -1015,7 +1046,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
       {view === 'profile' ? <Profile resource={resource} /> : view === 'homework'
         ? <StudentHomework key={category} resource={resource} initialFilter={category === 'Pending' ? 'Pending' : 'All'} />
         : view === 'submissions' ? <StudentHomework key="submissions" resource={resource} submittedOnly />
-        : view === 'more' ? <StudentMore onNavigate={navigate} />
+        : view === 'more' ? <StudentMore onNavigate={navigate} unreadByView={notifications.unreadByView} />
         : view === 'ask-doubt' ? <LessonDoubts path={doubtsPath} doubts={doubts} organizationLogo={data?.organization.logo}
           onAsk={() => navigate('ask-doubt-form')} />
         : askingDoubt ? <div className="pt-2"><AskDoubt path={doubtsPath} portal={resource} topics={doubtTopics} onSent={() => {
@@ -1024,6 +1055,10 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
           navigate('ask-doubt')
         }} /></div>
         : view === 'dictionary' ? <StudentDictionary />
+        : view === 'notifications' ? <StudentNotifications onOpen={(next) => {
+          refreshNotificationView(next)
+          navigate(next)
+        }} />
         : view === 'study-feedback' ? <StudyFeedback />
         : view === 'syllabus' ? <Resource resource={syllabus}>
           {syllabus.data && <SyllabusCompletion chapters={syllabus.data} />}
@@ -1040,6 +1075,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         </>}
       </Resource>}
     </main>
-    {!hideFooter && <StudentNavigation activeView={morePage ? 'more' : view} onNavigate={navigate} />}
+    {!hideFooter && <StudentNavigation activeView={view === 'notifications' ? 'home' : morePage ? 'more' : view}
+      onNavigate={navigate} unread={notifications.unread} />}
   </div>
 }

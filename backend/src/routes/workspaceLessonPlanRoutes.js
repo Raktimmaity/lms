@@ -9,6 +9,7 @@ import { discardHomeworkFile, parseLessonMaterial, sendHomeworkFile, storeHomewo
 import { availableLessonSessions, isUpcomingSession, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { practiceQuestion } from '../utils/practice.js'
+import { recordStudentNotification } from '../utils/studentNotifications.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
@@ -115,6 +116,9 @@ async function saveLessonPlan(req, res) {
       const [created] = await LessonPlan.create([{
         ...key, ...details, materials: uploaded, endTime: slot.endTime, createdBy: req.user._id,
       }], { session })
+      await recordStudentNotification({
+        organizationId, batchId, title: 'New lesson plan', detail: created.title, view: 'classes',
+      }, session)
       return { plan: created, removed: [] }
     }
     if (!existing || lessonPlanId && !existing._id.equals(lessonPlanId)) {
@@ -125,8 +129,12 @@ async function saveLessonPlan(req, res) {
       throw new ApiError(400, 'Keep up to five study materials per lesson plan.')
     }
     const removed = existing.materials.filter(({ _id }) => selected.has(String(_id)))
+    const addsVideos = details.videos?.some(({ videoId }) => !existing.videos.some((video) => video.videoId === videoId))
     existing.set({ ...details, materials: [...retained, ...uploaded], endTime: slot.endTime })
     await existing.save({ session })
+    if (uploaded.length || addsVideos) await recordStudentNotification({
+      organizationId, batchId, title: 'Lesson material added', detail: existing.title, view: 'classes',
+    }, session)
     return { plan: existing, removed }
   }
 
@@ -162,6 +170,10 @@ router.patch('/batches/:batchId/lesson-plans/:id/complete', async (req, res) => 
     if (!existing.completedAt) {
       existing.completedAt = new Date()
       await existing.save({ session })
+      await recordStudentNotification({
+        organizationId: existing.organizationId, batchId: existing.batchId,
+        title: 'Lesson marked complete', detail: existing.title, view: 'syllabus',
+      }, session)
     }
     return existing
   })

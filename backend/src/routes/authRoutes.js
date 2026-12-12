@@ -4,6 +4,8 @@ import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
 import User from '../models/User.js'
 import Organization from '../models/Organization.js'
+import Student from '../models/Student.js'
+import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import { canSignInToOrganization, requireCsrf } from '../middleware/auth.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
@@ -84,6 +86,12 @@ export default function authRoutes(session) {
   })
 
   router.post('/logout', async (req, res) => {
+    const endpoint = req.body?.pushEndpoint
+    if (req.user.role === 'STUDENT' && typeof endpoint === 'string' && endpoint.length <= 2048) {
+      const organizationId = req.loginOrganization._id
+      const student = await Student.findOne({ organizationId, userId: req.user._id }).select('_id').lean()
+      if (student) await StudentPushSubscription.deleteOne({ organizationId, studentId: student._id, endpoint })
+    }
     await User.updateOne({ _id: req.user._id, tokenVersion: req.user.tokenVersion }, { $inc: { tokenVersion: 1 } })
     session.clear(res)
     res.json(new ApiResponse('Signed out'))

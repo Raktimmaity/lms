@@ -144,7 +144,17 @@ export function signIn(values) {
 }
 
 export async function signOut() {
-  await request('/auth/logout', { method: 'post' })
+  let pushEndpoint
+  if (store.getState().auth.user?.role === 'STUDENT' && navigator.serviceWorker) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration()
+      const subscription = await registration?.pushManager?.getSubscription()
+      pushEndpoint = subscription?.endpoint
+    } catch {
+      // The account can still sign out if browser push is unavailable.
+    }
+  }
+  await request('/auth/logout', { method: 'post', ...(pushEndpoint && { data: { pushEndpoint } }) })
   store.dispatch(clearSession())
 }
 

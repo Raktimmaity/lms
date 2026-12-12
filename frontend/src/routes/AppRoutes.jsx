@@ -12,6 +12,7 @@ import '../pages/student/studentTheme.css'
 const LoginPage = lazy(() => import('../pages/auth/LoginPage.jsx'))
 const ChangePassword = lazy(() => import('../pages/auth/ChangePassword.jsx'))
 const StudentPortal = lazy(() => import('../pages/student/StudentPortal.jsx'))
+const StudentNotificationLayout = lazy(() => import('../pages/student/StudentNotificationLayout.jsx'))
 const StudentPracticeExam = lazy(() => import('../pages/student/StudentPracticeExam.jsx'))
 const OrganizationDashboard = lazy(() => import('../pages/organization/OrganizationDashboard.jsx'))
 const Dashboard = lazy(() => import('../pages/super-admin/Dashboard.jsx'))
@@ -112,10 +113,12 @@ export default function AppRoutes() {
         <Route path="/organization/dashboard" element={<OrganizationDashboard />} />
       </Route>
       <Route element={<RoleGate role="STUDENT" />}>
-        <Route path="/student" element={<StudentPortal darkMode={studentDark} onToggleTheme={toggleStudentTheme} />} />
-        <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
-        <Route path="/student/homework/:homeworkId/practice" element={<StudentPracticeExam />} />
-        <Route path="/student/class-tests/:homeworkId" element={<StudentPracticeExam classTest />} />
+        <Route element={<StudentNotificationLayout />}>
+          <Route path="/student" element={<StudentPortal darkMode={studentDark} onToggleTheme={toggleStudentTheme} />} />
+          <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
+          <Route path="/student/homework/:homeworkId/practice" element={<StudentPracticeExam />} />
+          <Route path="/student/class-tests/:homeworkId" element={<StudentPracticeExam classTest />} />
+        </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

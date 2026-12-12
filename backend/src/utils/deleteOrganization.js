@@ -9,12 +9,14 @@ import Organization from '../models/Organization.js'
 import OrganizationFileCleanup from '../models/OrganizationFileCleanup.js'
 import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
+import StudentNotification from '../models/StudentNotification.js'
+import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import StudyResource from '../models/StudyResource.js'
 import User from '../models/User.js'
 import ApiError from './ApiError.js'
 import { lockOrganization, transaction } from './management.js'
 
-const organizationRecords = [HomeworkSubmission, Homework, LessonPlan, StudyResource, FeePayment, Enrollment, Student, ClassType, Batch, Membership]
+const organizationRecords = [HomeworkSubmission, Homework, LessonPlan, StudyResource, StudentNotification, StudentPushSubscription, FeePayment, Enrollment, Student, ClassType, Batch, Membership]
 
 export async function deleteOrganization(id, confirmation) {
   return transaction(async (session) => {

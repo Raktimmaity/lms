@@ -5,6 +5,7 @@ import StudyResource, { studyCategories } from '../models/StudyResource.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
+import { recordStudentNotification } from '../utils/studentNotifications.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
@@ -31,6 +32,10 @@ router.post('/learning-content', async (req, res) => {
       throw new ApiError(404, 'Select an active class in this organization.')
     }
     const [created] = await StudyResource.create([{ ...values, organizationId, publishedBy: req.user._id }], { session })
+    await recordStudentNotification({
+      organizationId, batchId: created.batchId, title: 'New learning content',
+      detail: created.title, view: created.category === 'WORD_OF_DAY' ? 'home' : 'learn',
+    }, session)
     return created
   })
   res.status(201).json(new ApiResponse('Learning content published', item))

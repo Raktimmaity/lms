@@ -13,19 +13,19 @@ function specialAccess({ studentAccess, eligibleClasses = [] }, labels) {
   return studentAccess === 'ORGANIZATION' || eligibleClasses.some((value) => labels.has(value?.trim().toLowerCase()))
 }
 
-export async function classStudentIds(organizationId, batchId) {
+export async function classStudentIds(organizationId, batchId, session = null) {
   const active = { organizationId, status: 'ACTIVE' }
-  const batch = await Batch.findOne({ ...active, _id: batchId }).select('type studentAccess eligibleClasses').lean()
+  const batch = await Batch.findOne({ ...active, _id: batchId }).select('type studentAccess eligibleClasses').session(session).lean()
   if (!batch) return []
 
   let batchIds = [batch._id]
   if (batch.type === 'GRAMMAR_SPECIAL') {
-    const classes = await Batch.find(active).select('name className').lean()
+    const classes = await Batch.find(active).select('name className').session(session).lean()
     batchIds = classes.filter((item) => item._id.equals(batch._id) || specialAccess(batch, classLabels([item])))
       .map(({ _id }) => _id)
   }
 
-  return Enrollment.distinct('studentId', { organizationId, batchId: { $in: batchIds }, billingEndedBefore: null })
+  return Enrollment.distinct('studentId', { organizationId, batchId: { $in: batchIds }, billingEndedBefore: null }).session(session)
 }
 
 export async function studentWorkspace(userId, session = null, loginOrganizationId) {

@@ -11,6 +11,8 @@ import ApiResponse from '../utils/ApiResponse.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
 import { accountUsername, decryptPhone, phoneHash, protectMobile, protectUsername } from '../utils/phoneProtection.js'
+import { recordStudentNotification } from '../utils/studentNotifications.js'
+import { classStudentIds } from '../utils/studentWorkspace.js'
 import { literalSearch, mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
@@ -25,8 +27,12 @@ const studentQuery = pageQuery.extend({
 })
 const paymentSchema = z.strictObject({ billingMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) })
 const feedbackSchema = z.strictObject({
-  status: z.enum(studyFeedbackStatuses),
-  note: z.string().trim().max(1000).default(''),
+  status: z.enum(studyFeedbackStatuses).nullable().optional(),
+  note: z.string().trim().max(1000).optional(),
+})
+const classFeedbackSchema = z.strictObject({
+  entries: z.array(feedbackSchema.extend({ studentId: objectId.transform((id) => id.toLowerCase()) })).min(1).max(15)
+    .refine((entries) => new Set(entries.map(({ studentId }) => studentId)).size === entries.length, 'Submit each student once.'),
 })
 const temporaryPassword = 'nopass'
 
@@ -212,15 +218,79 @@ router.patch('/students/:studentId/status', (req, res) => {
   return updateStudentStatus(req, res, status)
 })
 
+async function classFeedbackRoster(organizationId, batchId, session = null) {
+  const batch = await Batch.findOne({ _id: batchId, organizationId, status: 'ACTIVE' })
+    .select('name').session(session).lean()
+  if (!batch) throw new ApiError(404, 'Choose an active class.')
+  const studentIds = await classStudentIds(organizationId, batch._id, session)
+  return { batch, studentIds }
+}
+
+async function saveStudyFeedback(organizationId, entries, session) {
+  const scope = { organizationId, status: { $ne: 'DELETED' } }
+  const students = await Student.find({ ...scope, _id: { $in: entries.map(({ studentId }) => studentId) } })
+    .select('studyFeedback').session(session).lean()
+  const byId = new Map(students.map((student) => [String(student._id), student]))
+  const operations = []
+  const notified = []
+  const updatedAt = new Date()
+  const saved = entries.map((entry) => {
+    const student = byId.get(entry.studentId)
+    if (!student) throw new ApiError(404, 'Student not found.')
+    const previous = student.studyFeedback
+    const status = entry.status === undefined ? previous?.status ?? null : entry.status
+    const note = entry.note ?? previous?.note ?? ''
+    if (!status && !note) throw new ApiError(400, 'Enter a feedback note or choose a study status.')
+    if (status === (previous?.status ?? null) && note === (previous?.note ?? '')) {
+      return { studentId: entry.studentId, studyFeedback: previous }
+    }
+
+    const studyFeedback = { status, note, updatedAt }
+    operations.push({ updateOne: { filter: { ...scope, _id: student._id }, update: { $set: { studyFeedback } } } })
+    notified.push(student._id)
+    return { studentId: entry.studentId, studyFeedback }
+  })
+  if (operations.length) {
+    await Student.bulkWrite(operations, { session })
+    await recordStudentNotification({
+      organizationId, studentIds: notified, title: 'New study feedback', view: 'study-feedback',
+    }, session)
+  }
+  return { items: saved, notified: notified.length }
+}
+
+router.get('/batches/:batchId/study-feedback', async (req, res) => {
+  const batchId = parse(objectId, req.params.batchId)
+  const organizationId = req.organizationId
+  const { batch, studentIds } = await classFeedbackRoster(organizationId, batchId)
+  const students = await Student.find({ organizationId, _id: { $in: studentIds }, status: { $ne: 'DELETED' } })
+    .select('name studyFeedback').sort({ name: 1, _id: 1 }).lean()
+  res.json(new ApiResponse('Class feedback retrieved', { className: batch.name, students }))
+})
+
+router.patch('/batches/:batchId/study-feedback', async (req, res) => {
+  const batchId = parse(objectId, req.params.batchId)
+  const { entries } = parse(classFeedbackSchema, req.body)
+  const result = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const { studentIds } = await classFeedbackRoster(organizationId, batchId, session)
+    const eligible = new Set(studentIds.map(String))
+    if (entries.some(({ studentId }) => !eligible.has(studentId))) {
+      throw new ApiError(409, 'The class roster changed. Reopen the class before submitting feedback.')
+    }
+    return saveStudyFeedback(organizationId, entries, session)
+  })
+  res.json(new ApiResponse('Class feedback saved', result))
+})
+
 router.patch('/students/:studentId/study-feedback', async (req, res) => {
-  const _id = parse(objectId, req.params.studentId)
-  const feedback = { ...parse(feedbackSchema, req.body), updatedAt: new Date() }
-  const student = await Student.findOneAndUpdate({
-    _id, organizationId: req.organizationId, status: { $ne: 'DELETED' },
-  }, { $set: { studyFeedback: feedback } }, { returnDocument: 'after', runValidators: true })
-    .select('studyFeedback').lean()
-  if (!student) throw new ApiError(404, 'Student not found.')
-  res.json(new ApiResponse('Study feedback saved', student.studyFeedback))
+  const studentId = parse(objectId, req.params.studentId).toLowerCase()
+  const changes = parse(feedbackSchema, req.body)
+  const { items } = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    return saveStudyFeedback(organizationId, [{ studentId, ...changes }], session)
+  })
+  res.json(new ApiResponse('Study feedback saved', items[0].studyFeedback))
 })
 
 router.delete('/students/:studentId', (req, res) => updateStudentStatus(req, res, 'DELETED'))

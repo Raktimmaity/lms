@@ -1,4 +1,4 @@
-import { Bell, BookA, BookOpen, CalendarDays, CircleUserRound, ClipboardPenLine, Ellipsis, House, Moon, Sun } from 'lucide-react'
+import { Bell, BookA, BookOpen, CalendarDays, CircleUserRound, ClipboardPenLine, House, LayoutGrid, Moon, Sun } from 'lucide-react'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import './studentPortal.css'
 
@@ -7,10 +7,10 @@ const studentTabs = [
   ['classes', 'Classes', CalendarDays],
   ['dictionary', 'Dictionary', BookA],
   ['homework', 'Homework', ClipboardPenLine],
-  ['more', 'More', Ellipsis],
+  ['more', 'More', LayoutGrid],
 ]
 
-export function StudentNavigation({ activeView, onNavigate }) {
+export function StudentNavigation({ activeView, onNavigate, unread = 0 }) {
   const activeTab = studentTabs.findIndex(([id]) => id === activeView)
   const activeOnRight = activeTab > 2
   return <nav className="student-bottom portal-nav-slider" aria-label="Student navigation" data-active-side={activeOnRight ? 'right' : 'left'}
@@ -23,6 +23,8 @@ export function StudentNavigation({ activeView, onNavigate }) {
         <span>{label}</span>
       </button>
     ) : <PortalNavButton key={id} icon={Icon} label={label} active={activeView === id}
+      badge={id === 'more' && unread > 0 ? (unread > 99 ? '99+' : unread) : undefined}
+      aria-label={id === 'more' && unread > 0 ? `More, ${unread} unread notifications` : undefined}
       disabled={!onNavigate} onClick={onNavigate && (() => onNavigate(id))} />)}
   </nav>
 }

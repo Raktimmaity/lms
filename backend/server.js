@@ -12,14 +12,19 @@ async function main() {
     return
   }
 
-  const [{ default: createApp }, { connectDatabase, disconnectDatabase }, { startOrganizationFileCleanup }] = await Promise.all([
+  const [{ default: createApp }, { connectDatabase, disconnectDatabase }, { startOrganizationFileCleanup },
+    { createNotificationSocket }, { startStudentWebPush }] = await Promise.all([
     import('./src/app.js'),
     import('./src/config/database.js'),
     import('./src/utils/organizationFileCleanup.js'),
+    import('./src/utils/notificationSocket.js'),
+    import('./src/utils/studentWebPush.js'),
   ])
   const server = createServer(createApp(env))
+  const notificationSocket = createNotificationSocket(server, env)
   let stopping = false
   let stopFileCleanup
+  let stopWebPush
 
   const startup = (async () => {
     try {
@@ -50,10 +55,14 @@ async function main() {
     if (stopping) return
 
     try {
+      notificationSocket.watch()
       const listening = once(server, 'listening')
       server.listen(env.PORT, '0.0.0.0')
       await listening
-      if (!stopping) stopFileCleanup = startOrganizationFileCleanup()
+      if (!stopping) {
+        stopFileCleanup = startOrganizationFileCleanup()
+        stopWebPush = startStudentWebPush()
+      }
       console.info(`English Tuition LMS API listening on port ${env.PORT}.`)
     } catch (error) {
       console.error(error.code === 'EADDRINUSE'
@@ -75,11 +84,7 @@ async function main() {
     try {
       await startup
       stopFileCleanup?.()
-      if (server.listening) {
-        await new Promise((resolve, reject) => {
-          server.close((error) => error ? reject(error) : resolve())
-        })
-      }
+      await Promise.all([notificationSocket.close(), stopWebPush?.()])
     } finally {
       try {
         await disconnectDatabase()

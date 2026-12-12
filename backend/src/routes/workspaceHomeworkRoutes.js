@@ -14,6 +14,7 @@ import { lessonClock } from '../utils/lessonSchedule.js'
 import { discardHomeworkFile, parseHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { practiceQuestion } from '../utils/practice.js'
+import { recordStudentNotification } from '../utils/studentNotifications.js'
 import { classStudentIds } from '../utils/studentWorkspace.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
@@ -153,6 +154,10 @@ router.post('/homework', readAssignment, async (req, res) => {
       organizationId, batchId, lessonPlanId, createdBy: req.user._id,
       ...lessonDetails,
     }], { session })
+    await recordStudentNotification({
+      organizationId, batchId, title: classTest ? 'New class test' : 'New homework',
+      detail: created.title, view: classTest ? 'home' : 'homework',
+    }, session)
     return created
   }))
   res.status(201).json(new ApiResponse('Homework published', publicHomework(homework)))
@@ -204,6 +209,10 @@ router.patch('/homework/:id', readAssignment, async (req, res) => {
     if (changes.dueDate === '') current.dueDate = undefined
     current.attachments = [...retained, ...uploaded]
     await current.save({ session })
+    if (uploaded.length) await recordStudentNotification({
+      organizationId: current.organizationId, batchId: current.batchId,
+      title: 'Homework material added', detail: current.title, view: 'homework',
+    }, session)
     return { homework: current, removed }
   }))
   await Promise.all(removed.map(discardHomeworkFile))
@@ -234,6 +243,10 @@ router.post('/homework/:id/attachments', readHomeworkFile, async (req, res) => {
       if (current.attachments.length >= maxAttachments) throw full()
       current.attachments.push(file)
       await current.save({ session })
+      await recordStudentNotification({
+        organizationId: current.organizationId, batchId: current.batchId,
+        title: 'Homework material added', detail: current.title, view: 'homework',
+      }, session)
       return current.attachments.at(-1)
     })
   } catch (error) {
@@ -333,6 +346,10 @@ router.patch('/homework/:id/submissions/:submissionId/grade', async (req, res) =
     const score = testScore(submission.result.review)
     submission.result.set(score)
     await submission.save({ session })
+    await recordStudentNotification({
+      organizationId: homework.organizationId, studentId: submission.studentId,
+      title: 'Class test marks updated', detail: homework.title, view: 'scores',
+    }, session)
     return score
   })
   res.json(new ApiResponse('Marks saved', result))
@@ -343,13 +360,17 @@ async function reviewSubmission(req, changes) {
   const submissionId = parse(objectId, req.params.submissionId)
   return transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
-    await findHomework(req, session)
+    const homework = await findHomework(req, session)
     const updated = await HomeworkSubmission.findOneAndUpdate(
       { _id: submissionId, homeworkId, organizationId },
       { $set: { ...changes, reviewedAt: new Date(), reviewedBy: req.user._id } },
       { session, returnDocument: 'after' },
-    ).select('remarks reviewedAt')
+    ).select('studentId remarks reviewedAt')
     if (!updated) throw new ApiError(404, 'Submission not found.')
+    await recordStudentNotification({
+      organizationId, studentId: updated.studentId, title: 'Homework reviewed',
+      detail: homework.title, view: 'submissions',
+    }, session)
     return updated
   })
 }

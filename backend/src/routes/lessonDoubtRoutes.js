@@ -5,6 +5,8 @@ import LessonDoubt from '../models/LessonDoubt.js'
 import LessonPlan from '../models/LessonPlan.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { lockWorkspace, transaction } from '../utils/management.js'
+import { recordStudentNotification } from '../utils/studentNotifications.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
 import { objectId, paginate, paging, parse } from '../utils/validation.js'
 
@@ -90,13 +92,20 @@ teacherDoubtRoutes.get('/doubts', async (req, res) => {
 teacherDoubtRoutes.patch('/doubts/:id/reply', async (req, res) => {
   const _id = parse(objectId, req.params.id)
   const { reply } = parse(replyBody, req.body)
-  const filter = { _id, organizationId: req.organizationId, teacherId: req.user._id }
-  const doubt = await LessonDoubt.findOneAndUpdate({ ...filter, repliedAt: null }, { reply, repliedAt: new Date() }, {
-    returnDocument: 'after', runValidators: true,
-  }).select('_id').lean()
-  if (!doubt) {
-    if (await LessonDoubt.exists(filter)) throw new ApiError(409, 'A reply has already been sent for this doubt.')
-    throw new ApiError(404, 'Doubt not found.')
-  }
-  res.json(new ApiResponse('Reply sent', { _id: doubt._id }))
+  await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const filter = { _id, organizationId, teacherId: req.user._id }
+    const doubt = await LessonDoubt.findOneAndUpdate({ ...filter, repliedAt: null }, { reply, repliedAt: new Date() }, {
+      session, returnDocument: 'after', runValidators: true,
+    }).select('studentId topic').lean()
+    if (!doubt) {
+      if (await LessonDoubt.exists(filter).session(session)) throw new ApiError(409, 'A reply has already been sent for this doubt.')
+      throw new ApiError(404, 'Doubt not found.')
+    }
+    await recordStudentNotification({
+      organizationId, studentId: doubt.studentId, title: 'Teacher replied to your doubt',
+      detail: doubt.topic, view: 'ask-doubt',
+    }, session)
+  })
+  res.json(new ApiResponse('Reply sent', { _id }))
 })

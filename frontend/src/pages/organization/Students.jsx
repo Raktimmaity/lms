@@ -301,16 +301,20 @@ function StudyFeedbackForm({ path, student, onSaved }) {
   const [note, setNote] = useState(feedback?.note ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const changed = status !== feedback?.status || note.trim() !== (feedback?.note ?? '')
+  const changed = status !== (feedback?.status ?? '') || note.trim() !== (feedback?.note ?? '')
+  const canSave = changed && Boolean(status || note.trim())
 
   async function save(event) {
     event.preventDefault()
-    if (saving || !status || !changed) return
+    if (saving || !canSave) return
     setSaving(true)
     setError('')
     try {
       await request(`${path}/students/${student._id}/study-feedback`, {
-        method: 'patch', data: { status, note: note.trim() },
+        method: 'patch', data: {
+          ...(status !== (feedback?.status ?? '') && { status: status || null }),
+          ...(note.trim() !== (feedback?.note ?? '') && { note: note.trim() }),
+        },
       })
       toast.success('Study feedback saved.')
       onSaved()
@@ -322,13 +326,13 @@ function StudyFeedbackForm({ path, student, onSaved }) {
   }
 
   return <form onSubmit={save} className="space-y-3">
-    <Field name="study-status" label="Study status" required disabled={saving} value={status}
+    <Field name="study-status" label="Study status (optional)" disabled={saving} value={status}
       onChange={(event) => setStatus(event.target.value)}
-      options={[{ value: '', label: 'Choose a status' }, ...Object.entries(studyFeedbackStatuses).map(([value, { label }]) => ({ value, label }))]} />
+      options={[{ value: '', label: 'No status' }, ...Object.entries(studyFeedbackStatuses).map(([value, { label }]) => ({ value, label }))]} />
     <Field name="study-note" label="Note to student (optional)" multiline rows={4} maxLength={1000}
       disabled={saving} value={note} onChange={(event) => setNote(event.target.value)} />
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    <Action type="submit" disabled={saving || !status || !changed}>
+    <Action type="submit" disabled={saving || !canSave}>
       {saving ? 'Saving…' : 'Save feedback'}
     </Action>
   </form>

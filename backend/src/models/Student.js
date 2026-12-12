@@ -3,7 +3,7 @@ import mongoose from 'mongoose'
 export const studyFeedbackStatuses = ['STUDYING', 'NOT_STUDYING']
 
 const studyFeedbackSchema = new mongoose.Schema({
-  status: { type: String, enum: studyFeedbackStatuses, required: true },
+  status: { type: String, enum: studyFeedbackStatuses, default: null },
   note: { type: String, trim: true, maxlength: 1000, default: '' },
   updatedAt: { type: Date, required: true },
 }, { _id: false })
