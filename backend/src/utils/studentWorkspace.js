@@ -28,7 +28,7 @@ export async function classStudentIds(organizationId, batchId, session = null) {
   return Enrollment.distinct('studentId', { organizationId, batchId: { $in: batchIds }, billingEndedBefore: null }).session(session)
 }
 
-export async function studentWorkspace(userId, session = null, loginOrganizationId) {
+export async function studentWorkspace(userId, session = null, loginOrganizationId, { includeUploadedLogo = false } = {}) {
   const student = await Student.findOne({
     userId, status: { $nin: ['BLOCKED', 'DELETED'] },
     ...(loginOrganizationId && { organizationId: loginOrganizationId }),
@@ -36,7 +36,9 @@ export async function studentWorkspace(userId, session = null, loginOrganization
   if (!student) throw new ApiError(403, 'Ask your organization to enable access to your student portal.')
 
   const { organizationId } = student
-  const organization = await Organization.findOne({ _id: organizationId, status: 'ACTIVE' }).select('name primarySubject logo').session(session).lean()
+  const organization = await Organization.findOne({ _id: organizationId, status: 'ACTIVE' })
+    .select(includeUploadedLogo ? 'name primarySubject logo uploadedLogo' : 'name primarySubject logo')
+    .session(session).lean()
   if (!organization) throw new ApiError(403, 'Your organization is currently unavailable.')
 
   const enrollments = await Enrollment.find({ organizationId, studentId: student._id }).session(session).lean()

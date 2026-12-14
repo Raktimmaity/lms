@@ -125,7 +125,7 @@ router.get('/syllabus', async (req, res) => {
 })
 
 router.get('/portal', async (req, _res, next) => {
-  req.studentContext = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  req.studentContext = await studentWorkspace(req.user._id, null, req.loginOrganization._id, { includeUploadedLogo: true })
   next()
 }, cacheRead, async (req, res) => {
   const { student, organization, organizationId, enrollments, enrolledClasses, classes } = req.studentContext
@@ -217,7 +217,11 @@ router.get('/portal', async (req, _res, next) => {
     [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {
     student: { name: student.name, classNames: enrolledClasses.map(({ name }) => name) },
-    organization: { name: organization.name, logo: organization.logo, primarySubject: organization.primarySubject || 'English' },
+    organization: {
+      name: organization.name,
+      logo: organization.uploadedLogo || organization.logo,
+      primarySubject: organization.primarySubject || 'English',
+    },
     upcoming: homeUpcoming, upcomingClasses: upcomingSlots, completedClasses, classes: visibleClasses,
     resources, fees: feeSummary,
     homework: homework.map((item) => ({

@@ -65,7 +65,12 @@
 
 .student-brand strong {
   display: block;
+  font-size: clamp(1.125rem, 4.8vw, 1.5rem);
   line-height: 1.2;
+}
+
+.student-brand-logo:not([hidden]) + svg {
+  display: none;
 }
 
 .student-icon-button {

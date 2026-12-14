@@ -1017,6 +1017,9 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
       </button>}
     </header> : <header className="student-top student-brand-top">
       <button className="student-brand py-2" type="button" aria-label={data?.organization.name ? undefined : 'Student home'} onClick={() => navigate('home')}>
+        {data?.organization.logo && <img key={data.organization.logo} src={data.organization.logo} alt=""
+          referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.hidden = true }}
+          className="student-brand-logo size-8 shrink-0 rounded-full bg-white object-contain" />}
         <BookOpen size={29} className="shrink-0" fill="#43c0bf" color="#077978" aria-hidden="true" />
         <span className="min-w-0">
           {resource.loading ? <StudentNameSkeleton /> : data?.organization.name && <strong className="wrap-anywhere">{data.organization.name}</strong>}
