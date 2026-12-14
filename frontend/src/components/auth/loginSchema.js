@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
 export const loginSchema = z.object({
-  identifier: z.string().trim().min(1, 'Enter your username.'),
+  identifier: z.string().trim().min(1, 'Enter your Userid.'),
   password: z.string().min(1, 'Enter your password.'),
 })

@@ -1,15 +1,15 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { matchPath, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Action, Panel, Resource } from '../components/admin/ui.jsx'
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
+import LoginPage from '../pages/auth/LoginPage.jsx'
 import StudentPortalSkeleton from '../pages/student/StudentPortalSkeleton.jsx'
 import { request } from '../services/api.js'
 import { clearSession, homeFor, sessionFailed, sessionLoading, setSession } from '../store/auth.js'
 import '../pages/student/studentTheme.css'
 
-const LoginPage = lazy(() => import('../pages/auth/LoginPage.jsx'))
 const ChangePassword = lazy(() => import('../pages/auth/ChangePassword.jsx'))
 const StudentPortal = lazy(() => import('../pages/student/StudentPortal.jsx'))
 const StudentNotificationLayout = lazy(() => import('../pages/student/StudentNotificationLayout.jsx'))
@@ -76,8 +76,9 @@ export default function AppRoutes() {
 
   const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton darkMode={studentDark} />
     : <main className="mx-auto max-w-5xl p-4"><Resource resource={{ loading: true }} /></main>
-  if (status === 'loading') return loadingPage
-  if (status === 'error') return (
+  const isLoginRoute = Boolean(matchPath('/login/:code?', pathname))
+  if (status === 'loading' && !isLoginRoute) return loadingPage
+  if (status === 'error' && !isLoginRoute) return (
     <main className="grid min-h-dvh place-items-center p-4">
       <Panel><p role="alert" className="mb-4">Unable to reach the server.</p>
         <Action onClick={() => dispatch(sessionLoading())}>Retry</Action>

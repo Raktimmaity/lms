@@ -10,7 +10,7 @@ import PrimaryButton from '../common/PrimaryButton.jsx'
 import { loginSchema } from './loginSchema.js'
 import PasswordField from './PasswordField.jsx'
 
-export default function LoginForm({ organizationCode }) {
+export default function LoginForm({ organizationCode, disabled }) {
   const dispatch = useDispatch()
   const submissionPending = useRef(false)
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
@@ -20,7 +20,7 @@ export default function LoginForm({ organizationCode }) {
 
   async function submit(event) {
     event.preventDefault()
-    if (submissionPending.current) return
+    if (disabled || submissionPending.current) return
 
     submissionPending.current = true
     try {
@@ -41,7 +41,7 @@ export default function LoginForm({ organizationCode }) {
       <FormField
         {...register('identifier')}
         id="login-identifier"
-        label="Username"
+        label="Userid"
         icon={UserRound}
         type="text"
         autoFocus
@@ -59,7 +59,7 @@ export default function LoginForm({ organizationCode }) {
         required
       />
       {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-      <PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Signing in…">
+      <PrimaryButton type="submit" disabled={disabled} loading={isSubmitting} loadingLabel="Signing in…">
         Login
       </PrimaryButton>
     </form>
