@@ -9,6 +9,7 @@ import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import { canSignInToOrganization, requireCsrf } from '../middleware/auth.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { transaction } from '../utils/management.js'
 import { accountUsername, phoneHash, phoneUsernamePrefix } from '../utils/phoneProtection.js'
 import { mobile, parse, password } from '../utils/validation.js'
 
@@ -76,13 +77,15 @@ export default function authRoutes(session) {
     }
     user.lastLogin = new Date()
     await user.save()
+    const deviceSession = await session.create(user, organization)
     res.json(new ApiResponse('Signed in', {
-      user, csrfToken: session.issue(res, user, organization), organizationCode: organization?.organizationCode,
+      user, csrfToken: session.issue(res, deviceSession), organizationCode: organization?.organizationCode,
     }))
   })
 
   router.use(session.authenticate, requireCsrf)
-  router.get('/me', (req, res) => {
+  router.get('/me', async (req, res) => {
+    await session.upgrade(req, res)
     res.json(new ApiResponse('Session restored', {
       user: req.user, csrfToken: req.csrfToken, organizationCode: req.loginOrganization?.organizationCode,
     }))
@@ -95,8 +98,7 @@ export default function authRoutes(session) {
       const student = await Student.findOne({ organizationId, userId: req.user._id }).select('_id').lean()
       if (student) await StudentPushSubscription.deleteOne({ organizationId, studentId: student._id, endpoint })
     }
-    await User.updateOne({ _id: req.user._id, tokenVersion: req.user.tokenVersion }, { $inc: { tokenVersion: 1 } })
-    session.clear(res)
+    await session.revoke(req, res)
     res.json(new ApiResponse('Signed out'))
   })
 
@@ -107,14 +109,19 @@ export default function authRoutes(session) {
       throw new ApiError(400, 'Current password is incorrect.')
     }
     if (currentPassword === newPassword) throw new ApiError(400, 'Choose a different password.')
-    const updated = await User.findOneAndUpdate(
-      { _id: req.user._id, tokenVersion: req.user.tokenVersion, status: 'ACTIVE' },
-      { $set: { passwordHash: await bcrypt.hash(newPassword, 12), mustChangePassword: false }, $inc: { tokenVersion: 1 } },
-      { returnDocument: 'after' },
-    ).select('+tokenVersion')
-    if (!updated) throw new ApiError(401, 'Your session expired. Sign in again.')
+    const passwordHash = await bcrypt.hash(newPassword, 12)
+    const { updated, deviceSession } = await transaction(async (mongoSession) => {
+      const updated = await User.findOneAndUpdate(
+        { _id: req.user._id, tokenVersion: req.user.tokenVersion, status: 'ACTIVE' },
+        { $set: { passwordHash, mustChangePassword: false }, $inc: { tokenVersion: 1 } },
+        { returnDocument: 'after', session: mongoSession },
+      ).select('+tokenVersion')
+      if (!updated) throw new ApiError(401, 'Your session expired. Sign in again.', { code: 'SESSION_UNAVAILABLE' })
+      const deviceSession = await session.create(updated, req.loginOrganization, mongoSession)
+      return { updated, deviceSession }
+    })
     res.json(new ApiResponse('Password updated', {
-      user: updated, csrfToken: session.issue(res, updated, req.loginOrganization), organizationCode: req.loginOrganization?.organizationCode,
+      user: updated, csrfToken: session.issue(res, deviceSession), organizationCode: req.loginOrganization?.organizationCode,
     }))
   })
 

@@ -11,6 +11,7 @@ import LessonSummary, { LessonDate } from '../../components/common/LessonSummary
 import LessonContent from '../../components/common/LessonContent.jsx'
 import LessonDoubts, { AskDoubt } from '../../components/common/LessonDoubts.jsx'
 import { studyFeedbackStatuses } from '../../components/common/studyFeedback.js'
+import { profileInitials } from '../../components/common/profileInitials.js'
 import { pretty } from '../../components/admin/options.js'
 import { useList, useResource } from '../../hooks/useResource.js'
 import { clearCachedRequest, signOut } from '../../services/api.js'
@@ -841,18 +842,12 @@ function StudyFeedback() {
   </section>
 }
 
-function studentInitials(name) {
-  const parts = name?.trim().split(/\s+/) ?? []
-  const firstAndLast = parts.length > 1 ? [parts[0], parts.at(-1)] : parts
-  return firstAndLast.map((part) => Array.from(part)[0]).join('').toUpperCase()
-}
-
 function Profile({ resource }) {
   const logoutDialog = useRef(null)
   const [loggingOut, setLoggingOut] = useState(false)
   const { data } = resource
   const name = data?.student.name
-  const initials = studentInitials(name)
+  const initials = profileInitials(name)
   const classNames = data?.student.classNames ?? data?.classes
     ?.filter(({ type }) => type !== 'GRAMMAR_SPECIAL').map(({ name }) => name) ?? []
   const classes = [...new Set(classNames.map((value) => /^\d+$/.test(value.trim()) ? `Class ${value.trim()}` : value))]
@@ -1041,7 +1036,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
       </button>
       {view === 'home' && <button className="student-icon-button" type="button" aria-label="Open profile" onClick={() => navigate('profile')}>
         <span className="student-profile-icon text-xs font-bold" aria-hidden="true">
-          {studentInitials(data?.student.name) || <CircleUserRound size={21} />}
+          {profileInitials(data?.student.name) || <CircleUserRound size={21} />}
         </span>
       </button>}
     </header>}

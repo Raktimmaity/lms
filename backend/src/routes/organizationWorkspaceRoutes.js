@@ -47,9 +47,14 @@ router.get('/workspaces', cacheRead, async (req, res) => {
     ...(dedicated
       ? { teacherAccountId: req.user._id }
       : { teacherAccountId: { $exists: false } }),
-  }).select(fields).sort({ name: 1 }).lean()
+  }).select(`${fields} uploadedLogo`).sort({ name: 1 }).lean()
 
-  res.json(new ApiResponse('Organization workspaces retrieved', organizations.map(publicOrganizationPhone)))
+  res.json(new ApiResponse('Organization workspaces retrieved', organizations.map(({ uploadedLogo, ...organization }) =>
+    publicOrganizationPhone({
+      ...organization,
+      logo: uploadedLogo || organization.logo,
+      ...(dedicated && { teacherContactName: organization.contactPerson }),
+    }))))
 })
 
 router.use('/workspaces/:organizationId', async (req, _res, next) => {

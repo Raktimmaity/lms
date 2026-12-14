@@ -65,13 +65,21 @@ export default function AppRoutes() {
   useEffect(() => {
     if (status !== 'loading') return
     const controller = new AbortController()
-    request('/auth/me', { signal: controller.signal }).then(
-      (session) => dispatch(setSession(session)),
-      (error) => {
-        if (!controller.signal.aborted) dispatch(error.status === 401 ? clearSession() : sessionFailed())
-      },
-    )
-    return () => controller.abort()
+    const retryDelays = [2000, 5000, 10000]
+    let timer
+    async function restore(attempt = 0) {
+      try {
+        const session = await request('/auth/me', { signal: controller.signal })
+        if (!controller.signal.aborted) dispatch(setSession(session))
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error.sessionUnavailable) dispatch(clearSession())
+        else if (attempt < retryDelays.length) timer = setTimeout(() => restore(attempt + 1), retryDelays[attempt])
+        else dispatch(sessionFailed())
+      }
+    }
+    void restore()
+    return () => { controller.abort(); clearTimeout(timer) }
   }, [dispatch, status])
 
   const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton darkMode={studentDark} />
@@ -82,7 +90,7 @@ export default function AppRoutes() {
     <main className="grid min-h-dvh place-items-center p-4">
       <Panel><p role="alert" className="mb-4">Unable to reach the server.</p>
         <Action onClick={() => dispatch(sessionLoading())}>Retry</Action>
-        <span className="ml-2"><Action quiet to={homeFor(null, organizationCode)} onClick={() => dispatch(clearSession())}>Go to login</Action></span>
+        <span className="ml-2"><Action quiet to={homeFor(null, organizationCode)}>Go to login</Action></span>
       </Panel>
     </main>
   )

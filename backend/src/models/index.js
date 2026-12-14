@@ -1,4 +1,5 @@
 import User from './User.js'
+import DeviceSession from './DeviceSession.js'
 import Organization from './Organization.js'
 import OrganizationMembership from './OrganizationMembership.js'
 import Batch from './Batch.js'
@@ -16,5 +17,5 @@ import ClassType from './ClassType.js'
 import OrganizationFileCleanup from './OrganizationFileCleanup.js'
 
 export async function initializeModels() {
-  await Promise.all([User, Organization, OrganizationMembership, Batch, Student, StudentNotification, StudentPushSubscription, Enrollment, FeePayment, StudyResource, LessonPlan, LessonDoubt, Homework, HomeworkSubmission, ClassType, OrganizationFileCleanup].map((Model) => Model.init()))
+  await Promise.all([User, DeviceSession, Organization, OrganizationMembership, Batch, Student, StudentNotification, StudentPushSubscription, Enrollment, FeePayment, StudyResource, LessonPlan, LessonDoubt, Homework, HomeworkSubmission, ClassType, OrganizationFileCleanup].map((Model) => Model.init()))
 }

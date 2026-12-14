@@ -1,20 +1,23 @@
 import {
-  ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, ClipboardList, ClipboardPenLine,
-  Ellipsis, House, Info, Layers3, LayoutGrid, List, LogOut, MessageCircle, MessageSquareText, Pencil, Plus, ReceiptText, Settings, Star, Trash2, UsersRound, WalletCards, X,
+  ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, ClipboardList, ClipboardPenLine,
+  Ellipsis, House, Info, Layers3, LayoutGrid, List, LogOut, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Trash2, UsersRound, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
 import { Action, Pagination, Resource, Rows, Status } from '../../components/admin/ui.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import { formatTime } from '../../components/common/formatTime.js'
+import { profileInitials } from '../../components/common/profileInitials.js'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import LessonDoubts from '../../components/common/LessonDoubts.jsx'
 import { classTypeLabel, pretty, recordsFor } from '../../components/admin/options.js'
 import { useList, useResource } from '../../hooks/useResource.js'
 import { request, signOut } from '../../services/api.js'
 import BatchForm from '../super-admin/batches/BatchForm.jsx'
+import studyingArt from '../student/art/studying.png'
 import Students, { AddStudent } from './Students.jsx'
 import LearningContent from './LearningContent.jsx'
 import Homework from './Homework.jsx'
@@ -22,32 +25,32 @@ import MonthlyCollection from './MonthlyCollection.jsx'
 import ClassTypes from './ClassTypes.jsx'
 import ClassFeedback from './ClassFeedback.jsx'
 import SubjectSettings from './SubjectSettings.jsx'
+import TeacherProfile from './TeacherProfile.jsx'
 import ClassLessonPlans, { LessonPlansMenu } from './ClassLessonPlans.jsx'
 import './organizationDashboard.css'
 
 const metrics = [
-  { label: 'Total Students', icon: UsersRound, tone: 'blue', key: 'totalStudents', view: 'students' },
-  { label: 'Active Batches', icon: Layers3, tone: 'purple', key: 'activeBatches', view: 'active-batches' },
-  { label: 'Upcoming Classes', icon: CalendarDays, tone: 'cyan', key: 'upcomingCount', view: 'upcoming-classes' },
-  { label: 'Homework', icon: ClipboardPenLine, tone: 'orange', key: 'totalHomework', view: 'homework' },
-  { label: 'Monthly Collection', icon: WalletCards, tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
-  { label: 'Pending Fees', icon: ReceiptText, tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
+  { label: 'Total Students', tone: 'blue', key: 'totalStudents', view: 'students' },
+  { label: 'Active Batches', tone: 'purple', key: 'activeBatches', view: 'active-batches' },
+  { label: 'Upcoming Classes', tone: 'cyan', key: 'upcomingCount', view: 'upcoming-classes' },
+  { label: 'Homework', tone: 'orange', key: 'totalHomework', view: 'homework' },
+  { label: 'Monthly Collection', tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
+  { label: 'Pending Fees', tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
 ]
-const dashboardViews = new Set(['classes', 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', ...metrics.map(({ view }) => view)])
+const metricIconPaths = {
+  totalStudents: 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.5 1a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM3 20a6 6 0 1 1 12 0v1H3v-1Zm13.5 1v-1a7.5 7.5 0 0 0-2-5.1A4.7 4.7 0 0 1 22 19v2h-5.5Z',
+  activeBatches: 'M12 2 2 7l10 5 10-5-10-5ZM2 11v2l10 5 10-5v-2l-10 5-10-5Zm0 5v2l10 5 10-5v-2l-10 5-10-5Z',
+  upcomingCount: 'M7 2h2v3h6V2h2v3h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2V2ZM5 9v2h14V9H5Zm2 5v2h2v-2H7Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-8 4v2h2v-2H7Zm4 0v2h2v-2h-2Z',
+  totalHomework: 'M8 4a4 4 0 0 1 8 0h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2Zm2 0h4a2 2 0 0 0-4 0Zm-2 6v2h8v-2H8Zm0 5v2h8v-2H8Z',
+  monthlyCollection: 'M5 3h13a2 2 0 0 1 2 2v1H5a1 1 0 0 0 0 2h15a2 2 0 0 1 2 2v2h-5a3 3 0 0 0 0 6h5v1a2 2 0 0 1-2 2H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm12 11h5v2h-5a1 1 0 0 1 0-2Z',
+  pendingFees: 'M5 2l3 2 4-2 4 2 3-2v20l-3-2-4 2-4-2-3 2V2Zm3 5v2h8V7H8Zm0 4v2h8v-2H8Zm0 4v2h5v-2H8Z',
+}
+const dashboardViews = new Set(['classes', 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'profile', ...metrics.map(({ view }) => view)])
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const quickActionsDelay = 180
 
 function formatSlot(slot) {
   return `${pretty(slot.weekday).slice(0, 3)}, ${formatTime(slot.startTime)}`
-}
-
-function BookStack({ subject }) {
-  return <div className="org-book-stack" aria-hidden="true">
-    <span className="org-pencil org-pencil-one" /><span className="org-pencil org-pencil-two" /><span className="org-pencil org-pencil-three" />
-    <span className="org-stack-book org-stack-bottom" />
-    <span className="org-stack-book org-stack-middle"><span>{subject}</span></span>
-    <span className="org-stack-book org-stack-top" />
-  </div>
 }
 
 function OpenBook() {
@@ -58,10 +61,12 @@ function OpenBook() {
 }
 
 function Stats({ data, onOpen }) {
-  return <dl className="grid grid-cols-2 gap-x-2.5 gap-y-2">
-    {metrics.map(({ label, icon: Icon, tone, key, money, view }) => (
-      <div key={label} className={`org-stat relative org-tone-${tone}`}>
-        <span className="org-stat-icon"><Icon aria-hidden="true" size={25} strokeWidth={2.35} /></span>
+  return <dl className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
+    {metrics.map(({ label, tone, key, money, view }) => (
+      <div key={label} className={`org-stat org-tone-${tone}`}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-6 shrink-0">
+          <path fillRule="evenodd" d={metricIconPaths[key]} />
+        </svg>
         <div className="min-w-0">
           <dt className="text-[.69rem] leading-tight font-semibold min-[390px]:text-xs">
             <button type="button" aria-describedby={`dashboard-stat-${key}`} onClick={() => onOpen(view)}
@@ -238,7 +243,7 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
   </div>
 }
 
-function Workspace({ organization, view, onView, onWorkspaceChanged, studentActions, studentListView }) {
+function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged, studentActions, studentListView }) {
   const [page, setPage] = useState(1)
   const [batchLayout, setBatchLayout] = useState('list')
   const [studentPage, setStudentPage] = useState(1)
@@ -360,18 +365,19 @@ function Workspace({ organization, view, onView, onWorkspaceChanged, studentActi
   }
 
   return <div className="space-y-3.5">
-    <section className="org-banner org-welcome">
+    <section className="org-welcome">
       <div className="relative z-10">
-        <h1 className="text-[1.22rem] leading-[1.14] font-bold tracking-tight wrap-anywhere min-[390px]:text-[1.46rem]">
-          Welcome back,<br />{organization.name}!
+        <h1 className="text-lg leading-tight font-bold tracking-tight wrap-anywhere sm:text-xl">
+          Welcome back,
+          <span className="mt-1 block text-[clamp(1.75rem,7vw,2.25rem)] font-extrabold">{teacherName}</span>
         </h1>
-        <p className="mt-1.5 text-[.7rem] text-white/95 wrap-anywhere min-[390px]:text-xs">Manage your {subject} tuition.</p>
+        <p className="mt-2 text-sm text-violet-900 wrap-anywhere">Manage your {subject} classes.</p>
       </div>
-      <BookStack subject={subject} />
+      <img src={studyingArt} alt="" className="org-welcome-art" />
     </section>
     <Resource resource={dashboard}>
-      <Stats data={dashboard.data} onOpen={openStat} />
       {dashboard.data?.upcomingSpecial && <SpecialClass slot={dashboard.data.upcomingSpecial} />}
+      <Stats data={dashboard.data} onOpen={openStat} />
       <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
     </Resource>
   </div>
@@ -487,6 +493,14 @@ function ClassCreateMenu({ onNavigate }) {
 
 export default function OrganizationDashboard() {
   const workspaces = useResource('/organization/workspaces')
+  const user = useSelector((state) => state.auth.user)
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('lms-teacher-theme') === 'dark'
+    } catch {
+      return false
+    }
+  })
   const [searchParams, setSearchParams] = useSearchParams()
   const urlView = searchParams.get('view')
   const dashboardView = dashboardViews.has(urlView) ? urlView : 'home'
@@ -496,6 +510,12 @@ export default function OrganizationDashboard() {
   const [panel, setPanel] = useState(null)
   const [studentActions, setStudentActions] = useState(null)
   const organization = workspaces.data?.find(({ _id }) => _id === selected) ?? workspaces.data?.[0]
+  const accountName = user?.name?.trim()
+  const teacherName = [
+    accountName === organization?.name ? null : accountName,
+    organization?.teacherContactName,
+  ].map((value) => value?.trim()).find((value) => value && /^\p{L}/u.test(value))
+  const initials = profileInitials(teacherName)
   const studentListView = dashboardView === 'pending-fees' ? 'pending-fees' : 'students'
   const classListView = dashboardView === 'active-batches' ? 'active-batches' : 'classes'
   const classesView = view === 'classes' || view === 'active-batches'
@@ -504,9 +524,19 @@ export default function OrganizationDashboard() {
   const editClassView = view === 'edit-class'
   const classDetailsView = view === 'class-details'
   const studentPageTitles = { students: 'Students', 'pending-fees': 'Pending Fees', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
-  const reportTitle = { 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback' }[view]
+  const reportTitle = { 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', profile: 'Profile' }[view]
   const backView = editClassView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
+
+  function toggleTheme() {
+    const next = !darkMode
+    setDarkMode(next)
+    try {
+      localStorage.setItem('lms-teacher-theme', next ? 'dark' : 'light')
+    } catch {
+      // The theme still works when browser storage is unavailable.
+    }
+  }
 
   function showView(next) {
     let routeView = 'home'
@@ -528,7 +558,8 @@ export default function OrganizationDashboard() {
     window.scrollTo(0, 0)
   }
 
-  return <div className="org-app" style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
+  return <div className={`org-app${view === 'home' ? ' org-home' : ''}`} data-theme={darkMode ? 'dark' : 'light'}
+    style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
     {['homework', 'class-tests', 'lesson-plans', 'add-lesson-plan'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
         <ArrowLeft size={23} aria-hidden="true" />
@@ -541,7 +572,7 @@ export default function OrganizationDashboard() {
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
-      <h1 id={`${view}-title`} className="text-base font-bold min-[390px]:text-lg">{reportTitle}</h1>
+      <h1 id={view === 'profile' ? 'teacher-profile-title' : `${view}-title`} className="text-base font-bold min-[390px]:text-lg">{reportTitle}</h1>
     </header> : (classTypesView || createClassView || editClassView || classDetailsView) ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView(backView)}
         className="org-icon-button org-back-button" aria-label={backLabel}>
@@ -561,27 +592,42 @@ export default function OrganizationDashboard() {
         {studentPageTitles[view]}
       </h1>
       {view === studentListView && <div ref={setStudentActions} className="flex flex-wrap justify-end gap-2 max-[389px]:col-span-3" />}
-    </header> : <header className="org-top-bar">
-      <button type="button" onClick={() => setPanel('details')} className="flex min-h-11 min-w-0 items-center justify-start gap-2 justify-self-start px-1 text-left" aria-label="View organization details">
+    </header> : <header className="org-top-bar org-brand-bar">
+      <button type="button" onClick={() => setPanel('details')} className="org-brand flex min-h-11 min-w-0 items-center gap-2.5 justify-self-start py-2 text-left" aria-label={organization ? `View details for ${organization.name}` : 'View organization details'}>
+        {organization?.logo && <img key={organization.logo} src={organization.logo} alt="" referrerPolicy="no-referrer"
+          onError={(event) => { event.currentTarget.hidden = true }}
+          className="org-brand-logo size-9 shrink-0 rounded-full bg-white object-contain" />}
         <BookOpen size={29} strokeWidth={1.65} fill="#9b66e8" className="shrink-0 text-violet-800" aria-hidden="true" />
-        <span className="min-w-0">{organization && <span className="block truncate text-base leading-tight font-bold tracking-tight min-[390px]:text-lg">{organization.name}</span>}
-          <span className="block text-[.67rem] leading-tight text-primary-dark min-[390px]:text-xs">Organization Portal</span></span>
+        <strong className="min-w-0 text-[clamp(1.125rem,4.8vw,1.5rem)] leading-tight tracking-tight wrap-anywhere">
+          {organization?.name ?? 'Teacher dashboard'}
+        </strong>
+      </button>
+      <button type="button" className="org-icon-button" aria-label="Dark mode" aria-pressed={darkMode}
+        title={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme}>
+        {darkMode ? <Sun size={22} className="text-amber-300" fill="currentColor" aria-hidden="true" />
+          : <Moon size={21} fill="currentColor" aria-hidden="true" />}
       </button>
       <button type="button" onClick={() => setPanel('alerts')} aria-label="Notifications" className="org-icon-button"><Bell size={23} aria-hidden="true" /></button>
+      <button type="button" aria-label="Open profile" className="org-icon-button" onClick={() => showView('profile')}>
+        <span className="org-profile-avatar grid size-8.5 place-items-center rounded-full text-xs font-bold" aria-hidden="true">
+          {initials || <CircleUserRound size={21} />}
+        </span>
+      </button>
     </header>}
-    <main className="org-main">
-      <Resource resource={workspaces}>
+    <main className={view === 'profile' ? 'org-main org-main-profile' : 'org-main'}>
+      {view === 'profile' ? <TeacherProfile name={teacherName ?? 'Teacher'} initials={initials} organization={organization} email={user?.email} />
+        : <Resource resource={workspaces}>
         {workspaces.data?.length > 1 && <div className="mb-3">
           <Field id="workspace" label="Organization" options={recordsFor(workspaces.data)} value={organization._id}
             onChange={(event) => { setSelected(event.target.value); showView('home') }} />
         </div>}
-        {organization ? <Workspace key={organization._id} organization={organization} view={view} onView={showView}
+        {organization ? <Workspace key={organization._id} organization={organization} teacherName={teacherName ?? 'Teacher'} view={view} onView={showView}
           onWorkspaceChanged={workspaces.retry} studentActions={studentActions} studentListView={studentListView} /> :
           <section className="org-class-list p-4">{!classesView && !classTypesView && !createClassView && <h1 className="text-lg font-bold">Organization dashboard</h1>}
             <p className="mt-2 text-sm text-secondary">No active organization is assigned to this account.</p></section>}
-      </Resource>
+      </Resource>}
     </main>
-    <BottomNavigation view={view} panel={panel} onView={showView} onPanel={setPanel} />
+    {view !== 'profile' && <BottomNavigation view={view} panel={panel} onView={showView} onPanel={setPanel} />}
     {panel && <DashboardSheet key={panel} panel={panel} onClose={() => setPanel(null)} organization={organization} onDetails={() => setPanel('details')}
       onCreate={() => { setPanel(null); showView('create') }}
       onAddStudent={() => { setPanel(null); showView('add-student') }}

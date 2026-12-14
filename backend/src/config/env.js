@@ -22,10 +22,6 @@ const schema = z.object({
   WEB_PUSH_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/).optional(),
   WEB_PUSH_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/).optional(),
   WEB_PUSH_SUBJECT: z.url({ protocol: /^(mailto|https)$/ }).optional(),
-  JWT_EXPIRES_IN: z.string().regex(/^\d{1,6}[smhd]$/).default('8h').transform((value) => {
-    const seconds = { s: 1, m: 60, h: 3600, d: 86400 }
-    return Number(value.slice(0, -1)) * seconds[value.at(-1)]
-  }).pipe(z.number().min(60).max(604800)),
 })
 
 export function loadEnv({ requireJwt = true } = {}) {

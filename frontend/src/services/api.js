@@ -87,6 +87,7 @@ export async function readPreviewFile(path, { previewText = false } = {}) {
 
 api.interceptors.request.use((config) => {
   const { csrfToken } = store.getState().auth
+  config.sessionAtRequest = csrfToken
   if (csrfToken && ['post', 'patch', 'put', 'delete'].includes(config.method)) {
     config.headers.set('X-CSRF-Token', csrfToken)
   }
@@ -100,15 +101,22 @@ api.interceptors.response.use((response) => {
   if (!axios.isAxiosError(error) || axios.isCancel(error)) return Promise.reject(error)
 
   const status = error.response?.status
-  if (status === 401 && error.config?.url !== '/auth/login') store.dispatch(clearSession())
   const timedOut = ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)
   const response = error.response?.data
+  const sessionUnavailable = status === 401 && (response?.errors?.code === 'SESSION_UNAVAILABLE'
+    || response?.message === 'Your session is unavailable or expired. Sign in again.'
+    || response?.message === 'Your organization session is unavailable. Sign in again using its login link.')
+  if (sessionUnavailable && error.config?.url !== '/auth/me' && error.config?.sessionAtRequest
+    && error.config.sessionAtRequest === store.getState().auth.csrfToken) {
+    store.dispatch(clearSession())
+  }
   const message = typeof response?.message === 'string'
     ? response.message
     : timedOut ? 'The request timed out. Please try again.' : 'The request could not be completed. Please try again.'
 
   const requestError = new Error(message)
   requestError.status = status
+  requestError.sessionUnavailable = sessionUnavailable
   requestError.errors = response?.errors
   return Promise.reject(requestError)
 })

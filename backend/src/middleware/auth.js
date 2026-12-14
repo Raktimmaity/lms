@@ -1,12 +1,19 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import User from '../models/User.js'
 import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
+import DeviceSession from '../models/DeviceSession.js'
 import ApiError from '../utils/ApiError.js'
 
 const issuer = 'english-tuition-lms'
+const day = 24 * 60 * 60 * 1000
+const sessionLifetime = 400 * day
+const opaqueToken = /^[a-f0-9]{64}$/
+const sessionId = (token) => createHash('sha256').update(token).digest('hex')
+const unavailable = (message = 'Your session is unavailable or expired. Sign in again.') =>
+  new ApiError(401, message, { code: 'SESSION_UNAVAILABLE' })
 
 export async function canSignInToOrganization(user, organization) {
   if (user?.status !== 'ACTIVE' || !organization) return false
@@ -26,46 +33,86 @@ export function sessionTools(env) {
   const cookieName = env.NODE_ENV === 'production' ? '__Host-lms_session' : 'lms_session'
   const cookie = { httpOnly: true, sameSite: 'lax', secure: env.NODE_ENV === 'production', path: '/' }
 
+  function setCookie(res, token, expiresAt) {
+    res.cookie(cookieName, token, { ...cookie, expires: expiresAt })
+  }
+
   return {
-    issue(res, user, organization) {
-      const csrfToken = randomBytes(32).toString('hex')
-      const token = jwt.sign({
-        version: user.tokenVersion, csrf: csrfToken, ...(organization && { organizationId: String(organization._id) }),
-      }, env.JWT_SECRET, {
-        subject: String(user._id), issuer, algorithm: 'HS256', expiresIn: env.JWT_EXPIRES_IN,
-      })
-      res.cookie(cookieName, token, { ...cookie, maxAge: env.JWT_EXPIRES_IN * 1000 })
-      return csrfToken
+    async create(user, organization, mongoSession) {
+      const token = randomBytes(32).toString('hex')
+      const [record] = await DeviceSession.create([{
+        _id: sessionId(token), userId: user._id, organizationId: organization?._id,
+        version: user.tokenVersion, csrf: randomBytes(32).toString('hex'), expiresAt: new Date(Date.now() + sessionLifetime),
+      }], { session: mongoSession })
+      return { token, expiresAt: record.expiresAt, csrf: record.csrf }
     },
-    clear(res) {
+    issue(res, { token, expiresAt, csrf }) {
+      setCookie(res, token, expiresAt)
+      return csrf
+    },
+    async upgrade(req, res) {
+      if (!req.legacySession) return
+      const record = await DeviceSession.findOneAndUpdate({ _id: req.deviceSession._id }, {
+        $setOnInsert: { ...req.deviceSession, expiresAt: new Date(Date.now() + sessionLifetime) },
+      }, { upsert: true, returnDocument: 'after' }).lean()
+      if (record.revoked || record.expiresAt.getTime() <= Date.now()) throw unavailable()
+      setCookie(res, req.sessionToken, record.expiresAt)
+    },
+    async revoke(req, res) {
+      const { _id, ...record } = req.deviceSession
+      if (opaqueToken.test(req.sessionToken)) {
+        await DeviceSession.deleteOne({ _id })
+      } else {
+        // A legacy JWT can still verify after logout, so retain its revocation through its expiry.
+        await DeviceSession.updateOne({ _id }, { $set: { revoked: true }, $setOnInsert: record }, { upsert: true })
+      }
       res.clearCookie(cookieName, cookie)
     },
     async authenticate(req, res, next) {
-      let claims
-      try {
-        claims = jwt.verify(req.cookies[cookieName], env.JWT_SECRET, { issuer, algorithms: ['HS256'] })
-      } catch {
-        throw new ApiError(401, 'Your session is unavailable or expired. Sign in again.')
+      res.set('Cache-Control', 'no-store')
+      const token = req.cookies?.[cookieName]
+      if (typeof token !== 'string' || token.length > 1024) throw unavailable()
+      const _id = sessionId(token)
+      const now = Date.now()
+      let record = await DeviceSession.findById(_id).lean()
+      if (!record && !opaqueToken.test(token)) {
+        let claims
+        try {
+          claims = jwt.verify(token, env.JWT_SECRET, { issuer, algorithms: ['HS256'] })
+        } catch {
+          throw unavailable()
+        }
+        record = {
+          _id, userId: claims.sub, organizationId: claims.organizationId,
+          version: claims.version, csrf: claims.csrf, expiresAt: new Date(claims.exp * 1000),
+        }
+        req.legacySession = true
       }
+      if (!record || record.revoked || !(record.expiresAt.getTime() > now)) throw unavailable()
 
-      const user = await User.findById(claims.sub).select('+tokenVersion')
-      if (user?.tokenVersion !== claims.version || user?.status !== 'ACTIVE') {
-        throw new ApiError(401, 'Your session is unavailable or expired. Sign in again.')
-      }
+      const user = await User.findById(record.userId).select('+tokenVersion')
+      if (user?.tokenVersion !== record.version || user?.status !== 'ACTIVE') throw unavailable()
 
       if (user.role !== 'SUPER_ADMIN') {
-        const organization = claims.organizationId && await Organization.findOne({
-          _id: claims.organizationId, status: 'ACTIVE',
+        const organization = record.organizationId && await Organization.findOne({
+          _id: record.organizationId, status: 'ACTIVE',
         }).select('organizationCode teacherAccountId')
         if (!(await canSignInToOrganization(user, organization))) {
-          throw new ApiError(401, 'Your organization session is unavailable. Sign in again using its login link.')
+          throw unavailable('Your organization session is unavailable. Sign in again using its login link.')
         }
         req.loginOrganization = organization
       }
 
-      res.set('Cache-Control', 'no-store')
+      if (!req.legacySession && typeof res.cookie === 'function' && record.expiresAt.getTime() - now < sessionLifetime - 30 * day) {
+        const renewed = await DeviceSession.findOneAndUpdate({ _id, expiresAt: record.expiresAt, revoked: { $ne: true } }, {
+          $set: { expiresAt: new Date(now + sessionLifetime) },
+        }, { returnDocument: 'after' }).lean()
+        if (renewed) setCookie(res, token, renewed.expiresAt)
+      }
       req.user = user
-      req.csrfToken = claims.csrf
+      req.csrfToken = record.csrf
+      req.deviceSession = record
+      req.sessionToken = token
       next()
     },
   }
