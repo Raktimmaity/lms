@@ -22,6 +22,8 @@ const schema = z.object({
 })
 
 const root = '/super-admin/organizations'
+const logoTypes = ['image/png', 'image/jpeg', 'image/webp']
+const maxLogoBytes = 1024 * 1024
 const createSchema = schema.refine((values) => Boolean(values.mobile), {
   path: ['mobile'], message: 'Enter a mobile number for the organization login.',
 })
@@ -66,29 +68,69 @@ function CredentialsDialog({ saved, onClose }) {
 
 export default function OrganizationForm({ item }) {
   const [saved, setSaved] = useState(null)
+  const [logoImage, setLogoImage] = useState(null)
+  const [removeLogo, setRemoveLogo] = useState(false)
   const navigate = useNavigate()
   const defaults = Object.fromEntries(fields.map(({ name }) => [name, item?.[name] ?? '']))
   defaults.type ||= 'PRIVATE_TUITION'
   defaults.primarySubject ||= 'English'
   defaults.status ||= 'ACTIVE'
-  const { register, submit, formState: { errors, isSubmitting } } = useSaveForm({
+  const { register, submit, setError, clearErrors, formState: { errors, isSubmitting } } = useSaveForm({
     defaults, schema: item ? schema : createSchema, path: item ? `/organizations/${item._id}` : '/organizations', method: item ? 'patch' : 'post',
     redirect: (saved) => `${root}/${saved._id}`, message: item ? 'Organization updated.' : 'Organization created.',
     onSaved: item ? undefined : setSaved,
+    payload(values) {
+      if (!item) return values
+      const { logo, ...changes } = values
+      if (logo !== defaults.logo || removeLogo) changes.logo = logo
+      if (!logoImage) return changes
+      const data = new FormData()
+      data.append('organization', JSON.stringify(changes))
+      data.append('logoImage', logoImage)
+      return data
+    },
   })
+
+  function chooseLogo(event) {
+    const file = event.currentTarget.files[0]
+    clearErrors('logoImage')
+    setLogoImage(null)
+    if (!file) return
+    if (!logoTypes.includes(file.type) || file.size > maxLogoBytes) {
+      event.currentTarget.value = ''
+      setError('logoImage', { message: 'Choose a PNG, JPEG, or WebP image up to 1 MB.' })
+      return
+    }
+    setLogoImage(file)
+    setRemoveLogo(false)
+  }
 
   return (
     <>
       <PageHeader title={item ? 'Edit organization' : 'Create organization'} />
       <Panel className="max-w-3xl">
-        <form onSubmit={submit} noValidate>
+        <form onSubmit={errors.logoImage ? (event) => event.preventDefault() : submit} noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
             {fields.map(({ name, ...field }) => <Field key={name} {...field} {...register(name)}
               label={name === 'mobile' && !item ? 'Mobile number (organization login ID)' : field.label} error={errors[name]?.message} />)}
           </div>
+          {item && <div className="mt-4 space-y-2">
+            <label htmlFor="organization-logo-image" className="block text-sm font-medium text-heading">Upload login logo</label>
+            {item.uploadedLogo && !removeLogo && <img src={item.uploadedLogo} alt="Current uploaded login logo"
+              className="size-16 rounded-lg border border-border bg-white p-1 object-contain" />}
+            <input id="organization-logo-image" type="file" accept={logoTypes.join(',')} onChange={chooseLogo}
+              disabled={isSubmitting} aria-describedby="organization-logo-help" aria-invalid={Boolean(errors.logoImage)}
+              className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-background file:px-3 file:py-2 file:font-medium" />
+            <p id="organization-logo-help" className="text-sm text-secondary">PNG, JPEG, or WebP up to 1 MB. The logo appears on this organization’s login page.</p>
+            {errors.logoImage && <p className="text-sm text-red-700" role="alert">{errors.logoImage.message}</p>}
+            {item.uploadedLogo && !logoImage && <label className="flex items-center gap-2 text-sm text-heading">
+              <input type="checkbox" checked={removeLogo} onChange={(event) => setRemoveLogo(event.target.checked)} />
+              Remove uploaded logo
+            </label>}
+          </div>}
           {errors.root && <p className="mt-4 text-sm text-red-700" role="alert">{errors.root.message}</p>}
           <div className="mt-6 flex flex-wrap gap-2">
-            <div className="min-w-36"><PrimaryButton type="submit" disabled={Boolean(saved)} loading={isSubmitting} loadingLabel="Saving…">Save organization</PrimaryButton></div>
+            <div className="min-w-36"><PrimaryButton type="submit" disabled={Boolean(saved) || Boolean(errors.logoImage)} loading={isSubmitting} loadingLabel="Saving…">Save organization</PrimaryButton></div>
             <Action quiet to={item ? `${root}/${item._id}` : root}>Cancel</Action>
           </div>
         </form>

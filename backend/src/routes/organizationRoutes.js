@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { Router } from 'express'
+import multer from 'multer'
 import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import Organization, { organizationTypes, tuitionTypes } from '../models/Organization.js'
@@ -28,6 +29,35 @@ const schema = z.strictObject({
 const query = z.strictObject({ ...paging, status: status.optional(), type: type.optional() })
 const createSchema = schema.extend({ mobile })
 const temporaryPassword = 'nopass'
+const multipart = multer({
+  limits: { files: 1, fileSize: 1024 * 1024, fields: 1, fieldSize: 16 * 1024, parts: 3, fieldNestingDepth: 0 },
+}).single('logoImage')
+
+function readLogoUpload(req, res, next) {
+  if (!req.is('multipart/form-data')) return next()
+  multipart(req, res, (error) => {
+    if (error?.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'The logo must be 1 MB or smaller.'))
+    if (error) return next(new ApiError(400, 'Upload one image using the organization form.'))
+    try {
+      req.body = JSON.parse(req.body.organization)
+    } catch {
+      return next(new ApiError(400, 'Invalid organization details.'))
+    }
+    next()
+  })
+}
+
+function logoDataUrl({ buffer, mimetype }) {
+  const signatures = {
+    'image/png': () => buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
+    'image/jpeg': () => buffer.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex')),
+    'image/webp': () => buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP',
+  }
+  if (!Object.hasOwn(signatures, mimetype) || !signatures[mimetype]()) {
+    throw new ApiError(400, 'Select a valid PNG, JPEG, or WebP image.')
+  }
+  return `data:${mimetype};base64,${buffer.toString('base64')}`
+}
 
 async function counts(ids) {
   const [teachers, batches] = await Promise.all([
@@ -90,7 +120,7 @@ router.get('/', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   const id = parse(objectId, req.params.id)
-  const organization = await Organization.findById(id).lean()
+  const organization = await Organization.findById(id).select('+uploadedLogo').lean()
   if (!organization) throw new ApiError(404, 'Organization not found.')
   const [teachers, batches, activeBatches] = await Promise.all([
     Membership.countDocuments({ organizationId: id, status: 'ACTIVE' }),
@@ -102,9 +132,10 @@ router.get('/:id', async (req, res) => {
   }))
 })
 
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', readLogoUpload, async (req, res) => {
   const id = parse(objectId, req.params.id)
   const changes = parsePatch(schema, req.body)
+  const uploadedLogo = req.file ? logoDataUrl(req.file) : undefined
   if (changes.mobile) changes.mobile = encryptPhone(changes.mobile)
   const updated = await transaction(async (session) => {
     const organization = await lockOrganization(id, session)
@@ -113,9 +144,17 @@ router.patch('/:id', async (req, res) => {
       throw new ApiError(409, 'Set existing batch fees to zero before changing to this organization type.')
     }
     organization.set(changes)
+    if (uploadedLogo) {
+      organization.uploadedLogo = uploadedLogo
+    } else if (Object.hasOwn(changes, 'logo')) {
+      organization.uploadedLogo = undefined
+      organization.markModified('uploadedLogo')
+    }
     return organization.save({ session })
   })
-  res.json(new ApiResponse('Organization updated', updated))
+  const organization = updated.toJSON()
+  delete organization.uploadedLogo
+  res.json(new ApiResponse('Organization updated', organization))
 })
 
 router.patch('/:id/status', async (req, res) => {

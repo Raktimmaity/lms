@@ -12,6 +12,7 @@ const schema = new mongoose.Schema({
   organizationCode: { type: String, required: true, unique: true },
   type: { type: String, required: true, enum: organizationTypes },
   logo: String,
+  uploadedLogo: { type: String, select: false },
   description: String,
   contactPerson: String,
   email: String,
