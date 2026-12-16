@@ -440,7 +440,7 @@ export default function StudentPracticeExam({ classTest = false }) {
   const endpoint = homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`
   const exam = useResource(endpoint)
 
-  return <div className="min-h-dvh bg-slate-100 text-slate-950 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:h-dvh [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
+  return <div data-student-exam-page className="min-h-dvh bg-slate-100 text-slate-950 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:h-dvh [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
     <header className="shrink-0 bg-slate-950 text-white">
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
         <span className="grid size-10 place-items-center rounded-xl bg-blue-800"><ClipboardList size={22} aria-hidden="true" /></span>

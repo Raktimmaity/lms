@@ -976,7 +976,10 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
     if (nextCategory) params.set('category', nextCategory)
     else params.delete('category')
     if (params.toString() !== searchParams.toString()) {
-      setSearchParams(params, { replace, state: replace ? null : { previousStudentView: view } })
+      setSearchParams(params, {
+        replace,
+        state: replace ? null : { previousStudentView: view, studentReturn: next === previousView },
+      })
     }
     window.scrollTo(0, 0)
   }

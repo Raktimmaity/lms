@@ -1,12 +1,47 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { io } from 'socket.io-client'
 import { request } from '../../services/api.js'
 import { StudentNotificationContext } from './StudentNotificationContext.js'
 
 const endpoint = '/student/notifications'
+
+function StudentPageTransition() {
+  const { pathname, search, key, state } = useLocation()
+  const navigationType = useNavigationType()
+  const viewport = useRef(null)
+  const previous = useRef(null)
+
+  useLayoutEffect(() => {
+    const index = window.history.state?.idx
+    const last = previous.current
+    previous.current = { pathname, search, index, key }
+    if (!last || last.key === key || (last.pathname === pathname && last.search === search)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+    const isPortal = pathname === '/student' || pathname === '/student/'
+    const goingBack = navigationType === 'POP' && Number.isInteger(index) && Number.isInteger(last.index)
+      ? index < last.index
+      : navigationType === 'REPLACE' || state?.studentReturn
+        || (isPortal && (pathname !== last.pathname || !new URLSearchParams(search).get('view')))
+    const panels = viewport.current.querySelectorAll(
+      '.student-shell:not(.student-class-details-shell) > :is(.student-top, .student-main), .student-class-details-shell, [data-student-exam-page]',
+    )
+    const offset = goingBack ? '-48px' : '48px'
+    const animations = Array.from(panels, (panel) => panel.animate?.(
+      [
+        { transform: `translate3d(${offset}, 0, 0)`, opacity: 0.65 },
+        { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+      ],
+      { duration: 280, easing: 'cubic-bezier(0.25, 0.7, 0.3, 1)' },
+    ))
+    return () => animations.forEach((animation) => animation?.cancel())
+  }, [key, navigationType, pathname, search, state])
+
+  return <div ref={viewport} className="student-page-viewport"><Outlet /></div>
+}
 
 export default function StudentNotificationLayout() {
   const csrfToken = useSelector((state) => state.auth.csrfToken)
@@ -102,5 +137,5 @@ export default function StudentNotificationLayout() {
     unread: markingAll ? 0 : result?.data?.unread ?? 0,
     unreadByView: markingAll ? {} : result?.data?.unreadByView ?? {},
   }
-  return <StudentNotificationContext.Provider value={notifications}><Outlet /></StudentNotificationContext.Provider>
+  return <StudentNotificationContext.Provider value={notifications}><StudentPageTransition /></StudentNotificationContext.Provider>
 }
