@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Chec
   Clock3, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Panel, Resource } from '../../components/admin/ui.jsx'
 import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
@@ -95,7 +95,7 @@ function ClassCompletionBadge({ plan }) {
 function Upcoming({ slot }) {
   const plan = slot.lessonPlan
   const params = new URLSearchParams({ view: 'class-details', slot: classSlotKey(slot) })
-  return <Link to={`?${params}`} className="student-upcoming" aria-labelledby="student-upcoming-label student-upcoming-title">
+  return <Link to={`?${params}`} state={{ previousStudentView: 'home' }} className="student-upcoming" aria-labelledby="student-upcoming-label student-upcoming-title">
     <img className="student-upcoming-art" src={graduationCapArt} alt="" />
     <span id="student-upcoming-label" className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
     <strong id="student-upcoming-title" className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
@@ -919,6 +919,9 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const [classQuery, setClassQuery] = useState('')
   const classSearchInput = useRef(null)
   const [searchParams, setSearchParams] = useSearchParams()
+  const { state } = useLocation()
+  const navigateHistory = useNavigate()
+  const previousView = state?.previousStudentView
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
   const doubts = useList(['more', 'ask-doubt', 'ask-doubt-form'].includes(view) ? doubtsPath : null)
@@ -954,7 +957,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
     }
   }
 
-  function navigate(next, nextCategory = '') {
+  function navigate(next, nextCategory = '', replace = false) {
     if (next === 'notifications') void notifications.markRead()
     if (view === 'more' && notifications.unreadByView[next] > 0) {
       void notifications.markViewRead(next)
@@ -972,15 +975,22 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
     else params.set('view', next)
     if (nextCategory) params.set('category', nextCategory)
     else params.delete('category')
-    if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true })
+    if (params.toString() !== searchParams.toString()) {
+      setSearchParams(params, { replace, state: replace ? null : { previousStudentView: view } })
+    }
     window.scrollTo(0, 0)
+  }
+
+  function goBack(fallback) {
+    if (previousView) navigateHistory(-1)
+    else navigate(fallback, '', true)
   }
 
   if (view === 'class-details') {
     const slotKey = searchParams.get('slot')
     const slot = data?.upcoming && classSlotKey(data.upcoming) === slotKey ? data.upcoming
       : [...upcomingSlots, ...data?.completedClasses ?? []].find((item) => classSlotKey(item) === slotKey)
-    if (slot) return <UpcomingClassDetails slot={slot} subject={subject} fromHome onBack={() => navigate('home')} />
+    if (slot) return <UpcomingClassDetails slot={slot} subject={subject} fromHome onBack={() => goBack('home')} />
   }
 
   const morePage = moreViews.find((item) => item.view === view)
@@ -988,11 +998,11 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const pageTitle = morePage?.label ?? { classes: 'Upcoming Classes', 'class-details': 'Class details', homework: 'Homework', dictionary: 'Dictionary', more: 'More', 'ask-doubt-form': 'Ask Doubt', notifications: 'Notifications' }[view]
   const openedFromHome = view === 'profile' && searchParams.get('from') === 'home'
   const backView = askingDoubt ? 'ask-doubt' : morePage && !openedFromHome ? 'more' : 'home'
-  const backLabel = askingDoubt ? 'Back to My doubts' : backView === 'more' ? 'Back to More' : 'Back to home'
+  const backLabel = previousView && previousView !== backView ? 'Back' : askingDoubt ? 'Back to My doubts' : backView === 'more' ? 'Back to More' : 'Back to home'
   const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
     {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
-      <button className="student-icon-button student-back-button" type="button" aria-label={backLabel} onClick={() => navigate(backView)}>
+      <button className="student-icon-button student-back-button" type="button" aria-label={backLabel} onClick={() => goBack(backView)}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <div className={view === 'classes' ? 'student-class-heading' : 'min-w-0'} data-search-open={view === 'classes' && classSearchOpen}>
@@ -1050,7 +1060,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         : askingDoubt ? <div className="pt-2"><AskDoubt path={doubtsPath} portal={resource} topics={doubtTopics} onSent={() => {
           if (doubts.page === 1) doubts.retry()
           else doubts.setPage(1)
-          navigate('ask-doubt')
+          goBack('ask-doubt')
         }} /></div>
         : view === 'dictionary' ? <StudentDictionary />
         : view === 'notifications' ? <StudentNotifications onOpen={(next) => {

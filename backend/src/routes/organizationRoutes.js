@@ -6,6 +6,7 @@ import Batch from '../models/Batch.js'
 import Organization, { organizationTypes, tuitionTypes } from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import User, { statuses } from '../models/User.js'
+import { clearLoginBranding } from '../utils/loginBranding.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { code, lockOrganization, transaction } from '../utils/management.js'
@@ -152,6 +153,7 @@ router.patch('/:id', readLogoUpload, async (req, res) => {
     }
     return organization.save({ session })
   })
+  clearLoginBranding(updated.organizationCode)
   const organization = updated.toJSON()
   delete organization.uploadedLogo
   res.json(new ApiResponse('Organization updated', organization))
@@ -162,6 +164,7 @@ router.patch('/:id/status', async (req, res) => {
   const changes = parse(z.strictObject({ status }), req.body)
   const updated = await Organization.findByIdAndUpdate(id, changes, { returnDocument: 'after' })
   if (!updated) throw new ApiError(404, 'Organization not found.')
+  clearLoginBranding(updated.organizationCode)
   res.json(new ApiResponse('Organization status updated', updated))
 })
 
@@ -169,6 +172,7 @@ router.delete('/:id', async (req, res) => {
   const id = parse(objectId, req.params.id)
   const { confirmation } = parse(z.strictObject({ confirmation: z.string().trim().min(1).max(120) }), req.body)
   await deleteOrganization(id, confirmation)
+  clearLoginBranding(confirmation)
   res.json(new ApiResponse('Organization permanently deleted'))
 })
 

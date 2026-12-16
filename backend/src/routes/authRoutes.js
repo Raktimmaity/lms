@@ -9,6 +9,7 @@ import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import { canSignInToOrganization, requireCsrf } from '../middleware/auth.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { loadLoginBranding } from '../utils/loginBranding.js'
 import { transaction } from '../utils/management.js'
 import { accountUsername, phoneHash, phoneUsernamePrefix } from '../utils/phoneProtection.js'
 import { mobile, parse, password } from '../utils/validation.js'
@@ -36,12 +37,8 @@ export default function authRoutes(session) {
 
   router.get('/organizations/:code', async (req, res) => {
     const organizationCode = parse(organizationCodeSchema, req.params.code)
-    const organization = await Organization.findOne({ organizationCode, status: 'ACTIVE' })
-      .select('name logo -_id +uploadedLogo').lean()
-    if (!organization) throw new ApiError(404, 'This organization login link is unavailable.')
-    res.json(new ApiResponse('Organization login retrieved', {
-      name: organization.name, logo: organization.uploadedLogo || organization.logo,
-    }))
+    const branding = await loadLoginBranding(organizationCode)
+    res.json(new ApiResponse('Organization login retrieved', branding))
   })
 
   router.post('/login', loginLimit, async (req, res) => {

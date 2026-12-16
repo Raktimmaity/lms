@@ -65,11 +65,11 @@ export default function AppRoutes() {
   useEffect(() => {
     if (status !== 'loading') return
     const controller = new AbortController()
-    const retryDelays = [2000, 5000, 10000]
+    const retryDelays = [2000, 5000]
     let timer
     async function restore(attempt = 0) {
       try {
-        const session = await request('/auth/me', { signal: controller.signal })
+        const session = await request('/auth/me', { signal: controller.signal, timeout: 30000 })
         if (!controller.signal.aborted) dispatch(setSession(session))
       } catch (error) {
         if (controller.signal.aborted) return
