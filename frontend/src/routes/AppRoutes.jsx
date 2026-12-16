@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { matchPath, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Action, Panel, Resource } from '../components/admin/ui.jsx'
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
@@ -84,13 +84,11 @@ export default function AppRoutes() {
 
   const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton darkMode={studentDark} />
     : <main className="mx-auto max-w-5xl p-4"><Resource resource={{ loading: true }} /></main>
-  const isLoginRoute = Boolean(matchPath('/login/:code?', pathname))
-  if (status === 'loading' && !isLoginRoute) return loadingPage
-  if (status === 'error' && !isLoginRoute) return (
+  if (status === 'loading') return loadingPage
+  if (status === 'error') return (
     <main className="grid min-h-dvh place-items-center p-4">
       <Panel><p role="alert" className="mb-4">Unable to reach the server.</p>
         <Action onClick={() => dispatch(sessionLoading())}>Retry</Action>
-        <span className="ml-2"><Action quiet to={homeFor(null, organizationCode)}>Go to login</Action></span>
       </Panel>
     </main>
   )
@@ -99,7 +97,7 @@ export default function AppRoutes() {
     <Suspense fallback={loadingPage}>
     <Routes>
       <Route path="/" element={<Navigate to={homeFor(user, organizationCode)} replace />} />
-      <Route path="/login/:code?" element={<LoginPage />} />
+      <Route path="/login/:code?" element={user ? <Navigate to={homeFor(user)} replace /> : <LoginPage />} />
       <Route path="/change-password" element={<ChangePassword />} />
       <Route element={<RoleGate role="SUPER_ADMIN" />}>
         <Route path="/super-admin" element={<SuperAdminLayout />}>

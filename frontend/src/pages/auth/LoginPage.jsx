@@ -1,11 +1,9 @@
 import { LockKeyhole, ShieldCheck, UserCheck } from 'lucide-react'
 import { useEffect } from 'react'
-import { useSelector } from 'react-redux'
-import { Navigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import LoginForm from '../../components/auth/LoginForm.jsx'
 import AuthLayout from '../../layouts/AuthLayout.jsx'
 import { useLoginBranding } from '../../hooks/useLoginBranding.js'
-import { homeFor } from '../../store/auth.js'
 
 const loginChips = [
   { label: 'Secure login', Icon: ShieldCheck },
@@ -15,8 +13,7 @@ const loginChips = [
 
 export default function LoginPage() {
   const { code } = useParams()
-  const { user, status } = useSelector((state) => state.auth)
-  const organization = useLoginBranding(user ? null : code)
+  const organization = useLoginBranding(code)
   const title = organization.data?.name
   useEffect(() => {
     if (!title) return
@@ -24,7 +21,6 @@ export default function LoginPage() {
     document.title = title
     return () => { document.title = previous }
   }, [title])
-  if (user) return <Navigate to={homeFor(user)} replace />
 
   const LoginHeading = code ? 'h2' : 'h1'
 
@@ -43,7 +39,7 @@ export default function LoginPage() {
           <LoginHeading id="login-title" className="text-2xl font-bold tracking-tight">Login</LoginHeading>
           <p className="mt-2 text-sm text-secondary">Login to manage your account</p>
         </header>
-        <LoginForm key={code ?? 'admin'} organizationCode={code} disabled={status === 'loading' || Boolean(organization.unavailable)} />
+        <LoginForm key={code ?? 'admin'} organizationCode={code} disabled={Boolean(organization.unavailable)} />
         {organization.unavailable && <p role="alert" className="mt-3 text-sm text-red-700">{organization.unavailable}</p>}
         <footer className="mt-6 flex flex-wrap justify-center gap-2 text-xs font-medium text-secondary">
           {loginChips.map(({ label, Icon }) => (
