@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { matchPath, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Action, Panel, Resource } from '../components/admin/ui.jsx'
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx'
+import PrivateRoomEntry from '../pages/PrivateRoomEntry.jsx'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
 import LoginPage from '../pages/auth/LoginPage.jsx'
 import StudentPortalSkeleton from '../pages/student/StudentPortalSkeleton.jsx'
@@ -38,6 +39,7 @@ export default function AppRoutes() {
   const dispatch = useDispatch()
   const { pathname } = useLocation()
   const { user, status, organizationCode } = useSelector((state) => state.auth)
+  const isRoomEntry = Boolean(matchPath('/r/:slug', pathname))
   const isStudentRoute = /^\/student(?:\/|$)/i.test(pathname)
   const [studentDark, setStudentDark] = useState(() => {
     try {
@@ -63,7 +65,7 @@ export default function AppRoutes() {
   }
 
   useEffect(() => {
-    if (status !== 'loading') return
+    if (isRoomEntry || status !== 'loading') return
     const controller = new AbortController()
     const retryDelays = [2000, 5000]
     let timer
@@ -80,10 +82,11 @@ export default function AppRoutes() {
     }
     void restore()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [dispatch, status])
+  }, [dispatch, isRoomEntry, status])
 
   const loadingPage = /^\/student\/?$/i.test(pathname) ? <StudentPortalSkeleton darkMode={studentDark} />
     : <main className="mx-auto max-w-5xl p-4"><Resource resource={{ loading: true }} /></main>
+  if (isRoomEntry) return <Routes><Route path="/r/:slug" element={<PrivateRoomEntry />} /></Routes>
   if (status === 'loading') return loadingPage
   if (status === 'error') return (
     <main className="grid min-h-dvh place-items-center p-4">

@@ -18,7 +18,9 @@ import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
 import { billingMonth } from '../utils/feeCalendar.js'
-import { createWorkspaceBatch, saveBatch, updateWorkspaceBatch } from './batchRoutes.js'
+import { attachBatchParticipantCounts, batchCategories, batchCategoryFilter } from '../utils/batchAccess.js'
+import { batchAccessRoutes } from './batchAccessRoutes.js'
+import { batchCounts, createWorkspaceBatch, saveBatch, updateWorkspaceBatch } from './batchRoutes.js'
 import workspaceStudentRoutes from './workspaceStudentRoutes.js'
 import workspaceLearningRoutes from './workspaceLearningRoutes.js'
 import workspaceLessonPlanRoutes from './workspaceLessonPlanRoutes.js'
@@ -34,6 +36,8 @@ const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
 const dashboardQuery = pageQuery.extend({
   batchStatus: z.literal('ACTIVE').optional(),
   allUpcoming: z.literal('true').optional(),
+  batchType: z.enum(batchCategories).optional(),
+  includeRosterCounts: z.literal('true').optional(),
 })
 
 router.get('/workspaces', cacheRead, async (req, res) => {
@@ -71,25 +75,28 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
 })
 
 router.get('/workspaces/:organizationId/dashboard', cacheReadFor(60_000), async (req, res) => {
-  const { batchStatus, allUpcoming, ...page } = parse(dashboardQuery, req.query)
+  const { batchStatus, allUpcoming, batchType, includeRosterCounts, ...page } = parse(dashboardQuery, req.query)
   const filter = { organizationId: req.organizationId }
-  const [batches, active, totalStudents, fees, totalHomework] = await Promise.all([
-    paginate(Batch, { ...filter, ...(batchStatus && { status: batchStatus }) }, page,
-      'name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName'),
-    Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className classTypeName schedule').lean(),
+  const [batches, active, totalStudents, fees, totalHomework, counts] = await Promise.all([
+    paginate(Batch, { ...filter, ...(batchStatus && { status: batchStatus }), ...(batchType && batchCategoryFilter(batchType)) }, page,
+      'organizationId name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName batchType accessPolicy privateRoom.schoolName privateRoom.className privateRoom.section privateRoom.maxParticipants privateRoom.enrollmentStatus privateRoom.enrollmentExpiresAt privateRoom.roomExpiresAt'),
+    Batch.find({ ...filter, status: 'ACTIVE', batchType: { $ne: 'private' } }).select('name type batchType className classTypeName schedule').lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
     Homework.countDocuments({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }),
+    batchCounts(filter),
   ])
+  if (includeRosterCounts) await attachBatchParticipantCounts(batches.items)
   const upcoming = await attachUpcomingPlans(req.organizationId,
     summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))
   res.json(new ApiResponse('Organization dashboard retrieved', {
-    batches, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
+    batches, counts, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
   }))
 })
 
 router.use('/workspaces/:organizationId', cacheRead)
 
+router.use('/workspaces/:organizationId/batches', batchAccessRoutes(true))
 router.use('/workspaces/:organizationId', workspaceStudentRoutes)
 router.use('/workspaces/:organizationId', workspaceLearningRoutes)
 router.use('/workspaces/:organizationId', workspaceLessonPlanRoutes)

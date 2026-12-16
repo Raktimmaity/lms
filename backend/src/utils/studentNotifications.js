@@ -11,7 +11,7 @@ export async function recordStudentNotification({ organizationId, batchId, stude
   else if (studentId) recipients = [studentId]
   else if (batchId) recipients = await classStudentIds(organizationId, batchId, session)
   else {
-    const classes = await Batch.distinct('_id', { organizationId, status: 'ACTIVE' }).session(session)
+    const classes = await Batch.distinct('_id', { organizationId, status: 'ACTIVE', batchType: { $ne: 'private' } }).session(session)
     recipients = await Enrollment.distinct('studentId', {
       organizationId, batchId: { $in: classes }, billingEndedBefore: null,
     }).session(session)
@@ -23,7 +23,7 @@ export async function recordStudentNotification({ organizationId, batchId, stude
     const subscribed = new Set(pushRecipients.map(String))
     const pushNextAt = new Date()
     await StudentNotification.insertMany(recipients.map((recipient) => ({
-      ...notification, organizationId, studentId: recipient,
+      ...notification, organizationId, studentId: recipient, ...(batchId && { batchId }),
       ...(subscribed.has(String(recipient)) && { pushNextAt }),
     })), { session, ordered: true })
   }

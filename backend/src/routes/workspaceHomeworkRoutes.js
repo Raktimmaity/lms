@@ -347,7 +347,7 @@ router.patch('/homework/:id/submissions/:submissionId/grade', async (req, res) =
     submission.result.set(score)
     await submission.save({ session })
     await recordStudentNotification({
-      organizationId: homework.organizationId, studentId: submission.studentId,
+      organizationId: homework.organizationId, batchId: homework.batchId, studentId: submission.studentId,
       title: 'Class test marks updated', detail: homework.title, view: 'scores',
     }, session)
     return score
@@ -368,7 +368,7 @@ async function reviewSubmission(req, changes) {
     ).select('studentId remarks reviewedAt')
     if (!updated) throw new ApiError(404, 'Submission not found.')
     await recordStudentNotification({
-      organizationId, studentId: updated.studentId, title: 'Homework reviewed',
+      organizationId, batchId: homework.batchId, studentId: updated.studentId, title: 'Homework reviewed',
       detail: homework.title, view: 'submissions',
     }, session)
     return updated

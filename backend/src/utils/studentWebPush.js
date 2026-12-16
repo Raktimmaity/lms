@@ -3,6 +3,7 @@ import Organization from '../models/Organization.js'
 import Student from '../models/Student.js'
 import StudentNotification from '../models/StudentNotification.js'
 import StudentPushSubscription from '../models/StudentPushSubscription.js'
+import { studentWorkspace } from './studentWorkspace.js'
 import { isPushEndpoint, webPushConfig } from './webPushConfig.js'
 
 const maxAge = 24 * 60 * 60 * 1000
@@ -20,10 +21,14 @@ async function deliver(notification, vapidDetails) {
   const scope = { organizationId, studentId }
   const [organization, student, subscriptions] = await Promise.all([
     Organization.exists({ _id: organizationId, status: 'ACTIVE' }),
-    Student.exists({ _id: studentId, organizationId, status: 'ACTIVE', userId: { $ne: null } }),
+    Student.findOne({ _id: studentId, organizationId, status: 'ACTIVE', userId: { $ne: null } }).select('userId').lean(),
     StudentPushSubscription.find({ ...scope, enabledAt: { $lte: createdAt } }).select('endpoint keys enabledAt').lean(),
   ])
-  if (!organization || !student) return false
+  if (!organization || !student || !subscriptions.length) return false
+  if (notification.batchId) {
+    const { classes } = await studentWorkspace(student.userId, null, organizationId)
+    if (!classes.some(({ _id }) => _id.equals(notification.batchId))) return false
+  }
 
   const payload = { id: String(_id), title }
   const results = await Promise.all(subscriptions.map(async ({ _id: subscriptionId, endpoint, keys, enabledAt }) => {

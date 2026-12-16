@@ -3,6 +3,7 @@ import { authorize, requireCsrf, requirePasswordChanged, sessionTools } from '..
 import { cacheRead } from '../middleware/readCache.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import authRoutes from './authRoutes.js'
+import { roomEntryRoutes } from './batchAccessRoutes.js'
 import batchRoutes from './batchRoutes.js'
 import dashboardRoutes from './dashboardRoutes.js'
 import healthRoutes from './healthRoutes.js'
@@ -18,6 +19,7 @@ export default function apiRoutes(env) {
 
   router.get('/', (_req, res) => res.json(new ApiResponse('Welcome to the English Tuition LMS API')))
   router.use('/health', healthRoutes)
+  router.use('/room-invitations', roomEntryRoutes)
   router.use('/auth', authRoutes(session))
   router.use('/organizations', admin, organizationRoutes)
   router.use('/organization', session.authenticate, authorize('TEACHER'), requirePasswordChanged, requireCsrf, organizationWorkspaceRoutes)

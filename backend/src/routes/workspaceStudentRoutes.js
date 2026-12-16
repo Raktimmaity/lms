@@ -12,6 +12,7 @@ import { lockWorkspace, transaction } from '../utils/management.js'
 import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
 import { accountUsername, decryptPhone, phoneHash, protectMobile, protectUsername } from '../utils/phoneProtection.js'
 import { recordStudentNotification } from '../utils/studentNotifications.js'
+import { batchCategoryFilter } from '../utils/batchAccess.js'
 import { classStudentIds } from '../utils/studentWorkspace.js'
 import { literalSearch, mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
@@ -64,8 +65,9 @@ async function createStudentLogin(student, passwordHash, session) {
 }
 
 router.get('/class-options', async (req, res) => {
-  const page = parse(pageQuery, req.query)
-  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE' }, page, 'name batchCode monthlyFee status schedule')
+  const { regularOnly, ...page } = parse(pageQuery.extend({ regularOnly: z.literal('true').optional() }), req.query)
+  const category = regularOnly ? batchCategoryFilter('regular') : { batchType: { $ne: 'private' } }
+  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE', ...category }, page, 'name batchCode monthlyFee status schedule')
   res.json(new ApiResponse('Active classes retrieved', classes))
 })
 
@@ -135,7 +137,7 @@ router.post('/students', async (req, res) => {
 
   const result = await transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
-    const batch = await Batch.findOne({ _id: values.batchId, organizationId, status: 'ACTIVE' }).session(session)
+    const batch = await Batch.findOne({ _id: values.batchId, organizationId, status: 'ACTIVE', ...batchCategoryFilter('regular') }).session(session)
     if (!batch) throw new ApiError(404, 'Select an active class in this organization.')
 
     const { mobile, mobileEncrypted } = protectMobile(values.mobile)

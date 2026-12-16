@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import BatchTypeBadge from '../../components/batches/BatchTypeBadge.jsx'
 import { Panel, Resource } from '../../components/admin/ui.jsx'
 import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import { testSchedule } from '../../components/common/classTest.js'
@@ -365,7 +366,23 @@ function StatIcon({ type, className = 'student-stat-icon' }) {
   </svg>
 }
 
-function Home({ data, groups, onNavigate, onLearn, subject }) {
+function StudentBatchSection({ id, title, batches, onOpen }) {
+  return <section aria-labelledby={id} className="space-y-2">
+    <h2 id={id} className="px-1 text-base font-bold">{title}</h2>
+    {batches.length ? <ul className="space-y-2">
+      {batches.map((batch) => <li key={batch._id}>
+        <button type="button" onClick={() => onOpen(batch._id)} className="student-panel flex w-full items-center gap-2 text-left">
+          <BookOpenText size={20} className="shrink-0 text-blue-800" aria-hidden="true" />
+          <strong className="min-w-0 flex-1 text-sm wrap-anywhere">{batch.name}</strong>
+          <BatchTypeBadge batch={batch} />
+          <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+        </button>
+      </li>)}
+    </ul> : <p className="student-panel text-sm text-secondary">No batches to show.</p>}
+  </section>
+}
+
+function Home({ data, groups, onNavigate, onLearn, onBatch, subject }) {
   const assignments = data.homework ?? []
   const today = homeworkToday()
   const homeworkCount = assignments.filter((assignment) => assignment.type !== 'class-test'
@@ -407,6 +424,10 @@ function Home({ data, groups, onNavigate, onLearn, subject }) {
         {openTests > 0 && <span>{openTests} open now</span>}
       </div>
     </div>
+    <StudentBatchSection id="student-regular-batches" title="My Regular Batches"
+      batches={data.classes.filter(({ batchType }) => batchType === 'regular')} onOpen={onBatch} />
+    <StudentBatchSection id="student-special-batches" title="Special Learning Programs"
+      batches={data.classes.filter(({ batchType }) => batchType === 'special')} onOpen={onBatch} />
     <WordOfDay />
     <DashboardClassTests tests={tests} />
     {groups.length > 0 && <Explore groups={groups} onOpen={onLearn} subject={subject} />}
@@ -421,10 +442,10 @@ function StudentLesson({ plan }) {
   </>
 }
 
-function LearningView({ resources, lessons, category, subject }) {
+function LearningView({ resources, lessons, category, subject, title }) {
   const visible = category ? resources.filter((item) => item.category === category) : resources
   return <section className="space-y-2">
-    <h1 className="student-page-title wrap-anywhere">{categories[category]?.title ?? `Explore ${subject}`}</h1>
+    <h1 className="student-page-title wrap-anywhere">{title ?? categories[category]?.title ?? `Explore ${subject}`}</h1>
     {visible.map((item) => <article key={item._id} className="student-panel">
       <p className="text-xs font-semibold text-blue-800">{categories[item.category]?.title}</p>
       <h2 className="mt-1 font-bold wrap-anywhere">{item.title}</h2>
@@ -937,6 +958,8 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const category = (view === 'learn' && Object.hasOwn(categories, selection))
     || (view === 'homework' && selection === 'Pending') ? selection : ''
   const data = resource.data
+  const learningBatchId = view === 'learn' ? searchParams.get('batch') : null
+  const learningBatch = data?.classes.find(({ _id }) => _id === learningBatchId)
   const subject = data?.organization.primarySubject || 'English'
   const lessonEntries = (data?.classes ?? []).flatMap(({ name, lessonPlans = [] }) =>
     lessonPlans.map((plan) => ({ className: name, plan })))
@@ -957,7 +980,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
     }
   }
 
-  function navigate(next, nextCategory = '', replace = false) {
+  function navigate(next, nextCategory = '', replace = false, batchId) {
     if (next === 'notifications') void notifications.markRead()
     if (view === 'more' && notifications.unreadByView[next] > 0) {
       void notifications.markViewRead(next)
@@ -969,6 +992,8 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
     }
     const params = new URLSearchParams(searchParams)
     params.delete('slot')
+    if (batchId) params.set('batch', batchId)
+    else params.delete('batch')
     if (next === 'profile' && view === 'home') params.set('from', 'home')
     else params.delete('from')
     if (next === 'home') params.delete('view')
@@ -1077,8 +1102,14 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         : view === 'home' && resource.loading ? <StudentDashboardSkeleton />
         : <Resource resource={resource}>
         {data && <>
-          {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
-          {view === 'learn' && <LearningView resources={data.resources} lessons={libraryLessons} category={category} subject={subject} />}
+          {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)}
+            onBatch={(id) => navigate('learn', '', false, id)} />}
+          {view === 'learn' && (learningBatchId && !learningBatch
+            ? <p className="student-panel text-sm text-secondary">This batch is unavailable.</p>
+            : <LearningView
+              resources={learningBatch ? data.resources.filter(({ batchId }) => batchId === learningBatchId) : data.resources}
+              lessons={learningBatch ? lessonEntries.filter(({ plan }) => plan.batchId === learningBatchId) : libraryLessons}
+              category={category} subject={subject} title={learningBatch?.name} />)}
           {view === 'classes' && <ClassesView slots={upcomingSlots} completed={data.completedClasses ?? []} query={classSearchOpen ? classQuery : ''} subject={subject} />}
           {view === 'class-details' && <p className="student-panel text-sm text-secondary">This class is no longer available.</p>}
           {view === 'fees' && <FeesView fees={data.fees} />}

@@ -7,6 +7,7 @@ import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { objectId, paginate, paging, parse } from '../utils/validation.js'
 import { isPushEndpoint, webPushConfig } from '../utils/webPushConfig.js'
+import { studentWorkspace } from '../utils/studentWorkspace.js'
 import { sendBrowserNotification } from '../utils/studentWebPush.js'
 
 const router = Router()
@@ -31,7 +32,11 @@ router.use('/notifications', async (req, _res, next) => {
 
 router.get('/notifications', async (req, res) => {
   const page = parse(pageQuery, req.query)
-  const scope = req.notificationScope
+  const { classes } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  const scope = {
+    ...req.notificationScope,
+    $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
+  }
   const [notifications, counts] = await Promise.all([
     paginate(StudentNotification, scope, page, 'title detail view readAt createdAt'),
     StudentNotification.aggregate([

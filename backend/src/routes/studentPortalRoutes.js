@@ -137,7 +137,7 @@ router.get('/portal', async (req, _res, next) => {
   const [resources, payments, plans, homework, feeClasses] = await Promise.all([
     classes.length ? StudyResource.find({
       organizationId, archivedAt: null, $or: [{ batchId: null }, { batchId: { $in: classIds } }],
-    }).select('category title content createdAt').sort({ createdAt: -1, _id: -1 }).lean() : [],
+    }).select('category title content createdAt batchId').sort({ createdAt: -1, _id: -1 }).lean() : [],
     feeEnrollments.length ? FeePayment.find({
       organizationId, enrollmentId: { $in: feeEnrollments.map(({ _id }) => _id) },
       billingMonth: { $lt: currentMonth },
@@ -181,7 +181,7 @@ router.get('/portal', async (req, _res, next) => {
   const lessonSummaries = plans.map(studentLessonSummary)
   const byClass = groupBy(lessonSummaries, ({ batchId }) => String(batchId))
   const visibleClasses = classes.map((batch) => ({
-    _id: batch._id, name: batch.name, type: batch.type, classTypeName: batch.classTypeName, schedule: batch.schedule,
+    _id: batch._id, name: batch.name, type: batch.type, batchType: batch.batchType, classTypeName: batch.classTypeName, schedule: batch.schedule,
     lessonPlans: (byClass.get(String(batch._id)) ?? []).filter((plan) =>
       plan.materials.length || plan.videos?.length || plan.practiceQuestionCount ||
       (plan.date >= today && scheduledSlot(batch, plan.date, plan.startTime))),

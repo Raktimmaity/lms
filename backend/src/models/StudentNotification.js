@@ -5,6 +5,7 @@ export const notificationViews = ['home', 'classes', 'homework', 'learn', 'ask-d
 const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
   studentId: { type: mongoose.Schema.Types.ObjectId, ref: 'Student', required: true },
+  batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batch' },
   title: { type: String, required: true },
   detail: String,
   view: { type: String, enum: notificationViews, required: true },

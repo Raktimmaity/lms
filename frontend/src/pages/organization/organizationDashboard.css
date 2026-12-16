@@ -361,7 +361,10 @@
 }
 
 .org-quick-sheet {
+  --org-quick-gutter: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
   bottom: calc(64px + env(safe-area-inset-bottom));
+  width: calc(100% - 2 * var(--org-quick-gutter));
+  max-width: calc(var(--org-width) - 2rem);
   border-radius: 22px;
   padding-bottom: 16px;
 }

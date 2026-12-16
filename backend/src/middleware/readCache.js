@@ -28,6 +28,8 @@ export const cacheRead = cacheReadFor(15_000)
 function serveCachedRead(req, res, next, ttl) {
   if (req.method !== 'GET' || !req.user || /\/(?:attachments|materials)\//.test(req.originalUrl.split('?')[0])) return next()
 
+  if (/\/invitation\/?$/i.test(req.originalUrl.split('?')[0])) return next()
+
   const scope = req.studentContext?.classes.map(({ _id }) => String(_id)).sort().join(',') ?? ''
   const key = JSON.stringify([
     req.user._id, req.user.role, req.loginOrganization?._id, req.organizationId ?? req.studentContext?.organizationId,

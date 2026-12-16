@@ -31,11 +31,11 @@ const schema = z.object({
   batchId: z.string().min(1, 'Select a class.'),
 })
 
-export function AddStudent({ path, onSaved, onClasses }) {
+export function AddStudent({ path, onSaved, onClasses, initialBatchId = '' }) {
   const [credentials, setCredentials] = useState(null)
-  const classes = useCatalog(`${path}/class-options`)
+  const classes = useCatalog(`${path}/class-options?regularOnly=true`)
   const { register, control, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    defaults: { name: '', mobile: '', batchId: '' }, schema, path: `${path}/students`,
+    defaults: { name: '', mobile: '', batchId: initialBatchId }, schema, path: `${path}/students`,
     onSaved: (saved) => {
       if (saved.credentials) setCredentials({ ...saved.credentials, restored: saved.restored })
       else onSaved()
@@ -90,12 +90,12 @@ function StudentLoginDialog({ credentials, onClose }) {
   </dialog>
 }
 
-export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer, profileView, onProfile, onBack, initialFeeStatus = '' }) {
+export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer, profileView, onProfile, onBack, initialFeeStatus = '', initialBatchId = '' }) {
   const [archived, setArchived] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [search, setSearch] = useState('')
-  const [filters, setFilters] = useState({ batchId: '', feeStatus: initialFeeStatus })
+  const [filters, setFilters] = useState({ batchId: initialBatchId, feeStatus: initialFeeStatus })
   const [draftFilters, setDraftFilters] = useState(filters)
   const { batchId, feeStatus } = filters
   const searchInput = useRef(null)

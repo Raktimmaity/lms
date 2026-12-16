@@ -6,6 +6,8 @@ import { Field } from '../../../components/admin/fields.jsx'
 import { batchTypes, statuses, useSaveForm, weekdays } from '../../../components/admin/forms.js'
 import { Action, PageHeader, Panel, Resource } from '../../../components/admin/ui.jsx'
 import PrimaryButton from '../../../components/common/PrimaryButton.jsx'
+import { BatchTypeCards, SpecialAccessFields } from '../../../components/batches/BatchTypeFields.jsx'
+import { batchCategory } from '../../../components/batches/batchPolicy.js'
 import { useCatalog, useResource } from '../../../hooks/useResource.js'
 
 const lesson = z.object({
@@ -14,37 +16,45 @@ const lesson = z.object({
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Choose an end time.'),
 }).refine(({ startTime, endTime }) => startTime < endTime, { path: ['endTime'], message: 'End time must be after start time.' })
 
-const classes = (value) => [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))]
 const fields = z.object({
   organizationId: z.string().min(1, 'Choose an organization.'),
   name: z.string().trim().min(1, 'Enter a batch name.').max(120),
   type: z.enum(batchTypes),
+  batchType: z.enum(['regular', 'special', 'private']),
+  accessMode: z.enum(['legacy', 'all_registered', 'selected_classes', 'selected_batches', 'selected_students']),
+  selected_classes: z.array(z.string()), selected_batches: z.array(z.string()), selected_students: z.array(z.string()),
+  schoolName: z.string().trim().max(120), roomClass: z.string().trim().max(80), roomSection: z.string().trim().max(80),
   className: z.string().trim().max(80), board: z.string().trim().max(80),
   teacherId: z.string(),
-  schedule: z.array(lesson).min(1).max(21),
-  eligibleClasses: z.string().max(1000),
-  studentAccess: z.enum(['SELECTED_CLASSES', 'ORGANIZATION']),
+  schedule: z.array(z.object({ weekday: z.enum(weekdays), startTime: z.string(), endTime: z.string() })).max(21),
   monthlyFee: z.coerce.number().min(0).max(1000000),
   maxStudents: z.coerce.number().int().min(1).max(10000),
   status: z.enum(statuses),
 })
 
 function validateClass(value, context) {
-  if (value.type !== 'GRAMMAR_SPECIAL' && 'className' in value) {
+  if (value.batchType === 'private') {
+    for (const field of ['schoolName', 'roomClass']) {
+      if (!value[field]) context.addIssue({ code: 'custom', path: [field], message: 'This field is required.' })
+    }
+    return
+  }
+  for (const issue of z.array(lesson).min(1).safeParse(value.schedule).error?.issues ?? []) {
+    context.addIssue({ ...issue, path: ['schedule', ...issue.path] })
+  }
+  if (value.batchType === 'regular' && 'board' in value) {
     for (const field of ['className', 'board']) {
       if (!value[field]) context.addIssue({ code: 'custom', path: [field], message: 'This field is required.' })
     }
-  } else if (value.type === 'GRAMMAR_SPECIAL' && value.studentAccess === 'SELECTED_CLASSES') {
-    const entries = classes(value.eligibleClasses)
-    if (!entries.length || entries.length > 30 || entries.some((entry) => entry.length > 80)) {
-      context.addIssue({ code: 'custom', path: ['eligibleClasses'], message: 'Enter 1–30 comma-separated class names.' })
-    }
+  }
+  if (value.batchType === 'special' && value.accessMode.startsWith('selected_') && !value[value.accessMode].length) {
+    context.addIssue({ code: 'custom', path: ['accessMode'], message: 'Select at least one eligible option.' })
   }
 }
 
 const schema = fields.superRefine(validateClass)
 const workspaceSchema = fields.omit({
-  className: true, board: true, maxStudents: true,
+  board: true, maxStudents: true,
 }).extend({ typeChoice: z.string().min(1) }).superRefine(validateClass)
 
 const root = '/super-admin/batches'
@@ -54,13 +64,23 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
   const isWorkspaceClass = Boolean(workspace)
   const organizations = useCatalog(workspace ? null : '/organizations')
   const workspaceTypes = useResource(workspace ? `/organization/workspaces/${workspace._id}/class-types?includeDefaults=true` : null)
+  const category = batchCategory(item)
+  const legacy = item && category === 'special' && !item.accessPolicy
+    ? item.studentAccess === 'ORGANIZATION' ? 'Existing rule for all enrolled classes.' : item.eligibleClasses?.join(', ') || 'Existing selected class rules.'
+    : null
   const defaults = {
     organizationId: workspace?._id ?? item?.organizationId?._id ?? initialOrganization,
     name: item?.name ?? '', type: item?.type ?? 'REGULAR',
     typeChoice: item?.classTypeId ?? item?.type ?? 'REGULAR',
     className: item?.className ?? '', board: item?.board ?? '', teacherId: item?.teacherId?._id ?? '',
-    schedule: item?.schedule ?? [slot()], eligibleClasses: item?.eligibleClasses?.join(', ') ?? '',
-    studentAccess: item?.studentAccess ?? 'SELECTED_CLASSES',
+    schedule: item?.schedule?.length ? item.schedule : [slot()],
+    batchType: category, accessMode: item?.accessPolicy?.mode?.startsWith('selected_') || item?.accessPolicy?.mode === 'all_registered'
+      ? item.accessPolicy.mode : legacy ? 'legacy' : 'all_registered',
+    selected_classes: item?.accessPolicy?.allowedClasses ?? [],
+    selected_batches: item?.accessPolicy?.allowedBatchIds ?? [],
+    selected_students: item?.accessPolicy?.allowedStudentIds ?? [],
+    schoolName: item?.privateRoom?.schoolName ?? '', roomClass: item?.privateRoom?.className ?? '',
+    roomSection: item?.privateRoom?.section ?? '',
     monthlyFee: item?.monthlyFee ?? 0, maxStudents: item?.maxStudents ?? 20, status: item?.status ?? 'ACTIVE',
   }
 
@@ -72,13 +92,19 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
   const { register, control, getValues, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
     defaults, schema: workspace ? workspaceSchema : schema, method: item ? 'patch' : 'post',
     path: `${workspace ? `/organization/workspaces/${workspace._id}` : ''}/batches${item ? `/${item._id}` : ''}`,
-    payload: ({ organizationId, teacherId, typeChoice, status, ...values }) => ({
+    payload: ({ organizationId, teacherId, typeChoice, status, accessMode, selected_classes, selected_batches,
+      selected_students, schoolName, roomClass, roomSection, ...values }) => ({
       ...values,
       ...(!workspace || !item ? { status } : {}),
       ...(!workspace && { organizationId, teacherId: teacherId || null }),
       ...(workspace && { classTypeId: batchTypes.includes(typeChoice) ? null : typeChoice }),
-      eligibleClasses: values.type === 'GRAMMAR_SPECIAL' ? classes(values.eligibleClasses) : [],
-      monthlyFee: allowsFees(organizationId) ? values.monthlyFee : 0,
+      ...(values.batchType === 'special' && accessMode !== 'legacy' && {
+        accessPolicy: { mode: accessMode, allowedClasses: selected_classes, allowedBatchIds: selected_batches, allowedStudentIds: selected_students },
+      }),
+      ...(values.batchType === 'private' && {
+        schedule: [], privateRoom: { schoolName, className: roomClass, section: roomSection },
+      }),
+      monthlyFee: values.batchType !== 'private' && allowsFees(organizationId) ? values.monthlyFee : 0,
     }),
     redirect: (saved) => `${root}/${saved._id}`, onSaved,
     message: workspace ? (item ? 'Class updated.' : 'Class created.') : (item ? 'Batch updated.' : 'Batch created.'),
@@ -87,18 +113,37 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
   const organizationId = useWatch({ control, name: 'organizationId' })
   const type = useWatch({ control, name: 'type' })
   const typeChoice = useWatch({ control, name: 'typeChoice' })
-  const studentAccess = useWatch({ control, name: 'studentAccess' })
+  const selectedCategory = useWatch({ control, name: 'batchType' })
+  const accessMode = useWatch({ control, name: 'accessMode' })
+  const [selectedClasses, selectedBatches, selectedStudents] = useWatch({
+    control, name: ['selected_classes', 'selected_batches', 'selected_students'],
+  })
+  const selection = { selected_classes: selectedClasses, selected_batches: selectedBatches, selected_students: selectedStudents }[accessMode] ?? []
+  const privateBatch = selectedCategory === 'private'
+  const accessOptions = useResource(selectedCategory === 'special' && accessMode.startsWith('selected_') && organizationId
+    ? workspace ? `/organization/workspaces/${organizationId}/batches/access-options` : `/batches/access-options?organizationId=${organizationId}`
+    : null)
   const grammar = type === 'GRAMMAR_SPECIAL'
   const schedule = useFieldArray({ name: 'schedule', control })
   const teachers = useCatalog(!workspace && organizationId && `/teachers?organizationId=${organizationId}&membershipStatus=ACTIVE`)
   const orgField = register('organizationId', {
-    onChange: () => setValue('teacherId', ''),
+    onChange: () => {
+      setValue('teacherId', '')
+      for (const field of ['selected_classes', 'selected_batches', 'selected_students']) setValue(field, [])
+    },
   })
   function suggestSunday(kind) {
     const current = getValues('schedule')
     if (kind === 'GRAMMAR_SPECIAL' && current.length === 1 && !current[0].startTime && !current[0].endTime) {
       setValue('schedule.0.weekday', 'SUNDAY')
     }
+  }
+  function selectCategory(value) {
+    setValue('batchType', value)
+    const kind = value === 'special' ? 'GRAMMAR_SPECIAL' : 'REGULAR'
+    setValue('type', kind)
+    setValue('typeChoice', kind)
+    suggestSunday(kind)
   }
   const typeField = register('type', { onChange: (event) => suggestSunday(event.target.value) })
   const typeChoiceField = register('typeChoice', {
@@ -123,7 +168,7 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
     typeChoices.push({ value: itemType, label: item.classTypeName || builtInTypes.find(({ value }) => value === item.type)?.label })
   }
   const hasSelectedType = typeChoices.some(({ value }) => value === typeChoice)
-  const canSave = !workspace || (hasSelectedType && !workspaceTypes.loading && !workspaceTypes.error)
+  const canSave = privateBatch || !workspace || (hasSelectedType && !workspaceTypes.loading && !workspaceTypes.error)
   const eligibleOrganizations = organizations.data?.filter((organization) => organization.status === 'ACTIVE' || organization._id === item?.organizationId?._id)
   const eligibleTeachers = teachers.data?.filter((teacher) => teacher.status === 'ACTIVE') ?? []
   if (item?.teacherId && organizationId === item.organizationId?._id && !eligibleTeachers.some((teacher) => teacher._id === item.teacherId._id)) {
@@ -136,35 +181,37 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
       <Resource resource={organizations}>
         <Panel className="max-w-4xl">
           <form onSubmit={submit} noValidate className="space-y-5">
+            <BatchTypeCards value={selectedCategory} onChange={selectCategory} locked={Boolean(item)} />
             <div className="grid gap-4 sm:grid-cols-2">
               {!workspace && <Field label="Organization" {...orgField} options={recordsFor(eligibleOrganizations, 'Select organization')} error={errors.organizationId?.message} />}
-              <Field label={workspace ? 'Class name' : 'Batch name'} placeholder={workspace ? 'e.g. Class 8 English' : undefined}
+              <Field label={privateBatch ? 'Room name' : 'Batch name'} placeholder={workspace ? 'e.g. Class 8 English' : undefined}
                 {...register('name')} error={errors.name?.message} />
-              {workspace
-                ? <Field label="Class type" {...typeChoiceField} options={[{ value: '', label: 'Select a class type' }, ...typeChoices]}
+              {!privateBatch && (workspace
+                ? <Field label="Schedule category" {...typeChoiceField} options={[{ value: '', label: 'Select a class type' }, ...typeChoices]}
                   value={hasSelectedType ? typeChoice : ''} disabled={workspaceTypes.loading}
                   error={errors.typeChoice?.message ?? errors.type?.message} />
-                : <Field label="Batch type" {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />}
+                : <Field label="Schedule category" {...typeField} options={optionsFor(batchTypes)} error={errors.type?.message} />)}
               {!isWorkspaceClass && <Field label="Status" {...register('status')} options={optionsFor(statuses)} error={errors.status?.message} />}
               {!workspace && <>
-                <Field label={grammar ? 'Class (optional)' : 'Class'} {...register('className')} error={errors.className?.message} />
-                <Field label={grammar ? 'Board (optional)' : 'Board'} {...register('board')} error={errors.board?.message} />
+                {!privateBatch && <Field label={selectedCategory === 'regular' ? 'Board' : 'Board (optional)'} {...register('board')} error={errors.board?.message} />}
                 <Field label="Teacher" disabled={!organizationId || teachers.loading || Boolean(teachers.error)} {...register('teacherId')} options={recordsFor(eligibleTeachers, teachers.loading ? 'Loading teachers…' : 'Unassigned')} error={errors.teacherId?.message} />
-                <Field label="Maximum students" type="number" min="1" {...register('maxStudents')} error={errors.maxStudents?.message} />
+                {!privateBatch && <Field label="Maximum students" type="number" min="1" {...register('maxStudents')} error={errors.maxStudents?.message} />}
               </>}
-              {allowsFees(organizationId) && <Field label={workspace ? 'Monthly fee per student (₹)' : 'Monthly fee (₹)'} type="number" min="0" step="0.01" {...register('monthlyFee')} error={errors.monthlyFee?.message} />}
-              {grammar && <>
-                <Field label="Student access" {...register('studentAccess')} options={[
-                  { value: 'SELECTED_CLASSES', label: 'Selected classes in this organization' },
-                  { value: 'ORGANIZATION', label: 'All eligible students in this organization' },
-                ]} error={errors.studentAccess?.message} />
-                {studentAccess === 'SELECTED_CLASSES' && <Field label="Eligible classes" {...register('eligibleClasses')} placeholder="Class 6, Class 7, Class 8" error={errors.eligibleClasses?.message} />}
-              </>}
+              {privateBatch ? <>
+                <Field label="School name" {...register('schoolName')} error={errors.schoolName?.message} />
+                <Field label="Academic class" {...register('roomClass')} error={errors.roomClass?.message} />
+                <Field label="Section (optional)" {...register('roomSection')} error={errors.roomSection?.message} />
+              </> : <Field label={selectedCategory === 'regular' ? 'Academic class' : 'Academic class (optional)'}
+                {...register('className')} error={errors.className?.message} />}
+              {!privateBatch && (selectedCategory === 'regular' || item?.monthlyFee > 0) && allowsFees(organizationId) &&
+                <Field label="Monthly fee per student (₹)" type="number" min="0" step="0.01" {...register('monthlyFee')} error={errors.monthlyFee?.message} />}
             </div>
+            {selectedCategory === 'special' && <SpecialAccessFields register={register} mode={accessMode} selection={selection}
+              onSelect={(next) => setValue(accessMode, next)} options={accessOptions} legacy={legacy} errors={errors.accessMode} />}
             {teachers.error && <Resource resource={teachers} />}
             {workspaceTypes.error && <Resource resource={workspaceTypes} />}
-            {workspace && workspaceTypes.data && !typeChoices.length && <p className="text-sm text-secondary">Add a class type in Classes → Class types before creating a class.</p>}
-            <fieldset className="space-y-3">
+            {workspace && !privateBatch && workspaceTypes.data && !typeChoices.length && <p className="text-sm text-secondary">Add a class type in Classes → Class types before creating a class.</p>}
+            {!privateBatch && <fieldset className="space-y-3">
               <legend className="font-bold">Weekly schedule <span className="text-xs font-normal text-secondary">(Asia/Kolkata)</span></legend>
               {schedule.fields.map((entry, index) => <div key={entry.id} className={`grid grid-cols-2 gap-2 rounded-xl border border-border p-3 sm:items-end ${isWorkspaceClass ? '' : 'sm:grid-cols-[repeat(3,minmax(0,1fr))_auto]'}`}>
                 <div className={`col-span-2 min-w-0 ${isWorkspaceClass ? 'flex gap-1' : 'sm:col-span-1'}`}>
@@ -186,7 +233,7 @@ export default function BatchForm({ item, initialOrganization = '', workspace, o
               <div className={isWorkspaceClass ? 'grid' : undefined}>
                 <Action quiet disabled={schedule.fields.length >= 21} onClick={() => schedule.append(slot(grammar ? 'SUNDAY' : 'MONDAY'))}>Add schedule</Action>
               </div>
-            </fieldset>
+            </fieldset>}
             {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
             <div className={isWorkspaceClass ? 'grid' : 'flex flex-wrap gap-2'}>
               <div className="min-w-36"><PrimaryButton type="submit" loading={isSubmitting} disabled={!canSave} loadingLabel="Saving…">{isWorkspaceClass ? (item ? 'Update class' : 'Save class') : 'Save batch'}</PrimaryButton></div>

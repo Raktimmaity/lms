@@ -43,14 +43,13 @@ function PublishContent({ path, onSaved, onCancel }) {
   </Resource>
 }
 
-export default function LearningContent({ path, initiallyAdding = false, onBack, onCloseAdd }) {
-  const [adding, setAdding] = useState(initiallyAdding)
+export default function LearningContent({ path, onBack }) {
+  const [adding, setAdding] = useState(false)
   const [page, setPage] = useState(1)
   const resources = useResource(`${path}/learning-content?page=${page}`)
 
   function closeForm() {
-    if (initiallyAdding) onCloseAdd()
-    else setAdding(false)
+    setAdding(false)
   }
 
   return <section aria-labelledby="learning-content-title" className="space-y-3">

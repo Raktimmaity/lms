@@ -16,6 +16,10 @@ import LessonDoubts from '../../components/common/LessonDoubts.jsx'
 import { classTypeLabel, pretty, recordsFor } from '../../components/admin/options.js'
 import { useList, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
+import BatchCategoryFilters from '../../components/batches/BatchCategoryFilters.jsx'
+import BatchTypeBadge from '../../components/batches/BatchTypeBadge.jsx'
+import PrivateRoomInvitation from '../../components/batches/PrivateRoomInvitation.jsx'
+import { batchAccessLabel, batchCategory } from '../../components/batches/batchPolicy.js'
 import BatchForm from '../super-admin/batches/BatchForm.jsx'
 import studyingArt from '../student/art/studying.png'
 import Students, { AddStudent } from './Students.jsx'
@@ -62,7 +66,6 @@ const quickActions = [
   { view: 'add-lesson-plan', label: 'Add lesson plan', Icon: ClipboardPenLine },
   { view: 'add-homework', label: 'Add homework', Icon: ClipboardPenLine },
   { view: 'add-class-test', label: 'Create class test', Icon: ClipboardList },
-  { view: 'add-learning-content', label: 'Publish learning content', Icon: BookOpen },
 ]
 const homeworkViews = ['homework', 'class-tests', 'add-homework', 'add-class-test']
 const dashboardDataViews = new Set(['home', 'classes', 'active-batches', 'class-details', 'upcoming-classes'])
@@ -143,12 +146,13 @@ function UpcomingClasses({ slots, onClasses, subject }) {
   </section>
 }
 
-function BatchList({ dashboard, page, setPage, onOpen, subject, layout, setLayout }) {
+function BatchList({ dashboard, page, setPage, onOpen, onAction, category, onCategory, layout, setLayout }) {
   const batches = dashboard.data?.batches
   const showGrid = layout === 'grid'
   const LayoutIcon = showGrid ? List : LayoutGrid
   const layoutAction = showGrid ? 'Switch to list view' : 'Switch to grid view'
   return <section aria-labelledby="organization-batches">
+    <BatchCategoryFilters counts={dashboard.data?.counts} selected={category} onChange={onCategory} />
     <div className="mb-2 flex justify-end">
       <button type="button" aria-label={layoutAction} title={layoutAction} onClick={() => setLayout(showGrid ? 'list' : 'grid')}
         className="grid size-11 place-items-center rounded-lg border border-border bg-white text-primary-dark hover:bg-primary-light focus-visible:outline-2 focus-visible:outline-primary">
@@ -163,11 +167,24 @@ function BatchList({ dashboard, page, setPage, onOpen, subject, layout, setLayou
               aria-label={`View details for ${batch.name}`} onClick={() => onOpen(batch)}>
               <span className="org-class-icon org-tone-purple"><Layers3 size={20} aria-hidden="true" /></span>
               <span className={`min-w-0 flex-1 text-sm font-bold wrap-anywhere ${layout === 'grid' ? 'order-1 basis-full' : ''}`}>
-                {batch.name}<span className="block text-xs font-medium text-secondary">{classTypeLabel(batch, subject)}</span>
+                {batch.name}
+                <span className="block text-xs font-medium text-secondary">
+                  {[batch.privateRoom?.schoolName, batch.className, batchAccessLabel(batch)].filter(Boolean).join(' · ')}
+                </span>
+                <span className="block text-xs font-medium text-secondary">
+                  {batch.participantCount} {batchCategory(batch) === 'private' ? 'participants' : 'students'}
+                </span>
               </span>
-              <span className={layout === 'grid' ? 'order-2 basis-full' : 'shrink-0'}><Status value={batch.status} /></span>
+              <span className={`flex flex-wrap gap-1 ${layout === 'grid' ? 'order-2 basis-full' : 'shrink-0'}`}>
+                <BatchTypeBadge batch={batch} /><Status value={batch.status} />
+              </span>
               <ChevronRight size={18} className="ml-auto shrink-0 text-primary-dark" aria-hidden="true" />
             </button>
+            <div className="px-3 pb-3">
+              <Action quiet onClick={() => onAction(batch)}>
+                {{ regular: 'Manage Students', special: 'Manage Access', private: 'Share Room' }[batchCategory(batch)]}
+              </Action>
+            </div>
           </li>
         ))}
       </ul>
@@ -205,9 +222,11 @@ function BatchActions({ saving, onEdit, onDelete }) {
   </details>
 }
 
-function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, onEdit, onDelete, showFees, subject }) {
+function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, onEdit, onDelete, onManageStudents, showFees, subject }) {
   const feeDialog = useRef(null)
   const active = batch.status === 'ACTIVE'
+  const category = batchCategory(batch)
+  const privateBatch = category === 'private'
   const monthlyFee = rupees.format(batch.monthlyFee ?? 0)
   return <div className="space-y-3">
     <section aria-labelledby="batch-name" className="org-class-list org-batch-overview space-y-3 p-4">
@@ -216,7 +235,9 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
         <div className="min-w-0 flex-1">
           <h2 id="batch-name" className="text-lg leading-tight font-bold wrap-anywhere">{batch.name}</h2>
           <div className="flex flex-wrap items-center gap-x-2 text-sm text-secondary">
-            <span className="wrap-anywhere">{classTypeLabel(batch, subject)}</span>
+            <BatchTypeBadge batch={batch} />
+            <span className="wrap-anywhere">{privateBatch ? batch.privateRoom?.schoolName : classTypeLabel(batch, subject)}</span>
+            <span className="wrap-anywhere">{batch.className}</span>
             {showFees && <span className="inline-flex items-center gap-1">
               <span aria-hidden="true">·</span>
               <span className="font-semibold whitespace-nowrap text-black">{monthlyFee}</span>
@@ -228,14 +249,14 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
             </span>}
           </div>
         </div>
-        <button type="button" role="switch" aria-label="Class active" aria-checked={active} disabled={Boolean(saving)}
+        {!privateBatch && <button type="button" role="switch" aria-label="Class active" aria-checked={active} disabled={Boolean(saving)}
           onClick={() => updateStatus(batch)}
           className="group inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60">
           <span aria-hidden="true">{active ? 'Active' : 'Inactive'}</span>
           <span aria-hidden="true" className="relative h-6 w-11 rounded-full bg-slate-500 group-aria-checked:bg-green-600">
             <span className="absolute top-0.5 left-0.5 size-5 rounded-full bg-white motion-safe:transition-transform group-aria-checked:translate-x-5" />
           </span>
-        </button>
+        </button>}
         <BatchActions saving={saving} onEdit={onEdit} onDelete={() => onDelete(batch)} />
       </div>
       {showFees && <dialog ref={feeDialog} aria-labelledby="batch-fee-title"
@@ -249,24 +270,29 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
         </div>
         <Rows values={[['Monthly fee per student', monthlyFee]]} />
       </dialog>}
-      <section aria-labelledby="batch-schedule" className="space-y-2 border-t border-border pt-3">
+      <p className="text-sm text-secondary">{batchAccessLabel(batch)}</p>
+      {category === 'regular' && <Action quiet onClick={onManageStudents}>Manage Students</Action>}
+      {category === 'special' && <Action quiet onClick={onEdit}>Manage Access</Action>}
+      {!privateBatch && <section aria-labelledby="batch-schedule" className="space-y-2 border-t border-border pt-3">
         <h3 id="batch-schedule" className="flex items-center gap-2 font-bold"><CalendarDays size={18} className="text-primary" aria-hidden="true" />Weekly schedule</h3>
         <ul className="divide-y divide-border text-sm">
           {batch.schedule.map((slot) => <li key={`${slot.weekday}-${slot.startTime}`} className="flex flex-wrap justify-between gap-x-2 py-2">
             <span className="font-medium">{pretty(slot.weekday)}</span><span className="text-secondary">{formatTime(slot.startTime)} – {formatTime(slot.endTime)}</span>
           </li>)}
         </ul>
-      </section>
+      </section>}
     </section>
-    <div className="org-class-list overflow-visible! p-4">
+    {privateBatch ? <PrivateRoomInvitation key={batch._id} path={`${workspacePath}/batches/${batch._id}/invitation`} onChanged={onChanged} />
+      : <div className="org-class-list overflow-visible! p-4">
       <ClassLessonPlans batch={batch} workspacePath={workspacePath} onChanged={onChanged} />
-    </div>
+    </div>}
   </div>
 }
 
-function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged, studentActions, studentListView }) {
+function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged, studentActions, studentListView, studentBatchId }) {
   const [page, setPage] = useState(1)
   const [batchLayout, setBatchLayout] = useState('list')
+  const [category, setCategory] = useState('')
   const [studentPage, setStudentPage] = useState(1)
   const [pendingFeesPage, setPendingFeesPage] = useState(1)
   const [saving, setSaving] = useState(null)
@@ -275,6 +301,10 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   const doubts = useList(view === 'student-doubts' ? `${path}/doubts` : null)
   const subject = organization.primarySubject || 'English'
   const dashboardQuery = new URLSearchParams({ page: view === 'home' || view === 'upcoming-classes' ? 1 : page })
+  if (['classes', 'active-batches', 'class-details'].includes(view)) {
+    dashboardQuery.set('includeRosterCounts', 'true')
+    if (category) dashboardQuery.set('batchType', category)
+  }
   if (view === 'active-batches') dashboardQuery.set('batchStatus', 'ACTIVE')
   if (view === 'upcoming-classes') dashboardQuery.set('allUpcoming', 'true')
   const dashboard = useResource(dashboardDataViews.has(view) ? `${path}/dashboard?${dashboardQuery}` : null)
@@ -329,15 +359,14 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   }
 
   if (view === 'add-student') {
-    return <AddStudent path={path} onClasses={() => onView('classes')} onSaved={() => {
+    return <AddStudent path={path} initialBatchId={studentBatchId} onClasses={() => onView('classes')} onSaved={() => {
       setStudentPage(1)
       dashboard.retry()
       onView('students')
     }} />
   }
 
-  if (view === 'learning' || view === 'add-learning-content') return <LearningContent key={view} path={path}
-    initiallyAdding={view === 'add-learning-content'} onBack={() => onView('more')} onCloseAdd={() => onView('learning')} />
+  if (view === 'learning') return <LearningContent path={path} onBack={() => onView('more')} />
   if (view === 'student-doubts') return <LessonDoubts path={`${path}/doubts`} doubts={doubts} teacher />
   if (view === 'feedback') return <ClassFeedback path={path} />
 
@@ -366,7 +395,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
 
   if (view === 'students' || view === 'pending-fees' || view === 'student-profile') {
     const pending = studentListView === 'pending-fees'
-    return <Students key={studentListView} path={path} page={pending ? pendingFeesPage : studentPage}
+    return <Students key={`${studentListView}:${studentBatchId}`} path={path} initialBatchId={studentBatchId} page={pending ? pendingFeesPage : studentPage}
       setPage={pending ? setPendingFeesPage : setStudentPage} initialFeeStatus={pending ? 'pending' : ''}
       onAdd={() => onView('add-student')}
       onChange={dashboard.retry} actionsContainer={studentActions} profileView={view === 'student-profile'}
@@ -375,10 +404,21 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
 
   if (view === 'classes' || view === 'active-batches') {
     return <BatchList dashboard={dashboard} page={page} setPage={setPage} layout={batchLayout} setLayout={setBatchLayout}
+      category={category} onCategory={(next) => { setCategory(next); setPage(1) }}
+      onAction={(batch) => {
+        const kind = batchCategory(batch)
+        if (kind === 'regular') {
+          setStudentPage(1)
+          onView('students', batch._id)
+        } else {
+          setSelectedBatch(batch)
+          onView(kind === 'special' ? 'edit-class' : 'class-details')
+        }
+      }}
       onOpen={(batch) => {
         setSelectedBatch(batch)
         onView('class-details')
-      }} subject={subject} />
+      }} />
   }
 
   if (view === 'class-details' && selectedBatch) {
@@ -387,7 +427,8 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
       onEdit={() => {
         setSelectedBatch(batch)
         onView('edit-class')
-      }} onDelete={deleteClass} subject={subject} showFees={organization.type !== 'SCHOOL'} />
+      }} onDelete={deleteClass} subject={subject} showFees={organization.type !== 'SCHOOL' && batchCategory(batch) !== 'private'}
+      onManageStudents={() => { setStudentPage(1); onView('students', batch._id) }} />
   }
 
   return <div className="space-y-3.5">
@@ -433,7 +474,7 @@ function TeacherMore({ organization, onView }) {
   </nav>
 }
 
-function DashboardSheet({ panel, onClose, organization, onAction, onDetails }) {
+function DashboardSheet({ panel, onClose, organization, onAction }) {
   const dialog = useRef(null)
   const isQuickActions = panel === 'actions'
   useEffect(() => {
@@ -476,7 +517,6 @@ function DashboardSheet({ panel, onClose, organization, onAction, onDetails }) {
           <span className="min-w-0 wrap-anywhere">{label}</span>
         </Action>)}
       </div>}
-      <div className="mt-2"><Action quiet onClick={onDetails}>View organization details</Action></div>
     </>}
   </dialog>
 }
@@ -485,7 +525,7 @@ function BottomNavigation({ view, panel, onView, onPanel }) {
   let activeTab = 0
   if (['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
   if (['students', 'pending-fees', 'add-student', 'student-profile'].includes(view)) activeTab = 3
-  if (['more', 'add-lesson-plan', 'add-learning-content', 'monthly-collection', ...homeworkViews, ...moreItems.map((item) => item.view)].includes(view)) activeTab = 4
+  if (['more', 'add-lesson-plan', 'monthly-collection', ...homeworkViews, ...moreItems.map((item) => item.view)].includes(view)) activeTab = 4
 
   return <nav className="org-bottom-nav portal-nav-slider" aria-label="Organization navigation" style={{ '--portal-tab-count': 5, '--portal-active-tab': activeTab }}>
     <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
@@ -579,12 +619,11 @@ export default function OrganizationDashboard() {
     }
   }
 
-  function showView(next) {
+  function showView(next, batchId) {
     let routeView = 'home'
     if (dashboardViews.has(next)) routeView = next
     else if (next === 'add-homework') routeView = 'homework'
     else if (next === 'add-class-test') routeView = 'class-tests'
-    else if (next === 'add-learning-content') routeView = 'learning'
     else if (next === 'add-lesson-plan') routeView = 'lesson-plans'
     else if (next === 'add-student' || next === 'student-profile') routeView = studentListView
     else if (next === 'class-details' || next === 'edit-class') routeView = classListView
@@ -598,13 +637,17 @@ export default function OrganizationDashboard() {
       nextParams.delete('view')
       nextParams.delete('workspace')
     }
+    if (batchId && next === 'students') nextParams.set('studentBatch', batchId)
+    else if (!['add-student', 'student-profile'].includes(next) && !(next === 'students' && ['add-student', 'student-profile'].includes(view))) {
+      nextParams.delete('studentBatch')
+    }
     if (nextParams.toString() !== searchParams.toString()) setSearchParams(nextParams, { replace: true })
     window.scrollTo(0, 0)
   }
 
   return <div className={`org-app${view === 'home' ? ' org-home' : ''}`} data-theme={darkMode ? 'dark' : 'light'}
     style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
-    {[...homeworkViews, 'lesson-plans', 'add-lesson-plan', 'learning', 'add-learning-content'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
+    {[...homeworkViews, 'lesson-plans', 'add-lesson-plan', 'learning'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
@@ -668,13 +711,13 @@ export default function OrganizationDashboard() {
         </div>}
         {view === 'more' ? <TeacherMore organization={organization} onView={showView} />
           : organization ? <Workspace key={organization._id} organization={organization} teacherName={teacherName ?? 'Teacher'} view={view} onView={showView}
-          onWorkspaceChanged={workspaces.retry} studentActions={studentActions} studentListView={studentListView} /> :
+          onWorkspaceChanged={workspaces.retry} studentActions={studentActions} studentListView={studentListView} studentBatchId={searchParams.get('studentBatch') ?? ''} /> :
           <section className="org-class-list p-4">{!classesView && !classTypesView && !createClassView && <h1 className="text-lg font-bold">Organization dashboard</h1>}
             <p className="mt-2 text-sm text-secondary">No active organization is assigned to this account.</p></section>}
       </Resource>}
     </main>
     {view !== 'profile' && <BottomNavigation view={view} panel={panel} onView={showView} onPanel={setPanel} />}
     {panel && <DashboardSheet key={panel} panel={panel} onClose={() => setPanel(null)} organization={organization}
-      onDetails={() => setPanel('details')} onAction={(next) => { setPanel(null); showView(next) }} />}
+      onAction={(next) => { setPanel(null); showView(next) }} />}
   </div>
 }
