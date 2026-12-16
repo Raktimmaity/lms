@@ -361,7 +361,7 @@ export default function ClassLessonPlans({ batch, workspacePath, onChanged }) {
   </section>
 }
 
-export function LessonPlansMenu({ path, onChanged, onBack, adding, onAdd, onCloseAdd }) {
+export function LessonPlansMenu({ path, onChanged, onBack, backLabel = 'Back to home', adding, onAdd, onCloseAdd }) {
   const [page, setPage] = useState(1)
   const plans = useResource(`${path}/lesson-plans?page=${page}`)
   const items = plans.data?.items ?? []
@@ -374,7 +374,7 @@ export function LessonPlansMenu({ path, onChanged, onBack, adding, onAdd, onClos
 
   return <section aria-labelledby="lesson-plans-menu-title" className="space-y-3">
     <header className="org-workspace-bar flex items-center gap-2">
-      <button type="button" className="org-icon-button org-back-button shrink-0" aria-label="Back to home" onClick={onBack}>
+      <button type="button" className="org-icon-button org-back-button shrink-0" aria-label={backLabel} onClick={onBack}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <h1 id="lesson-plans-menu-title" className="min-w-0 flex-1 font-bold">Lesson Plans</h1>

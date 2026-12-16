@@ -1,6 +1,5 @@
 export const cacheTtlHeader = 'X-LMS-Cache-TTL'
 
-const ttl = 15_000
 const maxEntries = 128
 const maxBytes = 128 * 1024
 const entries = new Map()
@@ -20,7 +19,13 @@ export function invalidateReadsAfterWrite(req, res, next) {
   next()
 }
 
-export function cacheRead(req, res, next) {
+export function cacheReadFor(ttl) {
+  return (req, res, next) => serveCachedRead(req, res, next, ttl)
+}
+
+export const cacheRead = cacheReadFor(15_000)
+
+function serveCachedRead(req, res, next, ttl) {
   if (req.method !== 'GET' || !req.user || /\/(?:attachments|materials)\//.test(req.originalUrl.split('?')[0])) return next()
 
   const scope = req.studentContext?.classes.map(({ _id }) => String(_id)).sort().join(',') ?? ''

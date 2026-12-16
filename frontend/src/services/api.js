@@ -138,7 +138,7 @@ export async function request(path, options = {}) {
   const ttl = Number(response.headers.get('x-lms-cache-ttl'))
   const expiresAt = path === dailyWordPath
     ? requestedAt + Math.min(ttl, 86_400_000)
-    : Date.now() + Math.min(ttl, 15_000)
+    : requestedAt + Math.min(ttl, 60_000)
   if (cacheable && started === generation && expiresAt > Date.now() && (reads.get(path)?.order ?? 0) < order) {
     reads.delete(path)
     if (reads.size >= maxReads) reads.delete(reads.keys().next().value)

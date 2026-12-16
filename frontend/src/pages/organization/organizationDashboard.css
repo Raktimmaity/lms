@@ -22,13 +22,22 @@
 }
 
 .org-home {
-  background: linear-gradient(155deg, #f1eafa, #fcfaff 56%);
+  --org-home-header-height: calc(64px + env(safe-area-inset-top));
+  background:
+    linear-gradient(to bottom, #fff var(--org-home-header-height), transparent calc(var(--org-home-header-height) + 6rem)),
+    linear-gradient(155deg, #f1eafa, #fcfaff 56%);
 }
 
 .org-home > .org-top-bar {
+  position: static;
+  min-height: var(--org-home-header-height);
   margin-bottom: 0;
-  padding-inline: max(12px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right));
-  background: #fcfaff;
+  padding-inline: max(12px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right));
+  background: transparent;
+}
+
+.org-home > .org-main {
+  padding-top: 3px;
 }
 
 .org-brand { cursor: pointer; }
@@ -132,16 +141,6 @@
   background: #a75cf255;
 }
 
-.org-welcome {
-  position: relative;
-  isolation: isolate;
-  min-height: 148px;
-  overflow: hidden;
-  border-radius: 22px;
-  padding: 16px 37% 18px 15px;
-  background: radial-gradient(ellipse at 98% 100%, #d8c2fa, transparent 57%), linear-gradient(122deg, #fcfaff, #eee4fc);
-}
-
 .org-special {
   min-height: 110px;
   padding-top: 15px;
@@ -149,18 +148,6 @@
 }
 
 .org-special::before { background: #9b4be753; }
-
-.org-welcome-art {
-  position: absolute;
-  right: 2%;
-  bottom: 0;
-  width: 33%;
-  height: calc(100% - 5px);
-  object-fit: contain;
-  object-position: right bottom;
-  filter: drop-shadow(0 3px 8px #8057be50);
-  pointer-events: none;
-}
 
 .org-open-book {
   position: absolute;
@@ -455,7 +442,7 @@ body:has(.org-app[data-theme="dark"]) { background: #100c19; }
   background: linear-gradient(155deg, #1a1229, #150f21 65%);
 }
 
-.org-app[data-theme="dark"] :is(.org-home > .org-top-bar, .org-workspace-bar, .org-class-list, .org-sheet, .org-student-filter-drawer, .bg-white:not(.org-brand-logo)) {
+.org-app[data-theme="dark"] :is(.org-workspace-bar, .org-class-list, .org-sheet, .org-student-filter-drawer, .bg-white:not(.org-brand-logo)) {
   background: var(--color-surface);
 }
 
@@ -475,8 +462,10 @@ body:has(.org-app[data-theme="dark"]) { background: #100c19; }
   color: var(--color-primary-dark);
 }
 
-.org-app[data-theme="dark"] .org-welcome {
-  background: radial-gradient(ellipse at 98% 100%, #573687, transparent 59%), linear-gradient(122deg, #261a3d, #35214d);
+.org-app.org-home[data-theme="dark"] {
+  background:
+    linear-gradient(to bottom, var(--color-surface) var(--org-home-header-height), transparent calc(var(--org-home-header-height) + 6rem)),
+    linear-gradient(155deg, #1a1229, #150f21 65%);
 }
 
 .org-app[data-theme="dark"] .org-profile-avatar {

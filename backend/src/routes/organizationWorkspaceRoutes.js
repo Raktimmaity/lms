@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { requireOrganizationAccess } from '../middleware/auth.js'
-import { cacheRead } from '../middleware/readCache.js'
+import { cacheRead, cacheReadFor } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
@@ -68,7 +68,27 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
   req.organizationId = organization._id
   req.hiddenBuiltInClassTypes = organization.hiddenBuiltInClassTypes ?? []
   next()
-}, cacheRead)
+})
+
+router.get('/workspaces/:organizationId/dashboard', cacheReadFor(60_000), async (req, res) => {
+  const { batchStatus, allUpcoming, ...page } = parse(dashboardQuery, req.query)
+  const filter = { organizationId: req.organizationId }
+  const [batches, active, totalStudents, fees, totalHomework] = await Promise.all([
+    paginate(Batch, { ...filter, ...(batchStatus && { status: batchStatus }) }, page,
+      'name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName'),
+    Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className classTypeName schedule').lean(),
+    Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
+    organizationFeeTotals(req.organizationId),
+    Homework.countDocuments({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }),
+  ])
+  const upcoming = await attachUpcomingPlans(req.organizationId,
+    summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))
+  res.json(new ApiResponse('Organization dashboard retrieved', {
+    batches, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
+  }))
+})
+
+router.use('/workspaces/:organizationId', cacheRead)
 
 router.use('/workspaces/:organizationId', workspaceStudentRoutes)
 router.use('/workspaces/:organizationId', workspaceLearningRoutes)
@@ -86,24 +106,6 @@ router.patch('/workspaces/:organizationId/settings', async (req, res) => {
     }).select(fields)
   })
   res.json(new ApiResponse('Primary subject updated', organization))
-})
-
-router.get('/workspaces/:organizationId/dashboard', async (req, res) => {
-  const { batchStatus, allUpcoming, ...page } = parse(dashboardQuery, req.query)
-  const filter = { organizationId: req.organizationId }
-  const [batches, active, totalStudents, fees, totalHomework] = await Promise.all([
-    paginate(Batch, { ...filter, ...(batchStatus && { status: batchStatus }) }, page,
-      'name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName'),
-    Batch.find({ ...filter, status: 'ACTIVE' }).select('name type className classTypeName schedule').lean(),
-    Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
-    organizationFeeTotals(req.organizationId),
-    Homework.countDocuments({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }),
-  ])
-  const upcoming = await attachUpcomingPlans(req.organizationId,
-    summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))
-  res.json(new ApiResponse('Organization dashboard retrieved', {
-    batches, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
-  }))
 })
 
 router.get('/workspaces/:organizationId/monthly-collection', async (req, res) => {

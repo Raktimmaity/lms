@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
 import { z } from 'zod'
 import { Field } from '../../components/admin/fields.jsx'
@@ -42,20 +43,29 @@ function PublishContent({ path, onSaved, onCancel }) {
   </Resource>
 }
 
-export default function LearningContent({ path }) {
-  const [adding, setAdding] = useState(false)
+export default function LearningContent({ path, initiallyAdding = false, onBack, onCloseAdd }) {
+  const [adding, setAdding] = useState(initiallyAdding)
   const [page, setPage] = useState(1)
   const resources = useResource(`${path}/learning-content?page=${page}`)
 
+  function closeForm() {
+    if (initiallyAdding) onCloseAdd()
+    else setAdding(false)
+  }
+
   return <section aria-labelledby="learning-content-title" className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-      <h1 id="learning-content-title" className="text-xl font-bold">{adding ? 'Publish learning content' : 'Learning content'}</h1>
+    <header className="org-workspace-bar flex items-center gap-2">
+      <button type="button" className="org-icon-button org-back-button shrink-0"
+        aria-label={adding ? 'Back to learning content' : 'Back to More'} onClick={adding ? closeForm : onBack}>
+        <ArrowLeft size={23} aria-hidden="true" />
+      </button>
+      <h1 id="learning-content-title" className="min-w-0 flex-1 font-bold wrap-anywhere">{adding ? 'Publish learning content' : 'Learning content'}</h1>
       {!adding && <Action onClick={() => setAdding(true)}>Add content</Action>}
-    </div>
-    {adding ? <PublishContent path={path} onCancel={() => setAdding(false)} onSaved={() => {
+    </header>
+    {adding ? <PublishContent path={path} onCancel={closeForm} onSaved={() => {
       setPage(1)
       resources.retry()
-      setAdding(false)
+      closeForm()
     }} /> : <>
       <Resource resource={resources}>
         {resources.data?.items.length ? <ul className="org-class-list">

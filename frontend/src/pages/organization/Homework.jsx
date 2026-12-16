@@ -270,8 +270,8 @@ function HomeworkDetails({ assignment, path }) {
   </div>
 }
 
-export default function Homework({ path, onChanged, onBack, classTests = false }) {
-  const [editor, setEditor] = useState(null)
+export default function Homework({ path, onChanged, onBack, classTests = false, initiallyAdding = false, onCloseAdd, backToLabel = 'Back to home' }) {
+  const [editor, setEditor] = useState(() => initiallyAdding ? {} : null)
   const [deleting, setDeleting] = useState(null)
   const [classPage, setClassPage] = useState(1)
   const [classroom, setClassroom] = useState(null)
@@ -287,11 +287,17 @@ export default function Homework({ path, onChanged, onBack, classTests = false }
   const heading = editor ? editor._id ? `Edit ${itemLabel}` : addLabel
     : selectedId ? classTests ? 'Class test details' : 'Homework details' : classroom?.name ?? listLabel
   const backLabel = editor && selectedId ? `Back to ${itemLabel} details`
-    : classroom || editor ? `Back to ${listLabel.toLowerCase()}` : 'Back to home'
+    : classroom || editor ? `Back to ${listLabel.toLowerCase()}` : backToLabel
+
+  function closeEditor() {
+    if (initiallyAdding && !classroom) onCloseAdd()
+    else setEditor(null)
+  }
 
   function goBack() {
-    if (editor) setEditor(null)
+    if (editor) closeEditor()
     else if (selectedId) setSelectedId(null)
+    else if (classroom && initiallyAdding) onCloseAdd()
     else if (classroom) setClassroom(null)
     else onBack()
     window.scrollTo(0, 0)
@@ -349,7 +355,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false }
       </Action>}
     </header>
     {editor ? <HomeworkForm key={editor._id ?? 'new'} path={path} assignment={editor._id ? editor : undefined}
-      classTests={classTests} initialBatchId={classroom?._id} onCancel={() => setEditor(null)} onSaved={saveAssignment} /> : classroom ? <>
+      classTests={classTests} initialBatchId={classroom?._id} onCancel={closeEditor} onSaved={saveAssignment} /> : classroom ? <>
       <Resource resource={assignments}>
         {selectedId ? selected ? <HomeworkDetails assignment={selected} path={`${path}/homework/${selected._id}`} />
           : <Panel><p className="text-sm text-secondary">This {itemLabel} is no longer available.</p></Panel>
