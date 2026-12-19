@@ -3,19 +3,19 @@ import {
   Ellipsis, House, Info, Layers3, LayoutGrid, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Trash2, UsersRound, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useSelector } from 'react-redux'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import EmptyNotifications from '../../components/common/EmptyNotifications.jsx'
 import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
-import { Action, Resource, Rows } from '../../components/admin/ui.jsx'
+import { Action, Panel, Resource, Rows } from '../../components/admin/ui.jsx'
 import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import { formatTime } from '../../components/common/formatTime.js'
 import { profileInitials } from '../../components/common/profileInitials.js'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import LessonDoubts from '../../components/common/LessonDoubts.jsx'
 import { classTypeLabel, pretty, recordsFor } from '../../components/admin/options.js'
-import { useList, useResource } from '../../hooks/useResource.js'
+import { useCatalog, useList, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
 import BatchList, { RoomBadges } from './BatchList.jsx'
 import { groupSchedule } from '../../components/batches/weeklySchedule.js'
@@ -32,7 +32,9 @@ import ClassTypes from './ClassTypes.jsx'
 import DeleteDialog from './DeleteDialog.jsx'
 import ClassFeedback from './ClassFeedback.jsx'
 import SubjectSettings from './SubjectSettings.jsx'
-import TeacherProfile from './TeacherProfile.jsx'
+import TeacherProfile, { EditTeacherProfile } from './TeacherProfile.jsx'
+import { ChangePasswordForm } from '../auth/ChangePassword.jsx'
+import { updateTeacherProfile } from '../../store/auth.js'
 import ClassLessonPlans, { LessonPlansMenu } from './ClassLessonPlans.jsx'
 import '../student/studentPortal.css'
 import './organizationDashboard.css'
@@ -54,8 +56,6 @@ const metricIconPaths = {
   pendingFees: 'M5 2l3 2 4-2 4 2 3-2v20l-3-2-4 2-4-2-3 2V2Zm3 5v2h8V7H8Zm0 4v2h8v-2H8Zm0 4v2h5v-2H8Z',
 }
 const moreItems = [
-  { view: 'subject', label: 'Primary subject', Icon: Settings, tone: 'purple' },
-  { view: 'lesson-plans', label: 'Lesson Plans', Icon: ClipboardPenLine, tone: 'blue' },
   { view: 'student-doubts', label: 'Student Doubts', Icon: MessageCircle, tone: 'green' },
   { view: 'feedback', label: 'Feedback', Icon: MessageSquareText, tone: 'pink' },
   { view: 'homework', label: 'Homework', Icon: ClipboardPenLine, tone: 'purple' },
@@ -75,7 +75,7 @@ const dashboardDataViews = new Set(['home', 'classes', 'active-batches', 'upcomi
 const batchViews = new Set(['class-details', 'edit-class', 'room-settings'])
 const batchListViews = new Set(['classes', 'active-batches', 'upcoming-classes'])
 const classViews = new Set(['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'grades', 'create'])
-const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'profile', ...metrics.map(({ view }) => view)])
+const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'profile', 'edit-profile', 'change-password', ...metrics.map(({ view }) => view)])
 
 function restoredClassParams(key) {
   try {
@@ -87,7 +87,6 @@ function restoredClassParams(key) {
   }
 }
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
-const quickActionsDelay = 180
 
 function formatSlot(slot) {
   return `${pretty(slot.weekday).slice(0, 3)}, ${formatTime(slot.startTime)}`
@@ -136,7 +135,7 @@ function UpcomingClasses({ slots, onClasses, onOpen, subject }) {
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-sm font-bold wrap-anywhere">{slot.name}</span>
-                  {special && <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white">Special class</span>}
+                  {special && <span className="rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">Special class</span>}
                 </span>
                 <span className="mt-1 block text-xs text-secondary wrap-anywhere">{slot.lessonPlan?.title || slot.className || classTypeLabel(slot, subject)}</span>
               </span>
@@ -314,7 +313,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   const [pendingFeesPage, setPendingFeesPage] = useState(1)
   const [saving, setSaving] = useState(null)
   const path = `/organization/workspaces/${organization._id}`
-  const doubts = useList(view === 'student-doubts' ? `${path}/doubts` : null)
+  const doubts = useList(view === 'student-doubts' ? `${path}/doubts` : null, {}, { revalidate: true })
   const subject = organization.primarySubject || 'English'
   const dashboardQuery = new URLSearchParams({ page: view === 'home' || view === 'upcoming-classes' ? 1 : page })
   if (view === 'classes' || view === 'active-batches') {
@@ -329,6 +328,10 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   const batchPath = batchId ? `${path}/batches/${encodeURIComponent(batchId)}` : null
   const batchResource = useResource(batchViews.has(view) ? batchPath : null)
   const lessonPlans = useResource(view === 'class-details' && batchPath ? `${batchPath}/lesson-plans?includeSlots=true` : null)
+
+  const studentView = ['students', 'pending-fees', 'student-profile', 'add-student'].includes(view)
+  const studentGrades = useResource(studentView ? `${path}/grades` : null)
+  const studentClasses = useCatalog(studentView && (!studentBatchId || view === 'add-student' || view === 'student-profile') ? `${path}/class-options` : null)
 
   function openBatch(batch) {
     if (batchCategory(batch) === 'private') {
@@ -377,7 +380,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   }
 
   if (view === 'add-student') {
-    return <AddStudent path={path} initialBatchId={studentBatchId} onGrades={() => onView('grades')} onCreate={() => onView('create')} onSaved={() => {
+    return <AddStudent path={path} grades={studentGrades} classes={studentClasses} initialBatchId={studentBatchId} onGrades={() => onView('grades')} onCreate={() => onView('create')} onSaved={() => {
       setStudentPage(1)
       dashboard.retry()
       onView('students')
@@ -416,7 +419,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
 
   if (view === 'students' || view === 'pending-fees' || view === 'student-profile') {
     const pending = studentListView === 'pending-fees'
-    return <Students key={`${studentListView}:${studentBatchId}`} path={path} initialBatchId={studentBatchId} page={pending ? pendingFeesPage : studentPage}
+    return <Students key={`${studentListView}:${studentBatchId}`} path={path} classes={studentClasses} grades={studentGrades.data ?? []} initialBatchId={studentBatchId} page={pending ? pendingFeesPage : studentPage}
       setPage={pending ? setPendingFeesPage : setStudentPage} initialFeeStatus={pending ? 'pending' : ''}
       onAdd={() => onView('add-student')}
       onChange={dashboard.retry} actionsContainer={studentActions} profileView={view === 'student-profile'}
@@ -475,7 +478,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   </div>
 }
 
-function TeacherMenuTile({ label, Icon, tone, onClick, to }) {
+function TeacherMenuTile({ label, Icon, tone, onClick }) {
   const className = `student-more-tile student-tone-${tone}`
   const content = <>
     <div className="student-more-visual" aria-hidden="true">
@@ -487,80 +490,111 @@ function TeacherMenuTile({ label, Icon, tone, onClick, to }) {
       <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
     </span>
   </>
-  return to ? <Link className={className} to={to}>{content}</Link>
-    : <button type="button" className={className} onClick={onClick}>{content}</button>
+  return <button type="button" className={className} onClick={onClick}>{content}</button>
 }
 
 function TeacherMore({ organization, onView }) {
+  useResource(organization ? `/organization/workspaces/${organization._id}/study-feedback/classes` : null)
+  useCatalog(organization ? `/organization/workspaces/${organization._id}/homework/classes?kind=homework` : null)
+
   return <nav aria-labelledby="more-title" className="grid grid-cols-2 gap-3 pt-2">
     {organization && moreItems.map(({ view, ...item }) => <TeacherMenuTile key={view} {...item} onClick={() => onView(view)} />)}
-    <TeacherMenuTile label="Change password" Icon={Settings} tone="blue" to="/change-password" />
   </nav>
 }
 
-function DashboardSheet({ panel, onClose, organization, onAction }) {
+function DashboardSheet({ onClose, organization }) {
   const dialog = useRef(null)
-  const isQuickActions = panel === 'actions'
+
   useEffect(() => {
-    const element = dialog.current
-    function open() {
-      if (!element.open) element.showModal()
-    }
-    if (isQuickActions && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const timer = window.setTimeout(open, quickActionsDelay)
-      return () => window.clearTimeout(timer)
-    }
-    open()
-  }, [isQuickActions])
+    if (!dialog.current.open) dialog.current.showModal()
+  }, [])
 
-  function closeOnBackdrop(event) {
-    if (event.target !== event.currentTarget) return
-    const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
-    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
-      event.currentTarget.close()
-    }
-  }
-
-  const title = { actions: 'Quick actions', details: 'Organization details' }[panel]
-  return <dialog ref={dialog} onClose={onClose} onClick={isQuickActions ? closeOnBackdrop : undefined}
-    aria-labelledby="org-sheet-title" className={isQuickActions ? 'org-sheet org-quick-sheet' : 'org-sheet'}>
+  return <dialog ref={dialog} onClose={onClose} aria-labelledby="org-sheet-title" className="org-sheet">
     <header className="mb-3 flex items-center justify-between gap-2">
-      <h2 id="org-sheet-title" className="text-lg font-bold">{title}</h2>
+      <h2 id="org-sheet-title" className="text-lg font-bold">Organization details</h2>
       <form method="dialog"><button type="submit" className="org-icon-button" aria-label="Close"><X size={20} /></button></form>
     </header>
-    {panel === 'details' && <Rows values={[
+    <Rows values={[
       ['Organization', organization?.name], ['Organization code', organization?.organizationCode],
       ['Type', pretty(organization?.type)], ['Primary subject', organization?.primarySubject || 'English'],
       ['Mobile', organization?.mobile], ['Email', organization?.email],
-    ]} />}
-    {isQuickActions && <>
-      {organization && <div className="grid grid-cols-2 gap-2">
-        {quickActions.map(({ view, label, Icon }) => <Action key={view} quiet onClick={() => onAction(view)}>
-          <Icon size={17} className="mr-2 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 wrap-anywhere">{label}</span>
-        </Action>)}
-      </div>}
-    </>}
+    ]} />
   </dialog>
 }
 
-function BottomNavigation({ view, panel, onView, onPanel }) {
+function quickActionOrigin(trigger) {
+  const rect = trigger.getBoundingClientRect()
+  return {
+    '--quick-origin-x': `${rect.left + rect.width / 2 - document.documentElement.clientWidth / 2}px`,
+    '--quick-origin-y': `${rect.top + rect.height / 2 - document.documentElement.clientHeight / 2}px`,
+  }
+}
+
+function QuickActions({ trigger, origin, onDismiss }) {
+  const dialog = useRef(null)
+  const [departure, setDeparture] = useState(null)
+
+  useEffect(() => {
+    if (!dialog.current.open) dialog.current.showModal()
+  }, [])
+
+  function finish(next) {
+    dialog.current.close()
+    onDismiss(next)
+  }
+
+  function dismiss(next) {
+    if (departure) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      finish(next)
+    } else {
+      setDeparture({ next, origin: quickActionOrigin(trigger.current) })
+    }
+  }
+
+  return <dialog ref={dialog} aria-label="Quick actions" className="org-radial-menu"
+    data-closing={Boolean(departure)} style={departure?.origin ?? origin}
+    onCancel={(event) => { event.preventDefault(); dismiss() }}
+    onClick={(event) => { if (event.target === event.currentTarget) dismiss() }}>
+    <button type="button" aria-label="Close quick actions" className="org-radial-close"
+      onClick={() => dismiss()} onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget && event.animationName === 'org-radial-return' && departure) finish(departure.next)
+      }}>
+      <Plus size={30} strokeWidth={2.25} aria-hidden="true" />
+    </button>
+    {quickActions.map(({ view, label, Icon }) => <button key={view} type="button" className="org-radial-action"
+      disabled={Boolean(departure)} onClick={() => dismiss(view)}>
+      <Icon size={19} aria-hidden="true" />
+      <span>{label}</span>
+    </button>)}
+  </dialog>
+}
+
+function BottomNavigation({ view, onView, canOpenActions }) {
+  const trigger = useRef(null)
+  const [origin, setOrigin] = useState(null)
   let activeTab = 0
   if (['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'grades', 'create', 'edit-class', 'class-details'].includes(view)) activeTab = 1
   if (['students', 'pending-fees', 'add-student', 'student-profile'].includes(view)) activeTab = 3
-  if (['more', 'add-lesson-plan', 'monthly-collection', ...homeworkViews, ...moreItems.map((item) => item.view)].includes(view)) activeTab = 4
+  if (['more', 'lesson-plans', 'add-lesson-plan', 'monthly-collection', ...homeworkViews, ...moreItems.map((item) => item.view)].includes(view)) activeTab = 4
 
-  return <nav className="org-bottom-nav portal-nav-slider" aria-label="Organization navigation" style={{ '--portal-tab-count': 5, '--portal-active-tab': activeTab }}>
-    <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
-    <PortalNavButton icon={CalendarDays} label="Classes" active={activeTab === 1} onClick={() => onView('classes')} />
-    <button type="button" className="org-nav-add" aria-label="Quick actions" aria-haspopup="dialog" aria-expanded={panel === 'actions'}
-      onClick={() => onPanel(panel === 'actions' ? null : 'actions')}>
-      <Plus size={30} strokeWidth={2.25} aria-hidden="true" />
-    </button>
-    <PortalNavButton icon={UsersRound} label="Students" active={activeTab === 3} onClick={() => onView('students')} />
-    <PortalNavButton icon={LayoutGrid} label="More" active={activeTab === 4}
-      onClick={() => onView('more')} />
-  </nav>
+  return <>
+    <nav className="org-bottom-nav portal-nav-slider" aria-label="Organization navigation" style={{ '--portal-tab-count': 5, '--portal-active-tab': activeTab }}>
+      <PortalNavButton icon={House} label="Home" active={activeTab === 0} onClick={() => onView('home')} />
+      <PortalNavButton icon={CalendarDays} label="Classes" active={activeTab === 1} onClick={() => onView('classes')} />
+      <button ref={trigger} type="button" className="org-nav-add" aria-label="Quick actions" aria-haspopup="dialog"
+        aria-expanded={Boolean(origin)} disabled={!canOpenActions} onClick={() => setOrigin(quickActionOrigin(trigger.current))}>
+        <Plus size={30} strokeWidth={2.25} aria-hidden="true" />
+      </button>
+      <PortalNavButton icon={UsersRound} label="Students" active={activeTab === 3} onClick={() => onView('students')} />
+      <PortalNavButton icon={LayoutGrid} label="More" active={activeTab === 4}
+        onClick={() => onView('more')} />
+    </nav>
+    {origin && <QuickActions trigger={trigger} origin={origin} onDismiss={(next) => {
+      setOrigin(null)
+      if (next) onView(next)
+    }} />}
+  </>
 }
 
 function ClassCreateMenu({ onNavigate }) {
@@ -598,6 +632,7 @@ function ClassCreateMenu({ onNavigate }) {
 }
 
 export default function OrganizationDashboard() {
+  const dispatch = useDispatch()
   const workspaces = useResource('/organization/workspaces')
   const user = useSelector((state) => state.auth.user)
   const [darkMode, setDarkMode] = useState(() => {
@@ -621,6 +656,11 @@ export default function OrganizationDashboard() {
   const [studentActions, setStudentActions] = useState(null)
   const organization = workspaces.data?.find(({ _id }) => _id === selected) ?? workspaces.data?.[0]
   const loginOrganizationId = useSelector((state) => state.auth.organizationId)
+  const doubtsWorkspaceId = view === 'more' ? organization?._id : null
+  useEffect(() => {
+    if (!doubtsWorkspaceId) return
+    request(`/organization/workspaces/${doubtsWorkspaceId}/doubts?page=1`).catch(() => {})
+  }, [doubtsWorkspaceId])
   const preloadHome = view === 'home' && workspaces.loading && loginOrganizationId
   useEffect(() => {
     if (!preloadHome) return
@@ -641,11 +681,12 @@ export default function OrganizationDashboard() {
     }
   }, [classLocationKey, dashboardView, selected])
 
-  const accountName = user?.name?.trim()
+  const accountName = user.name?.trim()
+  const loginId = user.username?.trim().toLowerCase()
   const teacherName = [
     accountName === organization?.name ? null : accountName,
     organization?.teacherContactName,
-  ].map((value) => value?.trim()).find((value) => value && /^\p{L}/u.test(value))
+  ].map((value) => value?.trim()).find((value) => value && /^\p{L}/u.test(value) && value.toLowerCase() !== loginId)
   const initials = profileInitials(teacherName)
   const studentListView = dashboardView === 'pending-fees' ? 'pending-fees' : 'students'
   const batchId = searchParams.get('batch')
@@ -663,11 +704,11 @@ export default function OrganizationDashboard() {
   const editClassView = view === 'edit-class'
   const classDetailsView = view === 'class-details'
   const roomSettingsView = view === 'room-settings'
-  const hideFooter = view === 'profile' || view === 'add-student' || classTypesView || createClassView || editClassView || classDetailsView || roomSettingsView
+  const hideFooter = view === 'profile' || view === 'edit-profile' || view === 'change-password' || view === 'add-student' || view === 'student-profile' || view === 'student-doubts' || view === 'feedback' || homeworkViews.includes(view) || classTypesView || createClassView || editClassView || classDetailsView || roomSettingsView
   const classRoster = view === 'students' && Boolean(searchParams.get('studentBatch'))
   const studentPageTitles = { students: classRoster ? 'Enrolled students' : 'Students', 'pending-fees': 'Pending Fees', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
-  const reportBackView = ['student-doubts', 'feedback'].includes(view) ? 'more' : 'home'
-  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', profile: 'Profile' }[view]
+  const reportBackView = view === 'change-password' || view === 'edit-profile' ? 'profile' : ['student-doubts', 'feedback'].includes(view) ? 'more' : 'home'
+  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
   const backView = editClassView || roomSettingsView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView || roomSettingsView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 
@@ -719,8 +760,7 @@ export default function OrganizationDashboard() {
     window.scrollTo(0, 0)
   }
 
-  return <div className={`org-app${view === 'home' ? ' org-home' : classesView || view === studentListView ? ' org-list-page' : ''}`} data-theme={darkMode ? 'dark' : 'light'}
-    style={{ '--org-quick-duration': `${quickActionsDelay}ms` }}>
+  return <div className={`org-app${view === 'home' ? ' org-home' : classesView || view === studentListView ? ' org-list-page' : ''}`} data-theme={darkMode ? 'dark' : 'light'}>
     {[...homeworkViews, 'lesson-plans', 'add-lesson-plan', 'learning'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
         <ArrowLeft size={23} aria-hidden="true" />
@@ -731,7 +771,7 @@ export default function OrganizationDashboard() {
       {organization && <ClassCreateMenu onNavigate={showView} />}
     </header> : reportTitle ? <header className="org-top-bar org-page-bar">
       <button type="button" onClick={() => showView(reportBackView)} className="org-icon-button org-back-button"
-        aria-label={reportBackView === 'more' ? 'Back to More' : 'Back to home'}>
+        aria-label={reportBackView === 'profile' ? 'Back to profile' : reportBackView === 'more' ? 'Back to More' : 'Back to home'}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <h1 id={view === 'profile' ? 'teacher-profile-title' : `${view}-title`} className="text-base font-bold min-[390px]:text-lg">{reportTitle}</h1>
@@ -777,8 +817,19 @@ export default function OrganizationDashboard() {
       </button>
     </header>}
     <main className={`org-main${hideFooter ? ' org-main-profile' : ''}${view === 'classes' ? ' org-main-classes' : ''}`}>
-      {view === 'profile' ? <TeacherProfile name={teacherName ?? 'Teacher'} initials={initials} organization={organization} email={user?.email} />
-        : view === 'notifications' ? <section aria-labelledby="notifications-title" className="pt-2"><EmptyNotifications /></section>
+      {view === 'profile' ? <Resource resource={workspaces}>
+        <TeacherProfile name={teacherName ?? 'Teacher'} initials={initials} organization={organization} email={user.email}
+          onEdit={() => showView('edit-profile')} onChangePassword={() => showView('change-password')} />
+      </Resource> : view === 'edit-profile' ? <Resource resource={workspaces}>
+        {organization ? <EditTeacherProfile key={organization._id} organization={organization} name={teacherName ?? ''} email={user.email}
+          onSaved={({ teacher, workspace }) => {
+            dispatch(updateTeacherProfile(teacher))
+            workspaces.updateData((items) => items.map((item) => item._id === workspace._id ? { ...item, ...workspace } : item))
+            showView('profile')
+          }} /> : <p className="text-sm text-secondary">No active organization is assigned to this account.</p>}
+      </Resource> : view === 'change-password' ? <Panel>
+        <ChangePasswordForm onSaved={() => showView('profile')} />
+      </Panel> : view === 'notifications' ? <section aria-labelledby="notifications-title" className="pt-2"><EmptyNotifications /></section>
         : <Resource resource={workspaces}>
         {workspaces.data?.length > 1 && <div className="mb-3">
           <Field id="workspace" label="Organization" options={recordsFor(workspaces.data)} value={organization._id}
@@ -792,8 +843,7 @@ export default function OrganizationDashboard() {
             <p className="mt-2 text-sm text-secondary">No active organization is assigned to this account.</p></section>}
       </Resource>}
     </main>
-    {!hideFooter && <BottomNavigation view={view} panel={panel} onView={showView} onPanel={setPanel} />}
-    {panel && <DashboardSheet key={panel} panel={panel} onClose={() => setPanel(null)} organization={organization}
-      onAction={(next) => { setPanel(null); showView(next) }} />}
+    {!hideFooter && <BottomNavigation view={view} onView={showView} canOpenActions={Boolean(organization)} />}
+    {panel && <DashboardSheet onClose={() => setPanel(null)} organization={organization} />}
   </div>
 }

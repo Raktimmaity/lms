@@ -5,6 +5,7 @@ import StudentNotification, { notificationViews } from '../models/StudentNotific
 import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { lockOrganization, transaction } from '../utils/management.js'
 import { objectId, paginate, paging, parse } from '../utils/validation.js'
 import { isPushEndpoint, webPushConfig } from '../utils/webPushConfig.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
@@ -62,9 +63,16 @@ router.post('/notifications/push/status', async (req, res) => {
 router.put('/notifications/push', async (req, res) => {
   if (!webPushConfig()) throw new ApiError(503, 'Browser push has not been configured.')
   const { endpoint, keys } = parse(subscriptionBody, req.body)
-  await StudentPushSubscription.updateOne({ endpoint }, {
-    $set: { ...req.notificationScope, keys, enabledAt: new Date() },
-  }, { upsert: true, runValidators: true })
+  const { organizationId, studentId } = req.notificationScope
+  await transaction(async (session) => {
+    await lockOrganization(organizationId, session)
+    if (!(await Student.exists({ _id: studentId, organizationId, status: 'ACTIVE' }).session(session))) {
+      throw new ApiError(403, 'Your student account is unavailable.')
+    }
+    await StudentPushSubscription.updateOne({ endpoint }, {
+      $set: { organizationId, studentId, keys, enabledAt: new Date() },
+    }, { session, upsert: true, runValidators: true })
+  })
   res.json(new ApiResponse('Browser notifications enabled'))
 })
 

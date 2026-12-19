@@ -5,12 +5,16 @@ import test from 'node:test'
 import mongoose from 'mongoose'
 import createApp from '../src/app.js'
 import { sessionTools } from '../src/middleware/auth.js'
+import DeviceSession from '../src/models/DeviceSession.js'
 import Batch from '../src/models/Batch.js'
 import Enrollment from '../src/models/Enrollment.js'
+import FeePayment from '../src/models/FeePayment.js'
 import Homework from '../src/models/Homework.js'
 import HomeworkSubmission from '../src/models/HomeworkSubmission.js'
+import LessonDoubt from '../src/models/LessonDoubt.js'
 import LessonPlan from '../src/models/LessonPlan.js'
 import Organization from '../src/models/Organization.js'
+import OrganizationFileCleanup from '../src/models/OrganizationFileCleanup.js'
 import Membership from '../src/models/OrganizationMembership.js'
 import Student from '../src/models/Student.js'
 import User from '../src/models/User.js'
@@ -146,6 +150,16 @@ test('batch routes enforce scope and verified guests can read only their room le
     organizationId: organization._id, homeworkId: assigned._id, studentId: otherStudent._id,
     result: { score: 1, total: 1, answered: 1, pendingGrading: 0 },
   })
+  const homeworkRooms = (await request(workspace + '/homework/classes?kind=class-test', 200, teacherHeaders)).body.items
+  assert.equal(homeworkRooms.find(({ _id }) => _id === String(regular._id)).className, 'Class 5')
+  assert.equal(homeworkRooms.find(({ _id }) => _id === String(special._id)).batchType, 'special')
+  assert.ok(homeworkRooms.every(({ batchType }) => batchType !== 'private'))
+  const classTestsList = await request(`${workspace}/homework?kind=class-test&batchId=${regular._id}&page=1`, 200, teacherHeaders)
+  assert.equal(classTestsList.headers.get('x-lms-cache-ttl'), '60000')
+  assert.deepEqual(classTestsList.body.items.map(({ _id, submissionCount }) => [_id, submissionCount]), [[String(assigned._id), 1]])
+  const submissionsList = await request(`${workspace}/homework/${assigned._id}/submissions?page=1`, 200, teacherHeaders)
+  assert.equal(submissionsList.headers.get('x-lms-cache-ttl'), '60000')
+  assert.equal(submissionsList.body.submittedTotal, 1)
   assert.equal((await request(`/student/homework/${assigned._id}/practice`, 200, studentHeaders)).body.result, null)
   assert.equal((await request(`/student/homework/${assigned._id}/practice`, 200, otherHeaders)).body.result.score, 1)
   await request(`/student/homework/${program._id}/practice`, 200, studentHeaders)
@@ -179,6 +193,8 @@ test('batch routes enforce scope and verified guests can read only their room le
   await request(`${guestPath}/lessons`, 401, guestCookie)
 
   await enrollment.updateOne({ $set: { billingEndedBefore: '2026-12' } })
+  assert.deepEqual((await request(`${workspace}/students?enrollmentId=${enrollment._id}`, 200, teacherHeaders)).body.items, [])
+  await request(`${workspace}/students?archived=true`, 400, teacherHeaders)
   await request(`/student/homework/${program._id}/practice`, 404, studentHeaders)
   await request(`/student/homework/${assigned._id}/practice`, 404, studentHeaders)
   assert.equal((await request('/student/portal', 200, studentHeaders)).body.classes.length, 0)
@@ -192,4 +208,146 @@ test('batch routes enforce scope and verified guests can read only their room le
     await request(`${prefix}/${special._id}`, 200, teacherHeaders, 'PATCH', { accessPolicy })
     await request(`/student/homework/${program._id}/practice`, expected, studentHeaders)
   }
+
+  const foundation = { ...batchFixture, organizationId: organization._id, className: 'Foundation' }
+  const foundationA = await Batch.create({ ...foundation, batchCode: 'FOUNDATION-A', name: 'Foundation A' })
+  const foundationB = await Batch.create({ ...foundation, batchCode: 'FOUNDATION-B', name: 'Foundation B', maxStudents: 1 })
+  await Batch.create({ ...foundation, batchCode: 'FOUNDATION-C', name: 'Inactive Foundation', status: 'INACTIVE' })
+  await Batch.create({ ...foundation, organizationId: foreignOrg._id, batchCode: 'FOUNDATION-A', name: 'Foreign Foundation' })
+
+  const foundationStudent = { name: 'Foundation Student', mobile: '9876543210', className: 'Foundation' }
+  const joined = (await request(workspace + '/students', 201, teacherHeaders, 'POST', foundationStudent)).body
+  assert.deepEqual(new Set(joined.enrollments.map(({ batchId }) => batchId)), new Set([String(foundationA._id), String(foundationB._id)]))
+  assert.ok(joined.credentials)
+  const matchingStudents = (await request(`${workspace}/students?className=Foundation`, 200, teacherHeaders)).body.items
+  assert.deepEqual(new Set(matchingStudents.map(({ _id }) => _id)), new Set(joined.enrollments.map(({ _id }) => _id)))
+  assert.ok(matchingStudents.every(({ batchId }) => batchId.className === 'Foundation'))
+  const matchingRoom = (await request(`${workspace}/students?className=Foundation&batchId=${foundationA._id}`, 200, teacherHeaders)).body.items
+  assert.deepEqual(matchingRoom.map(({ batchId }) => batchId._id), [String(foundationA._id)])
+  assert.deepEqual((await request(`${workspace}/students?className=Foundation&batchId=${other._id}`, 200, teacherHeaders)).body.items, [])
+  await request(workspace + '/students', 409, teacherHeaders, 'POST', foundationStudent)
+  await request(workspace + '/students', 409, teacherHeaders, 'POST', { ...foundationStudent, name: 'Room Full', mobile: '9876543211' })
+  assert.equal(await Student.exists({ organizationId: organization._id, nameKey: 'room full' }), null)
+
+  const oldEnrollment = joined.enrollments.find(({ batchId }) => batchId === String(foundationA._id))
+  await Enrollment.updateOne({ _id: oldEnrollment._id }, { $set: { billingEndedBefore: oldEnrollment.firstBillingMonth } })
+  const foundationD = await Batch.create({ ...foundation, batchCode: 'FOUNDATION-D', name: 'Foundation D' })
+  const rejoined = (await request(workspace + '/students', 201, teacherHeaders, 'POST', foundationStudent)).body
+  assert.deepEqual(new Set(rejoined.enrollments.map(({ batchId }) => batchId)), new Set([String(foundationA._id), String(foundationD._id)]))
+  assert.equal(rejoined.enrollments.find(({ batchId }) => batchId === String(foundationA._id))._id, oldEnrollment._id)
+  assert.equal(rejoined.credentials, undefined)
+
+  const profile = { organizationName: 'Updated tuition', teacherName: 'Updated teacher', email: 'teacher@example.com', primarySubject: 'Mathematics' }
+  await request(`/organization/workspaces/${foreignOrg._id}/profile`, 403, teacherHeaders, 'PATCH', profile)
+  await request(workspace + '/profile', 403, studentHeaders, 'PATCH', profile)
+  const updated = (await request(workspace + '/profile', 200, teacherHeaders, 'PATCH', profile)).body
+  assert.equal(updated.teacher.name, profile.teacherName)
+  assert.equal(updated.teacher.email, profile.email)
+  assert.equal(updated.workspace.name, profile.organizationName)
+  assert.equal(updated.workspace.primarySubject, profile.primarySubject)
+  const [updatedWorkspace] = (await request('/organization/workspaces', 200, teacherHeaders)).body
+  assert.equal(updatedWorkspace.name, profile.organizationName)
+  assert.equal(updatedWorkspace.primarySubject, profile.primarySubject)
+
+  const feedbackPath = `${prefix}/${foundationA._id}/study-feedback`
+  const feedbackRoster = await request(feedbackPath, 200, teacherHeaders)
+  assert.equal(feedbackRoster.headers.get('x-lms-cache-ttl'), '60000')
+  assert.deepEqual(feedbackRoster.body.students.map(({ _id }) => _id), [joined.studentId])
+  await request(feedbackPath, 200, teacherHeaders, 'PATCH', {
+    entries: [{ studentId: joined.studentId, status: 'STUDYING', note: 'Good work.' }],
+  })
+  const refreshedFeedback = await request(feedbackPath, 200, teacherHeaders)
+  assert.equal(refreshedFeedback.body.students[0].studyFeedback.note, 'Good work.')
+
+  await Enrollment.create({
+    organizationId: organization._id, studentId: otherStudent._id, batchId: foundationD._id, monthlyFee: 0, firstBillingMonth: '2026-01',
+  })
+  const feedbackClasses = (await request(workspace + '/study-feedback/classes', 200, teacherHeaders)).body
+  assert.deepEqual(feedbackClasses, ['Class 5', 'Class 6', 'Foundation'])
+  const gradeFeedbackPath = workspace + '/study-feedback?className=Foundation'
+  const gradeRoster = await request(gradeFeedbackPath, 200, teacherHeaders)
+  assert.equal(gradeRoster.headers.get('x-lms-cache-ttl'), '60000')
+  assert.equal(gradeRoster.body.className, 'Foundation')
+  assert.equal(gradeRoster.body.students.length, 2)
+  assert.deepEqual(new Set(gradeRoster.body.students.map(({ _id }) => _id)), new Set([joined.studentId, String(otherStudent._id)]))
+  await request(gradeFeedbackPath, 200, teacherHeaders, 'PATCH', {
+    entries: [{ studentId: String(otherStudent._id), note: 'Keep practicing.' }],
+  })
+  const gradeFeedback = (await request(gradeFeedbackPath, 200, teacherHeaders)).body
+  assert.equal(gradeFeedback.students.find(({ _id }) => _id === String(otherStudent._id)).studyFeedback.note, 'Keep practicing.')
+
+  const foundationLesson = await LessonPlan.create({
+    organizationId: organization._id, batchId: foundationA._id, createdBy: teacher._id,
+    date: '2026-12-30', startTime: '12:00', endTime: '13:00', title: 'Foundation lesson',
+    chapter: 'One', topic: 'Grammar', discussion: 'Details',
+  })
+  const doubtFields = {
+    organizationId: organization._id, teacherId: teacher._id, lessonPlanId: foundationLesson._id,
+    className: foundationA.name, lessonTitle: foundationLesson.title, topic: foundationLesson.topic,
+    lessonDate: foundationLesson.date, question: 'What is the answer?',
+  }
+  const doubt = await LessonDoubt.create({ ...doubtFields, studentId: joined.studentId, studentName: foundationStudent.name })
+  const legacyStudent = await Student.create({
+    organizationId: organization._id, status: 'DELETED', name: 'Legacy', nameKey: 'legacy', mobile: 'legacy', mobileEncrypted: 'unused',
+  })
+  await LessonDoubt.create({ ...doubtFields, studentId: legacyStudent._id, studentName: legacyStudent.name })
+
+  const firstDoubtsRead = await request(workspace + '/doubts?className=Foundation', 200, teacherHeaders)
+  assert.equal(firstDoubtsRead.headers.get('x-lms-cache-ttl'), '60000')
+  const cachedDoubtsRead = await request(workspace + '/doubts?className=Foundation', 200, teacherHeaders)
+  assert.deepEqual(cachedDoubtsRead.body, firstDoubtsRead.body)
+  const inbox = cachedDoubtsRead.body
+  assert.deepEqual(inbox.classes, ['Foundation'])
+  assert.deepEqual(inbox.items.map(({ _id, classLabel }) => [_id, classLabel]), [[String(doubt._id), 'Foundation']])
+  const deletedStudent = await Student.findById(joined.studentId).lean()
+  const deletedAccount = await User.findById(deletedStudent.userId).select('+tokenVersion')
+  await sessions.create(deletedAccount, organization)
+  assert.equal(await DeviceSession.countDocuments({ userId: deletedStudent.userId }), 1)
+  const deletedPayment = await FeePayment.create({
+    organizationId: organization._id, enrollmentId: joined.enrollments[0]._id,
+    billingMonth: '2026-01', collectionMonth: '2026-02', amountPaise: 1000, paidAt: new Date(), recordedBy: teacher._id,
+  })
+  const submittedFile = 'test/student-submission'
+  await HomeworkSubmission.create({
+    organizationId: organization._id, studentId: joined.studentId, homeworkId: assigned._id,
+    file: { publicId: submittedFile, format: 'pdf', name: 'submission.pdf', size: 10 },
+  })
+  const studentPath = `${workspace}/students/${joined.studentId}`
+  await request(studentPath + '/status', 200, teacherHeaders, 'PATCH', { status: 'BLOCKED' })
+  assert.equal((await Student.findById(joined.studentId)).status, 'BLOCKED')
+  await request(studentPath + '/status', 200, teacherHeaders, 'PATCH', { status: 'ACTIVE' })
+  assert.equal((await Student.findById(joined.studentId)).status, 'ACTIVE')
+  await request(`${workspace}/students/${joined.studentId}`, 200, teacherHeaders, 'DELETE')
+  assert.equal(await Student.findById(joined.studentId), null)
+  assert.equal(await User.findById(deletedStudent.userId), null)
+  assert.equal(await DeviceSession.countDocuments({ userId: deletedStudent.userId }), 0)
+  assert.equal(await FeePayment.findById(deletedPayment._id), null)
+  assert.equal(await Enrollment.countDocuments({ studentId: joined.studentId }), 0)
+  assert.equal(await HomeworkSubmission.countDocuments({ studentId: joined.studentId }), 0)
+  assert.ok(await OrganizationFileCleanup.exists({ publicId: submittedFile }))
+  assert.ok(await Student.exists({ _id: otherStudent._id }))
+  assert.equal(await LessonDoubt.countDocuments({ organizationId: organization._id, studentId: joined.studentId }), 0)
+  assert.deepEqual((await request(workspace + '/doubts?className=Foundation', 200, teacherHeaders)).body.items, [])
+
+  const singleRoomStudent = { name: 'Single Room', mobile: '9876543212', className: 'Foundation' }
+  await request(workspace + '/students', 404, teacherHeaders, 'POST', { ...singleRoomStudent, batchId: other._id })
+  const singleRoom = (await request(workspace + '/students', 201, teacherHeaders, 'POST', {
+    ...singleRoomStudent, batchId: foundationA._id,
+  })).body
+  assert.deepEqual(singleRoom.enrollments.map(({ batchId }) => batchId), [String(foundationA._id)])
+
+  const originalEnrollmentId = singleRoom.enrollments[0]._id
+  const editPath = `${workspace}/students/enrollments/${originalEnrollmentId}`
+  const loginBefore = await User.findOne({ role: 'STUDENT', name: singleRoomStudent.name }).select('+tokenVersion +passwordHash').lean()
+  const amendedStudent = { name: 'Updated Student', mobile: '9876543213', room: { className: 'Class 6', batchId: other._id } }
+  const edited = (await request(editPath, 200, teacherHeaders, 'PATCH', amendedStudent)).body
+  assert.notEqual(edited._id, originalEnrollmentId)
+  assert.equal(edited.batchId._id, String(other._id))
+  assert.equal(edited.studentId.name, amendedStudent.name)
+  assert.equal(edited.studentId.mobile, amendedStudent.mobile)
+  assert.ok((await Enrollment.findById(originalEnrollmentId)).billingEndedBefore)
+  const loginAfter = await User.findById(loginBefore._id).select('+tokenVersion +passwordHash').lean()
+  assert.notEqual(loginAfter.username, loginBefore.username)
+  assert.equal(loginAfter.tokenVersion, loginBefore.tokenVersion + 1)
+  assert.equal(loginAfter.passwordHash, loginBefore.passwordHash)
 })

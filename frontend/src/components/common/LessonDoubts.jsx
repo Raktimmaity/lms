@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react'
-import { CalendarDays, Check, Clock3, Ellipsis, GraduationCap, MessageCircleQuestionMark, Pencil, RefreshCw, Reply, Trash2, UserRound } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, Clock3, Ellipsis, GraduationCap, MessageCircleQuestionMark, Pencil, RefreshCw, Reply, Trash2, UserRound } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Field } from '../admin/fields.jsx'
 import { Action, Pagination, Panel, Resource } from '../admin/ui.jsx'
@@ -156,17 +156,17 @@ function DoubtCard({ doubt, path, teacher, organizationLogo, onChanged, onDelete
     }
   }
 
-  return <Panel className="space-y-4">
-    <div className="flex items-start gap-3">
+  const Container = teacher ? 'div' : Panel
+  return <Container className={teacher ? 'space-y-3 border-t border-border px-4 pt-3 pb-4' : 'space-y-4'}>
+    {!teacher && <div className="flex items-start gap-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-800">
         <MessageCircleQuestionMark size={21} aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
         <h3 className="text-base leading-snug font-bold wrap-anywhere">{doubt.topic}</h3>
         <p className="mt-1 text-sm leading-snug text-secondary wrap-anywhere">{doubt.lessonTitle}</p>
-        {teacher && <p className="mt-1 text-sm font-semibold wrap-anywhere">{doubt.studentName}</p>}
       </div>
-      {!teacher && <details ref={menu} className="relative shrink-0" onBlur={(event) => {
+      <details ref={menu} className="relative shrink-0" onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
       }} onKeyDown={(event) => {
         if (event.key === 'Escape' && menu.current.open) closeMenu()
@@ -188,9 +188,9 @@ function DoubtCard({ doubt, path, teacher, organizationLogo, onChanged, onDelete
             <Trash2 size={16} aria-hidden="true" /> Delete
           </button>
         </div>
-      </details>}
-    </div>
-    <div className="flex flex-wrap items-center gap-2 text-xs">
+      </details>
+    </div>}
+    {!teacher && <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="rounded-lg bg-background px-2 py-1 font-semibold wrap-anywhere">{doubt.className}</span>
       <span className="inline-flex items-center gap-1.5 text-secondary">
         <CalendarDays size={14} aria-hidden="true" /> <LessonDate value={doubt.lessonDate} />
@@ -199,7 +199,11 @@ function DoubtCard({ doubt, path, teacher, organizationLogo, onChanged, onDelete
         ? 'bg-emerald-700 text-white' : 'bg-amber-600 text-white'}`}>
         <ReplyStatusIcon size={13} aria-hidden="true" /> {doubt.reply ? 'Replied' : 'Awaiting reply'}
       </span>
-    </div>
+    </div>}
+    {teacher && <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
+      <span className="font-semibold wrap-anywhere">{doubt.lessonTitle}</span>
+      <span className="inline-flex items-center gap-1"><CalendarDays size={14} aria-hidden="true" /><LessonDate value={doubt.lessonDate} /></span>
+    </p>}
     {draft === null || doubt.reply ? <div className={teacher ? '' : 'flex items-start gap-2.5'}>
       {!teacher && <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-violet-100 text-xs font-bold text-violet-800">
         {initials || <UserRound size={16} />}
@@ -238,13 +242,77 @@ function DoubtCard({ doubt, path, teacher, organizationLogo, onChanged, onDelete
         <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">{doubt.reply}</p>
       </div>
     </div> : teacher && <ReplyForm path={`${endpoint}/reply`} onSent={onChanged} />}
-  </Panel>
+  </Container>
+}
+
+function TeacherDoubtInbox({ path, doubts }) {
+  const [openDoubt, setOpenDoubt] = useState(null)
+  const classes = doubts.data?.classes ?? doubts.previousData?.classes ?? []
+  const activeClass = doubts.filters.className ?? ''
+  const items = doubts.data?.items ?? []
+  const expandedId = openDoubt ?? (activeClass && doubts.data?.total === 1 ? items[0]?._id : null)
+
+  function filterClass(value) {
+    setOpenDoubt(null)
+    if (value !== activeClass) doubts.setFilter('className', value)
+  }
+
+  return <section aria-labelledby="teacher-doubts-heading" className="space-y-3 pt-2">
+    <header className="flex items-center justify-between gap-3">
+      <h2 id="teacher-doubts-heading" className="text-lg font-bold">Inbox</h2>
+      <Action quiet onClick={doubts.retry} disabled={doubts.loading} aria-label="Refresh doubts" aria-busy={doubts.loading}>
+        <RefreshCw size={18} aria-hidden="true" className={doubts.loading ? 'motion-safe:animate-spin' : undefined} />
+      </Action>
+    </header>
+    {classes.length > 0 && <div role="group" aria-label="Filter doubts by class"
+      className="flex gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {['', ...classes].map((label) => <button key={label} type="button" aria-pressed={activeClass === label}
+        onClick={() => filterClass(label)}
+        className="min-h-9 shrink-0 rounded-full border border-border bg-surface px-3 text-xs font-semibold whitespace-nowrap text-secondary hover:bg-primary-light focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-primary-dark aria-pressed:bg-primary-dark aria-pressed:text-white">
+        {label || 'All classes'}
+      </button>)}
+    </div>}
+    <Resource resource={doubts}>
+      {doubts.data && (items.length > 0 ? <ul className="space-y-2.5">
+        {items.map((doubt) => {
+          const open = expandedId === doubt._id
+          const detailsId = `teacher-doubt-${doubt._id}`
+          const StatusIcon = doubt.reply ? Check : Clock3
+          return <li key={doubt._id} className="rounded-2xl border border-border bg-surface shadow-sm">
+            <button type="button" aria-expanded={open} aria-controls={detailsId}
+              onClick={() => setOpenDoubt(open ? '' : doubt._id)}
+              className="flex w-full cursor-pointer items-start gap-3 rounded-2xl px-4 py-3 text-left hover:bg-primary-light focus-visible:outline-2 focus-visible:outline-primary">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-light text-primary-dark">
+                <MessageCircleQuestionMark size={20} aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1 space-y-1.5">
+                <span className="block text-sm font-bold wrap-anywhere">{doubt.topic}</span>
+                <span className="block text-xs text-secondary wrap-anywhere">{doubt.studentName} · {doubt.classLabel}</span>
+                {!open && <span className="line-clamp-2 text-sm text-heading wrap-anywhere">{doubt.question}</span>}
+                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold
+                  ${doubt.reply ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>
+                  <StatusIcon size={13} aria-hidden="true" /> {doubt.reply ? 'Replied' : 'Awaiting reply'}
+                </span>
+              </span>
+              <ChevronDown size={18} className={`mt-1 shrink-0 text-secondary ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </button>
+            <div id={detailsId} hidden={!open}>
+              {open && <DoubtCard teacher doubt={doubt} path={path} onChanged={doubts.retry} />}
+            </div>
+          </li>
+        })}
+      </ul> : <Panel><p className="text-sm text-secondary">{activeClass ? 'No doubts for this class.' : 'No student doubts yet.'}</p></Panel>)}
+      <Pagination list={doubts} />
+    </Resource>
+  </section>
 }
 
 export default function LessonDoubts({ path, doubts, teacher = false, organizationLogo, onAsk }) {
+  if (teacher) return <TeacherDoubtInbox path={path} doubts={doubts} />
+
   return <section aria-labelledby="lesson-doubts-heading" className="space-y-3 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="lesson-doubts-heading" className="text-base font-bold">{teacher ? 'Inbox' : 'My doubts'}</h2>
+        <h2 id="lesson-doubts-heading" className="text-base font-bold">My doubts</h2>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           <Action quiet onClick={doubts.retry} disabled={doubts.loading}
             aria-label={doubts.loading ? 'Refreshing doubts' : 'Refresh doubts'} aria-busy={doubts.loading}>
@@ -256,13 +324,12 @@ export default function LessonDoubts({ path, doubts, teacher = false, organizati
       <Resource resource={doubts}>
         {doubts.data && (doubts.data.items.length ? <ul className="space-y-3">
           {doubts.data.items.map((doubt) => <li key={doubt._id}>
-            <DoubtCard doubt={doubt} path={path} teacher={teacher} organizationLogo={organizationLogo} onChanged={doubts.retry} onDeleted={() => {
+            <DoubtCard doubt={doubt} path={path} organizationLogo={organizationLogo} onChanged={doubts.retry} onDeleted={() => {
               if (doubts.page > 1 && doubts.data.items.length === 1) doubts.setPage(doubts.page - 1)
               else doubts.retry()
             }} />
           </li>)}
-        </ul> : teacher ? <Panel><p className="text-sm text-secondary">No student doubts yet.</p></Panel>
-          : <Panel className="grid min-h-72 w-full place-items-center text-center">
+        </ul> : <Panel className="grid min-h-72 w-full place-items-center text-center">
             <div className="grid justify-items-center gap-4">
               <span className="grid size-20 place-items-center rounded-full bg-violet-100 text-violet-700 motion-safe:animate-bounce [animation-iteration-count:2]">
                 <MessageCircleQuestionMark size={36} aria-hidden="true" />

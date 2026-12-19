@@ -172,7 +172,7 @@ function Submission({ item, number, path, onReviewed, isClassTest }) {
 
 export default function TeacherHomeworkReview({ assignment, path }) {
   const [page, setPage] = useState(1)
-  const submissions = useResource(`${path}/submissions?page=${page}`)
+  const submissions = useResource(`${path}/submissions?page=${page}`, { revalidate: true })
   return <>
     {assignment.attachments?.length > 0 && <Panel>
       <HomeworkAttachments files={assignment.attachments} endpoint={`${path}/attachments`} />

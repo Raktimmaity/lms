@@ -80,7 +80,12 @@ export function registeredBatchActor(organizationId, studentId, enrollments, act
 
 export async function classStudentIds(organizationId, batchId, session = null) {
   const batch = await Batch.findOne({ organizationId, _id: batchId, status: 'ACTIVE' }).select(batchAccessFields).session(session).lean()
-  if (!batch || batchCategory(batch) === 'private') return []
+  return (await classStudents(batch, session)).map(({ _id }) => _id)
+}
+
+export async function classStudents(batch, session = null, fields = '_id') {
+  if (!batch || batch.status !== 'ACTIVE' || batchCategory(batch) === 'private') return []
+  const { organizationId } = batch
 
   const special = batchCategory(batch) === 'special'
   const batches = special ? await Batch.find({
@@ -101,10 +106,10 @@ export async function classStudentIds(organizationId, batchId, session = null) {
       : { _id: { $in: [...byStudent.keys()] } }
   const students = await Student.find({
     organizationId, status: 'ACTIVE', userId: { $ne: null }, ...candidates,
-  }).select('_id').session(session).lean()
+  }).select(fields).session(session).lean()
   return students.filter(({ _id }) => canAccessBatch(
     registeredBatchActor(organizationId, _id, byStudent.get(String(_id)) ?? [], batches), batch,
-  )).map(({ _id }) => _id)
+  ))
 }
 
 export async function attachBatchParticipantCounts(batches) {

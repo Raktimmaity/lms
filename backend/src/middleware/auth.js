@@ -96,7 +96,9 @@ export function sessionTools(env) {
       if (user.role !== 'SUPER_ADMIN') {
         const organization = record.organizationId && await Organization.findOne({
           _id: record.organizationId, status: 'ACTIVE',
-        }).select('organizationCode teacherAccountId')
+        }).select(user.role === 'TEACHER'
+          ? 'organizationCode teacherAccountId hiddenBuiltInClassTypes builtInLabels'
+          : 'organizationCode teacherAccountId')
         if (!(await canSignInToOrganization(user, organization))) {
           throw unavailable('Your organization session is unavailable. Sign in again using its login link.')
         }
@@ -137,12 +139,4 @@ export function authorize(role) {
     if (req.user.role !== role) throw new ApiError(403, 'You do not have permission to access this resource.')
     next()
   }
-}
-
-export async function requireOrganizationAccess(user, organizationId) {
-  const organization = await Organization.findOne({ _id: organizationId, status: 'ACTIVE' })
-  if (!organization || !(await Membership.exists({ userId: user._id, organizationId, status: 'ACTIVE' }))) {
-    throw new ApiError(403, 'This organization is unavailable to your account.')
-  }
-  return organization
 }

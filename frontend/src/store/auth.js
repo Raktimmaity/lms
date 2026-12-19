@@ -15,13 +15,19 @@ const auth = createSlice({
   initialState: { user: null, csrfToken: null, organizationCode: rememberedOrganization(), status: 'loading' },
   reducers: {
     setSession: (_state, { payload }) => ({ ...payload, organizationCode: payload.organizationCode ?? null, status: 'ready' }),
+    updateTeacherProfile: (state, { payload }) => {
+      if (state.user?._id === payload._id && state.user?.role === 'TEACHER') {
+        state.user.name = payload.name
+        state.user.email = payload.email
+      }
+    },
     clearSession: (state) => ({ ...state, user: null, csrfToken: null, status: 'ready' }),
     sessionFailed: (state) => ({ ...state, user: null, csrfToken: null, status: 'error' }),
     sessionLoading: (state) => ({ ...state, user: null, csrfToken: null, status: 'loading' }),
   },
 })
 
-export const { setSession, clearSession, sessionFailed, sessionLoading } = auth.actions
+export const { setSession, updateTeacherProfile, clearSession, sessionFailed, sessionLoading } = auth.actions
 export const store = configureStore({ reducer: { auth: auth.reducer }, devTools: import.meta.env.DEV })
 
 let lastOrganization = store.getState().auth.organizationCode

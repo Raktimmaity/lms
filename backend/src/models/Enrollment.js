@@ -17,5 +17,6 @@ const schema = new mongoose.Schema({
 
 schema.index({ organizationId: 1, studentId: 1, batchId: 1 }, { unique: true })
 schema.index({ organizationId: 1, batchId: 1 })
+schema.index({ organizationId: 1, billingEndedBefore: 1, createdAt: -1, _id: -1 })
 
 export default mongoose.model('Enrollment', schema)

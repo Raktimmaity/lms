@@ -16,13 +16,18 @@ export async function lockOrganization(id, session) {
   return organization
 }
 
-export async function lockWorkspace(organizationId, userId, session) {
+export async function lockWorkspaceOrganization(organizationId, userId, session) {
   const organization = await lockOrganization(organizationId, session)
   const membership = await Membership.exists({ organizationId, userId, status: 'ACTIVE' }).session(session)
   if (organization.status !== 'ACTIVE' || !membership ||
     (organization.teacherAccountId && !organization.teacherAccountId.equals(userId))) {
     throw new ApiError(403, 'This organization is unavailable to your account.')
   }
+  return organization
+}
+
+export async function lockWorkspace(organizationId, userId, session) {
+  const organization = await lockWorkspaceOrganization(organizationId, userId, session)
   return organization._id
 }
 

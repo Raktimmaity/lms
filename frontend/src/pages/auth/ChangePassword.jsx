@@ -18,37 +18,41 @@ const schema = z.object({
   confirm: z.string(),
 }).refine((value) => value.newPassword === value.confirm, { path: ['confirm'], message: 'Passwords must match.' })
 
-export default function ChangePassword() {
+export function ChangePasswordForm({ onSaved }) {
   const dispatch = useDispatch()
-  const navigate = useNavigate()
-  const { user, organizationCode } = useSelector((state) => state.auth)
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(schema) })
-
-  if (!user) return <Navigate to={homeFor(user, organizationCode)} replace />
 
   async function save({ currentPassword, newPassword }) {
     try {
       const session = await request('/auth/change-password', { method: 'patch', data: { currentPassword, newPassword } })
       dispatch(setSession(session))
       toast.success('Password updated.')
-      navigate(homeFor(session.user), { replace: true })
+      onSaved(session.user)
     } catch (error) {
       setError('root', { message: error.message })
     }
   }
+
+  return <form onSubmit={handleSubmit(save)} className="space-y-5" noValidate>
+    <PasswordField {...register('currentPassword')} id="current-password" label="Current password" error={errors.currentPassword?.message} />
+    <PasswordField {...register('newPassword')} id="new-password" label="New password" autoComplete="new-password" error={errors.newPassword?.message} />
+    <PasswordField {...register('confirm')} id="confirm-password" label="Confirm password" autoComplete="new-password" error={errors.confirm?.message} />
+    {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
+    <PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save password</PrimaryButton>
+  </form>
+}
+
+export default function ChangePassword() {
+  const navigate = useNavigate()
+  const { user, organizationCode } = useSelector((state) => state.auth)
+  if (!user) return <Navigate to={homeFor(user, organizationCode)} replace />
 
   return (
     <AuthLayout>
       <section className="w-full max-w-[440px] rounded-3xl bg-white p-6 shadow-xl sm:p-8">
         <h1 className="text-2xl font-bold">Change password</h1>
         {user.mustChangePassword && <p className="mt-2 text-sm text-secondary">Choose a new password to continue.</p>}
-        <form onSubmit={handleSubmit(save)} className="mt-6 space-y-5" noValidate>
-          <PasswordField {...register('currentPassword')} id="current-password" label="Current password" error={errors.currentPassword?.message} />
-          <PasswordField {...register('newPassword')} id="new-password" label="New password" autoComplete="new-password" error={errors.newPassword?.message} />
-          <PasswordField {...register('confirm')} id="confirm-password" label="Confirm password" autoComplete="new-password" error={errors.confirm?.message} />
-          {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-          <PrimaryButton type="submit" loading={isSubmitting} loadingLabel="Saving…">Save password</PrimaryButton>
-        </form>
+        <div className="mt-6"><ChangePasswordForm onSaved={(updated) => navigate(homeFor(updated), { replace: true })} /></div>
         <div className="mt-2 text-center">
           {user.mustChangePassword
             ? <button type="button" className="min-h-11 text-sm font-semibold text-primary-dark" onClick={() => signOut().catch((error) => toast.error(error.message))}>Sign out</button>

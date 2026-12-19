@@ -9,7 +9,7 @@ const api = axios.create({
 
 const reads = new Map()
 const pendingReads = new Map()
-const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|grades|batches\/(?:access-options|[a-f\d]{24}(?:\/(?:lesson-plans|invitation))?)))?)(?:\?|$)/i
+const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|class-options|grades|students|doubts|study-feedback(?:\/classes)?|homework(?:\/(?:classes|[a-f\d]{24}\/submissions))?|batches\/(?:access-options|[a-f\d]{24}(?:\/(?:lesson-plans|invitation|study-feedback))?)))?)(?:\?|$)/i
 const maxReads = 128
 const dailyWordPath = '/student/word-of-the-day'
 const fileReads = new Map()
@@ -137,9 +137,9 @@ function waitForRead(pending, signal) {
 }
 
 export async function request(path, options = {}) {
-  const { refresh, ...config } = options
+  const { refresh, revalidate, ...config } = options
   const cacheable = session && (config.method ?? 'get').toLowerCase() === 'get' && !config.params && !config.headers && !config.responseType
-  const cached = cacheable && !refresh && !config.signal?.aborted ? readCachedRequest(path) : null
+  const cached = cacheable && !refresh && !revalidate && !config.signal?.aborted ? readCachedRequest(path) : null
   if (cached) return cached.data
 
   if (cacheable && sharedReadPath.test(path) && Object.keys(config).every((key) => key === 'signal' || key === 'method')) {

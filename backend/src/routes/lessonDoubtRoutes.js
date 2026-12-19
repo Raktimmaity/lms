@@ -3,9 +3,10 @@ import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import LessonDoubt from '../models/LessonDoubt.js'
 import LessonPlan from '../models/LessonPlan.js'
+import Student from '../models/Student.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
-import { lockWorkspace, transaction } from '../utils/management.js'
+import { lockOrganization, lockWorkspace, transaction } from '../utils/management.js'
 import { recordStudentNotification } from '../utils/studentNotifications.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
 import { objectId, paginate, paging, parse } from '../utils/validation.js'
@@ -48,15 +49,23 @@ studentDoubtRoutes.get('/doubts', async (req, res) => {
 studentDoubtRoutes.post('/doubts', async (req, res) => {
   const { organizationId, student, classes } = req.studentContext
   const { lessonPlanId, question } = parse(questionBody, req.body)
-  const plan = await LessonPlan.findOne({ _id: lessonPlanId, organizationId, batchId: { $in: classes.map(({ _id }) => _id) } })
-    .select('batchId title topic date createdBy').lean()
-  if (!plan) throw new ApiError(404, 'Choose a lesson plan from one of your classes.')
+  const doubt = await transaction(async (session) => {
+    await lockOrganization(organizationId, session)
+    if (!(await Student.exists({ _id: student._id, organizationId, status: 'ACTIVE' }).session(session))) {
+      throw new ApiError(403, 'This student account is no longer active.')
+    }
+    const plan = await LessonPlan.findOne({ _id: lessonPlanId, organizationId, batchId: { $in: classes.map(({ _id }) => _id) } })
+      .select('batchId title topic date createdBy').session(session).lean()
+    if (!plan) throw new ApiError(404, 'Choose a lesson plan from one of your classes.')
 
-  const batch = await Batch.findOne({ _id: plan.batchId, organizationId, status: 'ACTIVE' }).select('name teacherId').lean()
-  if (!batch) throw new ApiError(404, 'This class is no longer available.')
-  const doubt = await LessonDoubt.create({
-    organizationId, studentId: student._id, teacherId: batch.teacherId ?? plan.createdBy, lessonPlanId: plan._id,
-    studentName: student.name, className: batch.name, lessonTitle: plan.title, topic: plan.topic, lessonDate: plan.date, question,
+    const batch = await Batch.findOne({ _id: plan.batchId, organizationId, status: 'ACTIVE' })
+      .select('name teacherId').session(session).lean()
+    if (!batch) throw new ApiError(404, 'This class is no longer available.')
+    const [created] = await LessonDoubt.create([{
+      organizationId, studentId: student._id, teacherId: batch.teacherId ?? plan.createdBy, lessonPlanId: plan._id,
+      studentName: student.name, className: batch.name, lessonTitle: plan.title, topic: plan.topic, lessonDate: plan.date, question,
+    }], { session })
+    return created
   })
   res.status(201).json(new ApiResponse('Doubt sent', { _id: doubt._id }))
 })
@@ -84,9 +93,44 @@ studentDoubtRoutes.delete('/doubts/:id', async (req, res) => {
 })
 
 teacherDoubtRoutes.get('/doubts', async (req, res) => {
-  const page = parse(pageQuery, req.query)
-  const doubts = await paginate(LessonDoubt, { organizationId: req.organizationId, teacherId: req.user._id }, page, cardFields)
-  res.json(new ApiResponse('Student doubts retrieved', doubts))
+  const { page, limit, className } = parse(pageQuery.extend({ className: z.string().trim().min(1).max(120).optional() }), req.query)
+  const organizationId = req.organizationId
+  const byClass = className ? [{ $match: { classLabel: className } }] : []
+  const [result] = await LessonDoubt.aggregate([
+    { $match: { organizationId, teacherId: req.user._id } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $lookup: {
+      from: Student.collection.name, localField: 'studentId', foreignField: '_id', as: 'student',
+      pipeline: [{ $match: { organizationId, status: { $ne: 'DELETED' } } }, { $project: { _id: 1 } }],
+    } },
+    { $match: { 'student.0': { $exists: true } } },
+    { $lookup: {
+      from: LessonPlan.collection.name, localField: 'lessonPlanId', foreignField: '_id', as: 'lesson',
+      pipeline: [{ $match: { organizationId } }, { $project: { batchId: 1 } }],
+    } },
+    { $lookup: {
+      from: Batch.collection.name, localField: 'lesson.batchId', foreignField: '_id', as: 'room',
+      pipeline: [{ $match: { organizationId } }, { $project: { className: 1 } }],
+    } },
+    { $set: {
+      classLabel: { $let: {
+        vars: { grade: { $ifNull: [{ $arrayElemAt: ['$room.className', 0] }, ''] } },
+        in: { $cond: [{ $ne: ['$$grade', ''] }, '$$grade', '$className'] },
+      } },
+    } },
+    { $facet: {
+      items: [
+        ...byClass, { $skip: (page - 1) * limit }, { $limit: limit },
+        { $project: Object.fromEntries([...cardFields.split(' '), 'classLabel'].map((field) => [field, 1])) },
+      ],
+      total: [...byClass, { $count: 'value' }],
+      classes: [{ $group: { _id: '$classLabel' } }, { $sort: { _id: 1 } }],
+    } },
+  ])
+  res.json(new ApiResponse('Student doubts retrieved', {
+    items: result.items, total: result.total[0]?.value ?? 0, page, limit,
+    classes: result.classes.map(({ _id }) => _id),
+  }))
 })
 
 teacherDoubtRoutes.patch('/doubts/:id/reply', async (req, res) => {
@@ -100,6 +144,9 @@ teacherDoubtRoutes.patch('/doubts/:id/reply', async (req, res) => {
     }).select('studentId topic').lean()
     if (!doubt) {
       if (await LessonDoubt.exists(filter).session(session)) throw new ApiError(409, 'A reply has already been sent for this doubt.')
+      throw new ApiError(404, 'Doubt not found.')
+    }
+    if (!(await Student.exists({ _id: doubt.studentId, organizationId, status: { $ne: 'DELETED' } }).session(session))) {
       throw new ApiError(404, 'Doubt not found.')
     }
     await recordStudentNotification({

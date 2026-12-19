@@ -16,7 +16,7 @@ function readCachedCatalog(path) {
   }
 }
 
-export function useResource(path) {
+export function useResource(path, { revalidate = false } = {}) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState(null)
   const reload = useRef(null)
@@ -26,7 +26,7 @@ export function useResource(path) {
     const controller = new AbortController()
     const refresh = reload.current === path
     reload.current = null
-    request(path, { signal: controller.signal, refresh }).then(
+    request(path, { signal: controller.signal, refresh, revalidate }).then(
       (data) => {
         if (!controller.signal.aborted) setResult({ path, revision, data })
       },
@@ -35,11 +35,15 @@ export function useResource(path) {
       },
     )
     return () => controller.abort()
-  }, [path, revision])
+  }, [path, revision, revalidate])
 
   const current = result && result.path === path && result.revision === revision ? result : readCachedRequest(path)
   return {
-    data: current?.data, error: current?.error, loading: Boolean(path && !current),
+    data: current?.data, previousData: result?.data, error: current?.error, loading: Boolean(path && !current),
+    updateData(update) {
+      if (current?.data === undefined) return
+      setResult({ path, revision, data: update(current.data) })
+    },
     retry() {
       clearCachedRequest(path)
       reload.current = path
@@ -48,7 +52,7 @@ export function useResource(path) {
   }
 }
 
-export function useCatalog(path) {
+export function useCatalog(path, { revalidate = false } = {}) {
   const [result, setResult] = useState(null)
   const [revision, setRevision] = useState(0)
   const reload = useRef(null)
@@ -60,7 +64,7 @@ export function useCatalog(path) {
     async function load() {
       const items = []
       for (let page = 1; !controller.signal.aborted; page++) {
-        const response = await request(catalogPage(path, page), { signal: controller.signal, refresh })
+        const response = await request(catalogPage(path, page), { signal: controller.signal, refresh, revalidate })
         items.push(...response.items)
         if (page * response.limit >= response.total) break
       }
@@ -70,7 +74,7 @@ export function useCatalog(path) {
       if (!controller.signal.aborted) setResult({ path, revision, error })
     })
     return () => controller.abort()
-  }, [path, revision])
+  }, [path, revision, revalidate])
   const current = result && result.path === path && result.revision === revision ? result : null
   const cached = current ? undefined : readCachedCatalog(path)
   return {
@@ -83,14 +87,14 @@ export function useCatalog(path) {
   }
 }
 
-export function useList(path, initial = {}) {
+export function useList(path, initial = {}, options) {
   const [filters, setFilters] = useState(initial)
   const [page, setPage] = useState(1)
   const query = new URLSearchParams({ page })
   for (const [key, value] of Object.entries(filters)) {
     if (value) query.set(key, value)
   }
-  const resource = useResource(path ? `${path}?${query}` : null)
+  const resource = useResource(path ? `${path}?${query}` : null, options)
   return {
     ...resource, page, setPage, filters,
     setFilter(key, value) {

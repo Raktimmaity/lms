@@ -93,14 +93,16 @@ async function findLesson(organizationId, batchId, lessonPlanId, session = null)
 router.get('/homework/classes', async (req, res) => {
   const { kind, ...page } = parse(assignmentPageQuery, req.query)
   const organizationId = req.organizationId
-  const results = await paginate(Batch, { organizationId }, page, 'name status')
+  const results = await paginate(Batch, { organizationId, batchType: { $ne: 'private' } }, page, 'name className type batchType status')
   const counts = results.items.length ? await Homework.aggregate([
     { $match: { organizationId, batchId: { $in: results.items.map(({ _id }) => _id) }, deletedAt: null, ...assignmentType(kind) } },
     { $group: { _id: '$batchId', count: { $sum: 1 } } },
   ]) : []
   const byClass = new Map(counts.map(({ _id, count }) => [String(_id), count]))
   res.json(new ApiResponse('Homework classes retrieved', {
-    ...results, items: results.items.map((batch) => ({ ...batch, activeHomework: byClass.get(String(batch._id)) ?? 0 })),
+    ...results, items: results.items.map((batch) => ({
+      ...batch, activeHomework: byClass.get(String(batch._id)) ?? 0,
+    })),
   }))
 })
 

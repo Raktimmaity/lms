@@ -4,28 +4,38 @@ import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import Enrollment from '../models/Enrollment.js'
 import FeePayment from '../models/FeePayment.js'
+import Membership from '../models/OrganizationMembership.js'
 import Student, { studyFeedbackStatuses } from '../models/Student.js'
 import User from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import { deleteStudent } from '../utils/deleteStudent.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
 import { accountUsername, decryptPhone, phoneHash, protectMobile, protectUsername } from '../utils/phoneProtection.js'
 import { recordStudentNotification } from '../utils/studentNotifications.js'
-import { batchCategoryFilter } from '../utils/batchAccess.js'
-import { classStudentIds } from '../utils/studentWorkspace.js'
+import { batchAccessFields, batchCategoryFilter, classStudents } from '../utils/batchAccess.js'
 import { literalSearch, mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
-const studentSchema = z.strictObject({ name, mobile, batchId: objectId })
+const studentSchema = z.union([
+  z.strictObject({ name, mobile, className: z.string().trim().min(1).max(80), batchId: objectId.optional() }),
+  z.strictObject({ name, mobile, batchId: objectId }),
+])
+const studentEditSchema = z.strictObject({
+  name,
+  mobile,
+  room: z.strictObject({ className: z.string().trim().min(1).max(80), batchId: objectId }).optional(),
+})
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
 const studentQuery = pageQuery.extend({
-  archived: z.enum(['true', 'false']).default('false'),
   search: paging.search,
   batchId: objectId.optional(),
+  className: z.string().trim().min(1).max(80).optional(),
   enrollmentId: objectId.optional(),
   feeStatus: z.enum(['pending', 'paid', 'current', 'no-fee']).optional(),
 })
+const feedbackClassQuery = z.strictObject({ className: z.string().trim().min(1).max(80) })
 const paymentSchema = z.strictObject({ billingMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) })
 const feedbackSchema = z.strictObject({
   status: z.enum(studyFeedbackStatuses).nullable().optional(),
@@ -37,17 +47,33 @@ const classFeedbackSchema = z.strictObject({
 })
 const temporaryPassword = 'nopass'
 
+async function assertStudentPhoneAvailable(loginId, phone, userId, session) {
+  if (await User.exists({
+    ...(userId && { _id: { $ne: userId } }),
+    $or: [{ username: accountUsername(loginId) }, { mobile: phone }],
+  }).session(session)) {
+    throw new ApiError(409, 'This phone number is already used by another account. Enter a unique student phone number.')
+  }
+}
+
+function startRoomEnrollment({ assignment, batch, previous, firstBillingMonth }) {
+  if (!previous) return new Enrollment({
+    ...assignment, batchId: batch._id, batchName: batch.name,
+    monthlyFee: toPaise(batch.monthlyFee ?? 0) / 100, firstBillingMonth,
+  })
+  if (previous.billingEndedBefore < firstBillingMonth) {
+    previous.billingGaps.push({ from: previous.billingEndedBefore, before: firstBillingMonth })
+  }
+  previous.billingEndedBefore = undefined
+  return previous
+}
+
 async function createStudentLogin(student, passwordHash, session) {
   const loginId = decryptPhone(student.mobileEncrypted)
   const linkedUser = student.userId
     ? await User.findOne({ _id: student.userId, role: 'STUDENT' }).select('+tokenVersion').session(session)
     : null
-  if (await User.exists({
-    ...(linkedUser && { _id: { $ne: linkedUser._id } }),
-    $or: [{ username: accountUsername(loginId) }, { mobile: student.mobile }],
-  }).session(session)) {
-    throw new ApiError(409, 'This phone number is already used by another account. Enter a unique student phone number.')
-  }
+  await assertStudentPhoneAvailable(loginId, student.mobile, linkedUser?._id, session)
   const credentials = {
     name: student.name, ...protectUsername(loginId), mobile: student.mobile, mobileEncrypted: student.mobileEncrypted, passwordHash,
     status: 'ACTIVE', mustChangePassword: true,
@@ -67,18 +93,23 @@ async function createStudentLogin(student, passwordHash, session) {
 router.get('/class-options', async (req, res) => {
   const { regularOnly, ...page } = parse(pageQuery.extend({ regularOnly: z.literal('true').optional() }), req.query)
   const category = regularOnly ? batchCategoryFilter('regular') : { batchType: { $ne: 'private' } }
-  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE', ...category }, page, 'name className batchCode monthlyFee status schedule')
+  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE', ...category }, page, 'name className batchCode monthlyFee status schedule type batchType')
   res.json(new ApiResponse('Active classes retrieved', classes))
 })
 
 router.get('/students', async (req, res) => {
-  const { archived, search, batchId, enrollmentId, feeStatus, page, limit } = parse(studentQuery, req.query)
+  const { search, batchId, className, enrollmentId, feeStatus, page, limit } = parse(studentQuery, req.query)
   const currentMonth = billingMonth()
   const filter = {
     organizationId: req.organizationId,
-    billingEndedBefore: archived === 'true' ? { $ne: null } : null,
+    billingEndedBefore: null,
     ...(batchId && { batchId }),
     ...(enrollmentId && { _id: enrollmentId }),
+  }
+  if (className) {
+    filter.batchId = { $in: await Batch.distinct('_id', {
+      organizationId: req.organizationId, className, ...(batchId && { _id: batchId }),
+    }) }
   }
   if (search) {
     const pattern = literalSearch(search)
@@ -91,11 +122,19 @@ router.get('/students', async (req, res) => {
   const enrollments = feeStatus
     ? { items: await Enrollment.find(filter).sort({ createdAt: -1, _id: -1 }).lean() }
     : await paginate(Enrollment, filter, { page, limit })
-  const payments = await FeePayment.find({
-    organizationId: req.organizationId,
-    enrollmentId: { $in: enrollments.items.map(({ _id }) => _id) },
-    billingMonth: { $lt: currentMonth },
-  }).select('enrollmentId billingMonth').lean()
+  const populateRoster = (items) => Enrollment.populate(items, [
+    { path: 'studentId', match: { organizationId: req.organizationId }, select: enrollmentId
+      ? 'name mobileEncrypted userId status studyFeedback' : 'name mobileEncrypted userId status', options: { lean: true } },
+    { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name className batchCode status' },
+  ])
+  const [payments] = await Promise.all([
+    FeePayment.find({
+      organizationId: req.organizationId,
+      enrollmentId: { $in: enrollments.items.map(({ _id }) => _id) },
+      billingMonth: { $lt: currentMonth },
+    }).select('enrollmentId billingMonth').lean(),
+    feeStatus ? undefined : populateRoster(enrollments.items),
+  ])
   const paidMonthsByEnrollment = new Map()
   for (const { enrollmentId, billingMonth } of payments) {
     const id = String(enrollmentId)
@@ -116,11 +155,7 @@ router.get('/students', async (req, res) => {
     total = items.length
     items = items.slice((page - 1) * limit, page * limit)
   }
-  await Enrollment.populate(items, [
-    { path: 'studentId', match: { organizationId: req.organizationId }, select: enrollmentId
-      ? 'name mobileEncrypted userId status studyFeedback' : 'name mobileEncrypted userId status', options: { lean: true } },
-    { path: 'batchId', match: { organizationId: req.organizationId }, select: 'name batchCode status' },
-  ])
+  if (feeStatus) await populateRoster(items)
   for (const item of items) {
     if (!item.studentId) continue
     const { mobileEncrypted, ...student } = item.studentId
@@ -133,12 +168,23 @@ router.post('/students', async (req, res) => {
   const values = parse(studentSchema, req.body)
   const studentName = values.name.replace(/\s+/gu, ' ')
   const firstBillingMonth = billingMonth()
-  const passwordHash = await bcrypt.hash(temporaryPassword, 12)
+  let passwordHash
 
   const result = await transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
-    const batch = await Batch.findOne({ _id: values.batchId, organizationId, status: 'ACTIVE', ...batchCategoryFilter('regular') }).session(session)
-    if (!batch) throw new ApiError(404, 'Select an active class in this organization.')
+    if (values.className && !(await Membership.exists({
+      organizationId, userId: req.user._id, status: 'ACTIVE', grades: values.className,
+    }).session(session))) {
+      throw new ApiError(400, 'Select a class from the classes you teach.')
+    }
+
+    const batches = await Batch.find({
+      organizationId, status: 'ACTIVE', ...batchCategoryFilter('regular'),
+      ...(values.className && { className: values.className }),
+      ...(values.batchId && { _id: values.batchId }),
+    }).select('name monthlyFee maxStudents').session(session).lean()
+    if (!batches.length) throw new ApiError(404, values.batchId
+      ? 'The selected room is unavailable for this class.' : 'There are no active regular rooms for this class.')
 
     const { mobile, mobileEncrypted } = protectMobile(values.mobile)
     const identity = { organizationId, nameKey: studentName.normalize('NFKC').toLowerCase(), mobile }
@@ -149,34 +195,119 @@ router.post('/students', async (req, res) => {
       throw new ApiError(409, 'Unblock this student before enrolling them in a class.')
     }
     const restoring = student.status === 'DELETED'
-    const assignment = { organizationId, studentId: student._id, batchId: batch._id }
-    const previous = await Enrollment.findOne(assignment).session(session)
-    if (previous && !previous.billingEndedBefore) {
-      throw new ApiError(409, 'This student is already enrolled in that class.')
+    const needsLogin = restoring || !student.userId
+    if (needsLogin && !passwordHash) {
+      // Hash only when issuing a login and overlap it with the remaining enrollment queries.
+      passwordHash = bcrypt.hash(temporaryPassword, 12)
+      void passwordHash.catch(() => {})
     }
-    if (batch.maxStudents && await Enrollment.countDocuments({
-      organizationId, batchId: batch._id, billingEndedBefore: null,
-    }).session(session) >= batch.maxStudents) {
-      throw new ApiError(409, 'That class has reached its student limit.')
+    const assignment = { organizationId, studentId: student._id }
+    const existing = await Enrollment.find({
+      ...assignment, batchId: { $in: batches.map(({ _id }) => _id) },
+    }).session(session)
+    const byBatch = new Map(existing.map((enrollment) => [String(enrollment.batchId), enrollment]))
+    const availableBatches = batches.filter(({ _id }) => {
+      const previous = byBatch.get(String(_id))
+      return !previous || previous.billingEndedBefore
+    })
+    if (!availableBatches.length) {
+      throw new ApiError(409, values.batchId
+        ? 'This student is already enrolled in the selected room.' : 'This student is already enrolled in every room for this class.')
     }
 
-    const enrollment = previous ?? new Enrollment({
-      ...assignment, batchName: batch.name, monthlyFee: toPaise(batch.monthlyFee ?? 0) / 100, firstBillingMonth,
-    })
-    if (previous) {
-      if (previous.billingEndedBefore < firstBillingMonth) {
-        enrollment.billingGaps.push({ from: previous.billingEndedBefore, before: firstBillingMonth })
-      }
-      enrollment.billingEndedBefore = undefined
+    const limited = availableBatches.filter(({ maxStudents }) => maxStudents)
+    if (limited.length) {
+      const counts = await Enrollment.aggregate([
+        { $match: { organizationId, batchId: { $in: limited.map(({ _id }) => _id) }, billingEndedBefore: null } },
+        { $group: { _id: '$batchId', total: { $sum: 1 } } },
+      ]).session(session)
+      const totals = new Map(counts.map(({ _id, total }) => [String(_id), total]))
+      const full = limited.find(({ _id, maxStudents }) => (totals.get(String(_id)) ?? 0) >= maxStudents)
+      if (full) throw new ApiError(409, `"${full.name}" has reached its student limit.`)
     }
-    await enrollment.save({ session })
+
+    const enrollments = availableBatches.map((batch) => startRoomEnrollment({
+      assignment, batch, previous: byBatch.get(String(batch._id)), firstBillingMonth,
+    }))
+    await Enrollment.bulkSave(enrollments, { session })
 
     if (restoring) student.status = 'ACTIVE'
-    const credentials = restoring || !student.userId ? await createStudentLogin(student, passwordHash, session) : undefined
-    return { ...enrollment.toJSON(), credentials, restored: restoring }
+    const credentials = needsLogin ? await createStudentLogin(student, await passwordHash, session) : undefined
+    const saved = enrollments.map((enrollment) => enrollment.toJSON())
+    const details = values.className ? { studentId: student._id, enrollments: saved } : saved[0]
+    return { ...details, credentials, restored: restoring }
   })
 
-  res.status(201).json(new ApiResponse('Student enrolled. Monthly fee set from the class rate.', result))
+  res.status(201).json(new ApiResponse('Student enrolled', result))
+})
+
+router.patch('/students/enrollments/:id', async (req, res) => {
+  const enrollmentId = parse(objectId, req.params.id)
+  const values = parse(studentEditSchema, req.body)
+  const studentName = values.name.replace(/\s+/gu, ' ')
+  const nameKey = studentName.normalize('NFKC').toLowerCase()
+  const billingStart = billingMonth()
+
+  const updated = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const enrollment = await Enrollment.findOne({ _id: enrollmentId, organizationId, billingEndedBefore: null }).session(session)
+    if (!enrollment) throw new ApiError(404, 'Student enrollment not found.')
+    const student = await Student.findOne({ _id: enrollment.studentId, organizationId, status: { $ne: 'DELETED' } }).session(session)
+    if (!student) throw new ApiError(404, 'Student not found.')
+
+    const phone = phoneHash(values.mobile)
+    const phoneChanged = phone !== student.mobile
+    if (await Student.exists({ organizationId, nameKey, mobile: phone, _id: { $ne: student._id } }).session(session)) {
+      throw new ApiError(409, 'A student with this name and phone number already exists.')
+    }
+
+    let current = enrollment
+    let batch
+    if (values.room && !enrollment.batchId.equals(values.room.batchId)) {
+      batch = await Batch.findOne({
+        _id: values.room.batchId, className: values.room.className, organizationId, status: 'ACTIVE', ...batchCategoryFilter('regular'),
+      }).select('name className monthlyFee maxStudents status').session(session).lean()
+      if (!batch) throw new ApiError(404, 'The selected room is unavailable for this class.')
+
+      const assignment = { organizationId, studentId: student._id }
+      const previous = await Enrollment.findOne({ ...assignment, batchId: batch._id }).session(session)
+      if (previous && !previous.billingEndedBefore) {
+        current = previous
+      } else {
+        if (batch.maxStudents && await Enrollment.countDocuments({
+          organizationId, batchId: batch._id, billingEndedBefore: null,
+        }).session(session) >= batch.maxStudents) {
+          throw new ApiError(409, 'The selected room has reached its student limit.')
+        }
+        current = startRoomEnrollment({ assignment, batch, previous, firstBillingMonth: billingStart })
+      }
+
+      enrollment.billingEndedBefore = billingStart
+      await Enrollment.bulkSave([enrollment, current], { session })
+    } else {
+      batch = await Batch.findOne({ _id: enrollment.batchId, organizationId }).select('name className status').session(session).lean()
+    }
+
+    const phoneChanges = phoneChanged ? protectMobile(values.mobile) : {}
+    if (phoneChanged) await assertStudentPhoneAvailable(values.mobile, phone, student.userId, session)
+    if (student.userId && (phoneChanged || student.name !== studentName)) {
+      const accountChanges = {
+        $set: { name: studentName, ...(phoneChanged && { ...phoneChanges, ...protectUsername(values.mobile) }) },
+        ...(phoneChanged && { $inc: { tokenVersion: 1 } }),
+      }
+      const account = await User.updateOne({ _id: student.userId, role: 'STUDENT' }, accountChanges, { session, runValidators: true })
+      if (!account.matchedCount) throw new ApiError(409, 'The linked student login is unavailable.')
+    }
+    student.set({ name: studentName, nameKey, ...phoneChanges })
+    await student.save({ session })
+
+    return {
+      _id: current._id, batchId: batch, batchName: current.batchName, monthlyFee: current.monthlyFee,
+      studentId: { _id: student._id, name: student.name, mobile: values.mobile, status: student.status, userId: student.userId },
+    }
+  })
+
+  res.json(new ApiResponse('Student updated', updated))
 })
 
 router.post('/students/:studentId/login', async (req, res) => {
@@ -206,13 +337,8 @@ async function updateStudentStatus(req, res, status) {
         $inc: { tokenVersion: 1 },
       }, { session })
     }
-    if (status === 'DELETED') {
-      await Enrollment.updateMany({ organizationId, studentId: id, billingEndedBefore: null }, {
-        $set: { billingEndedBefore: billingMonth() },
-      }, { session })
-    }
   })
-  res.json(new ApiResponse(status === 'DELETED' ? 'Student deleted' : 'Student status updated', { status }))
+  res.json(new ApiResponse('Student status updated', { status }))
 }
 
 router.patch('/students/:studentId/status', (req, res) => {
@@ -220,12 +346,25 @@ router.patch('/students/:studentId/status', (req, res) => {
   return updateStudentStatus(req, res, status)
 })
 
-async function classFeedbackRoster(organizationId, batchId, session = null) {
+async function classFeedbackRoster(organizationId, batchId, session = null, fields) {
   const batch = await Batch.findOne({ _id: batchId, organizationId, status: 'ACTIVE' })
-    .select('name').session(session).lean()
+    .select(batchAccessFields).session(session).lean()
   if (!batch) throw new ApiError(404, 'Choose an active class.')
-  const studentIds = await classStudentIds(organizationId, batch._id, session)
-  return { batch, studentIds }
+  return { batch, students: await classStudents(batch, session, fields) }
+}
+
+function feedbackRooms(organizationId) {
+  return { organizationId, status: 'ACTIVE', ...batchCategoryFilter('regular') }
+}
+
+async function academicFeedbackRoster(organizationId, className, session = null, fields = '_id') {
+  const roomIds = await Batch.distinct('_id', { ...feedbackRooms(organizationId), className }).session(session)
+  if (!roomIds.length) throw new ApiError(404, 'Choose a class with an active regular room.')
+  const studentIds = await Enrollment.distinct('studentId', {
+    organizationId, batchId: { $in: roomIds }, billingEndedBefore: null,
+  }).session(session)
+  return Student.find({ organizationId, _id: { $in: studentIds }, status: 'ACTIVE', userId: { $ne: null } })
+    .select(fields).sort({ name: 1, _id: 1 }).session(session).lean()
 }
 
 async function saveStudyFeedback(organizationId, entries, session) {
@@ -261,12 +400,44 @@ async function saveStudyFeedback(organizationId, entries, session) {
   return { items: saved, notified: notified.length }
 }
 
+router.get('/study-feedback/classes', async (req, res) => {
+  const classes = await Batch.distinct('className', {
+    ...feedbackRooms(req.organizationId), className: { $type: 'string', $ne: '' },
+  })
+  classes.sort((first, second) => first.localeCompare(second, undefined, { numeric: true }))
+  res.json(new ApiResponse('Feedback classes retrieved', classes))
+})
+
+router.get('/study-feedback', async (req, res) => {
+  const { className } = parse(feedbackClassQuery, req.query)
+  const students = await academicFeedbackRoster(req.organizationId, className, null, 'name studyFeedback')
+  res.json(new ApiResponse('Class feedback retrieved', { className, students }))
+})
+
+async function saveRosterFeedback(organizationId, students, entries, session) {
+  const eligible = new Set(students.map(({ _id }) => String(_id)))
+  if (entries.some(({ studentId }) => !eligible.has(studentId))) {
+    throw new ApiError(409, 'The class roster changed. Reopen the class before submitting feedback.')
+  }
+  return saveStudyFeedback(organizationId, entries, session)
+}
+
+router.patch('/study-feedback', async (req, res) => {
+  const { className } = parse(feedbackClassQuery, req.query)
+  const { entries } = parse(classFeedbackSchema, req.body)
+  const result = await transaction(async (session) => {
+    const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
+    const students = await academicFeedbackRoster(organizationId, className, session)
+    return saveRosterFeedback(organizationId, students, entries, session)
+  })
+  res.json(new ApiResponse('Class feedback saved', result))
+})
+
 router.get('/batches/:batchId/study-feedback', async (req, res) => {
   const batchId = parse(objectId, req.params.batchId)
   const organizationId = req.organizationId
-  const { batch, studentIds } = await classFeedbackRoster(organizationId, batchId)
-  const students = await Student.find({ organizationId, _id: { $in: studentIds }, status: { $ne: 'DELETED' } })
-    .select('name studyFeedback').sort({ name: 1, _id: 1 }).lean()
+  const { batch, students } = await classFeedbackRoster(organizationId, batchId, null, 'name studyFeedback')
+  students.sort((first, second) => first.name.localeCompare(second.name) || String(first._id).localeCompare(String(second._id)))
   res.json(new ApiResponse('Class feedback retrieved', { className: batch.name, students }))
 })
 
@@ -275,12 +446,8 @@ router.patch('/batches/:batchId/study-feedback', async (req, res) => {
   const { entries } = parse(classFeedbackSchema, req.body)
   const result = await transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
-    const { studentIds } = await classFeedbackRoster(organizationId, batchId, session)
-    const eligible = new Set(studentIds.map(String))
-    if (entries.some(({ studentId }) => !eligible.has(studentId))) {
-      throw new ApiError(409, 'The class roster changed. Reopen the class before submitting feedback.')
-    }
-    return saveStudyFeedback(organizationId, entries, session)
+    const { students } = await classFeedbackRoster(organizationId, batchId, session)
+    return saveRosterFeedback(organizationId, students, entries, session)
   })
   res.json(new ApiResponse('Class feedback saved', result))
 })
@@ -295,7 +462,10 @@ router.patch('/students/:studentId/study-feedback', async (req, res) => {
   res.json(new ApiResponse('Study feedback saved', items[0].studyFeedback))
 })
 
-router.delete('/students/:studentId', (req, res) => updateStudentStatus(req, res, 'DELETED'))
+router.delete('/students/:studentId', async (req, res) => {
+  await deleteStudent(req.organizationId, req.user._id, parse(objectId, req.params.studentId))
+  res.json(new ApiResponse('Student permanently deleted'))
+})
 
 router.post('/students/:enrollmentId/payments', async (req, res) => {
   const enrollmentId = parse(objectId, req.params.enrollmentId)

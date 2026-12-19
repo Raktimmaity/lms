@@ -21,45 +21,18 @@ import LessonContentFields, { maxMaterials, maxVideos } from './LessonContentFie
 import { practiceQuestionsSchema } from './practiceQuestionsSchema.js'
 import PracticeQuestionFields from './PracticeQuestionFields.jsx'
 import DeleteDialog from './DeleteDialog.jsx'
+import FormSteps from './FormSteps.jsx'
 
 const steps = [
   { title: 'Class and time', label: 'Session', Icon: CalendarDays, fields: ['date', 'startTime'] },
   { title: 'Lesson details', label: 'Lesson', Icon: BookOpen, fields: ['title', 'chapter', 'topic', 'discussion'] },
-  { title: 'Materials and videos', label: 'Materials', Icon: Paperclip, fields: ['videos'], optional: true },
-  { title: 'Practice questions', label: 'Practice', Icon: ListChecks, optional: true },
+  { title: 'Materials and videos', label: 'Materials', Icon: Paperclip, fields: ['videos'], description: 'Add files or YouTube links, or select Next to skip.' },
+  { title: 'Practice questions', label: 'Practice', Icon: ListChecks, description: 'Add questions for students or save without them.' },
 ]
 
 const dateLabel = new Intl.DateTimeFormat('en-IN', {
   weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 })
-
-function LessonSteps({ step, heading }) {
-  return <div className="mb-4 space-y-5">
-    <ol aria-label="Lesson plan progress" className="isolate grid grid-cols-4">
-      {steps.map(({ label, Icon }, index) => {
-        const Symbol = index < step ? Check : Icon
-        return <li key={label} aria-current={index === step ? 'step' : undefined}
-          className="relative flex flex-col items-center gap-1.5">
-          {index > 0 && <span aria-hidden="true" className={`absolute top-5 -left-1/2 z-0 h-0.5 w-full -translate-y-1/2 ${index <= step ? 'bg-primary' : 'bg-border'}`} />}
-          <span className={`relative z-10 grid size-10 place-items-center rounded-full ring-4 ring-background ${index === step
-            ? 'bg-primary text-white' : index < step ? 'bg-green-600 text-white' : 'border border-border bg-surface text-secondary'}`}>
-            <Symbol size={19} aria-hidden="true" />
-          </span>
-          <span className={`text-xs font-semibold ${index <= step ? 'text-primary-dark' : 'text-secondary'}`}>{label}</span>
-        </li>
-      })}
-    </ol>
-    <div ref={heading} tabIndex={-1} aria-live="polite" className="outline-none">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xl font-bold tracking-tight">{steps[step].title}</h3>
-        <span className="rounded-full bg-primary-light px-2.5 py-1 text-xs font-semibold text-primary-dark">Step {step + 1} of {steps.length}</span>
-      </div>
-      {steps[step].optional && <p className="mt-1 text-sm text-secondary">
-        {step === 2 ? 'Add files or YouTube links, or select Next to skip.' : 'Add questions for students or save without them.'}
-      </p>}
-    </div>
-  </div>
-}
 
 function scheduledTimes(batch, date) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay()
@@ -505,7 +478,7 @@ function LessonPlanDialog({ path, plan, sessions, onBack, onSaved, workspacePath
       </div>
     </header>
     <div className={`mx-auto ${contentLayout} pt-4 sm:pt-5 ${!preview ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]' : 'pb-[max(1rem,env(safe-area-inset-bottom))]'}`}>
-      {creating && <LessonSteps step={step} heading={heading} />}
+      {creating && <FormSteps steps={steps} step={step} heading={heading} label="Lesson plan progress" />}
       {preview ? <LessonPlanPreview plan={plan} batchName={batchName} materialEndpoint={`${path}/${plan._id}/materials`} />
         : path ? <PlanForm path={path} plan={plan} sessions={sessions} onCancel={close} onSaved={onSaved}
           batchName={batchName} step={step} onStep={changeStep} />

@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { ChevronDown, ChevronRight, UserRound } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
 import { Action, Panel, Resource } from '../../components/admin/ui.jsx'
+import { profileInitials } from '../../components/common/profileInitials.js'
 import { studyFeedbackStatuses } from '../../components/common/studyFeedback.js'
-import { useCatalog, useResource } from '../../hooks/useResource.js'
+import { useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
 
 const statusOptions = [
@@ -11,8 +13,8 @@ const statusOptions = [
   ...Object.entries(studyFeedbackStatuses).map(([value, { label }]) => ({ value, label })),
 ]
 
-function ClassFeedbackForm({ path, onBack }) {
-  const roster = useResource(path)
+function ClassFeedbackForm({ path, className, onBack }) {
+  const roster = useResource(path, { revalidate: true })
   const [saved, setSaved] = useState({})
   const [drafts, setDrafts] = useState({})
   const [saving, setSaving] = useState(false)
@@ -55,6 +57,7 @@ function ClassFeedbackForm({ path, onBack }) {
           return remaining
         })
       }
+      request(path).catch(() => {})
       toast.success(notified ? `Feedback sent to ${notified} ${notified === 1 ? 'student' : 'students'}.` : 'Feedback is already up to date.')
     } catch (failure) {
       setError(notified ? `${notified} ${notified === 1 ? 'student was' : 'students were'} notified. ${failure.message}` : failure.message)
@@ -65,43 +68,41 @@ function ClassFeedbackForm({ path, onBack }) {
 
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {roster.data && <h2 className="min-w-0 text-lg font-bold wrap-anywhere">{roster.data.className}</h2>}
+      <h2 className="min-w-0 text-lg font-bold wrap-anywhere">{roster.data?.className ?? className}</h2>
       <Action quiet onClick={onBack} disabled={saving}>Change class</Action>
     </div>
     <Resource resource={roster}>
       {students.length ? <form onSubmit={submit} className="space-y-3">
-        <div className="overflow-x-auto rounded-2xl border border-border bg-white shadow-sm">
-          <table aria-label="Class feedback" className="w-full min-w-[36rem] text-left text-sm">
-            <thead className="bg-primary-light text-primary-dark">
-              <tr>
-                <th scope="col" className="w-1/4 px-3 py-3">Student</th>
-                <th scope="col" className="px-3 py-3">Feedback</th>
-                <th scope="col" className="w-44 px-3 py-3">Study status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map(({ _id, name, status, note }) => <tr key={_id} className="align-top">
-                <th scope="row" className="px-3 py-4 font-semibold wrap-anywhere">{name}</th>
-                <td className="px-3 py-3">
-                  <textarea name={`feedback-note-${_id}`} aria-label={`Feedback for ${name}`} rows={2} maxLength={1000}
-                    disabled={saving} value={note} onChange={(event) => change(_id, 'note', event.target.value)}
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-primary" />
-                </td>
-                <td className="px-3 py-3">
-                  <select name={`feedback-status-${_id}`} aria-label={`Study status for ${name} (optional)`}
-                    disabled={saving} value={status} onChange={(event) => change(_id, 'status', event.target.value)}
-                    className="min-h-11 w-full rounded-xl border border-border bg-background px-2 text-base focus-visible:outline-2 focus-visible:outline-primary">
-                    {statusOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </td>
-              </tr>)}
-            </tbody>
-          </table>
-        </div>
+        <ul aria-label="Student feedback" className="divide-y divide-border rounded-2xl border border-border bg-surface shadow-sm">
+          {rows.map(({ _id, name, status, note, changes }) => {
+            const edited = Object.keys(changes).length > 0
+            return <li key={_id}>
+              <details open={students.length === 1 || undefined} className="group">
+                <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-2 hover:bg-primary-light focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-light text-xs font-bold text-primary-dark" aria-hidden="true">
+                    {profileInitials(name) || <UserRound size={16} />}
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{name}</span>
+                  {edited && <span className="shrink-0 rounded-full bg-primary-light px-2 py-0.5 text-xs font-semibold text-primary-dark">Edited</span>}
+                  <ChevronDown size={17} className="shrink-0 text-secondary group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="space-y-3 border-t border-border px-3 py-3">
+                  <Field id={`feedback-status-${_id}`} label="Study status" disabled={saving}
+                    value={status} onChange={(event) => change(_id, 'status', event.target.value)} options={statusOptions} />
+                  <Field id={`feedback-note-${_id}`} label="Feedback note" multiline rows={2} maxLength={1000}
+                    disabled={saving} value={note} onChange={(event) => change(_id, 'note', event.target.value)} />
+                </div>
+              </details>
+            </li>
+          })}
+        </ul>
         {(error || containsBlank) && <p role="alert" className="text-sm text-red-700">
           {error || 'Enter a note or choose a study status for each changed entry.'}
         </p>}
-        <div className="grid sm:flex sm:justify-end">
+        <div className="grid gap-2 pt-1">
+          <p aria-live="polite" className="text-sm text-secondary">
+            {changed.length ? `${changed.length} ${changed.length === 1 ? 'student' : 'students'} with changes` : 'No changes to submit'}
+          </p>
           <Action type="submit" disabled={saving || !changed.length || containsBlank}>
             {saving ? 'Submitting…' : 'Submit feedback'}
           </Action>
@@ -112,24 +113,34 @@ function ClassFeedbackForm({ path, onBack }) {
 }
 
 export default function ClassFeedback({ path }) {
-  const classes = useCatalog(`${path}/class-options`)
-  const [selectedClass, setSelectedClass] = useState('')
-  const [openedClass, setOpenedClass] = useState('')
+  const classes = useResource(`${path}/study-feedback/classes`, { revalidate: true })
+  const [openedClass, setOpenedClass] = useState(null)
 
-  if (openedClass) return <ClassFeedbackForm key={openedClass} path={`${path}/batches/${openedClass}/study-feedback`}
-    onBack={() => setOpenedClass('')} />
+  function feedbackPath(className) {
+    return `${path}/study-feedback?${new URLSearchParams({ className })}`
+  }
+
+  function preloadRoster(className) {
+    request(feedbackPath(className)).catch(() => {})
+  }
+
+  if (openedClass) return <ClassFeedbackForm key={openedClass}
+    path={feedbackPath(openedClass)} className={openedClass}
+    onBack={() => setOpenedClass(null)} />
 
   return <Resource resource={classes}>
-    <Panel>
-      {classes.data?.length ? <form className="space-y-3" onSubmit={(event) => {
-        event.preventDefault()
-        if (selectedClass) setOpenedClass(selectedClass)
-      }}>
-        <Field name="feedback-class" label="Class" required value={selectedClass}
-          onChange={(event) => setSelectedClass(event.target.value)}
-          options={[{ value: '', label: 'Choose a class' }, ...classes.data.map(({ _id, name }) => ({ value: _id, label: name }))]} />
-        <Action type="submit" disabled={!selectedClass}>Next</Action>
-      </form> : <p className="text-sm text-secondary">No active classes are available.</p>}
+    <Panel className="space-y-2">
+      <h2 className="text-base font-bold">Choose a class</h2>
+      {classes.data?.length ? <ul className="divide-y divide-border">
+        {classes.data.map((className) => <li key={className}>
+          <button type="button" onClick={() => setOpenedClass(className)} onFocus={() => preloadRoster(className)}
+            onPointerEnter={(event) => { if (event.pointerType === 'mouse') preloadRoster(className) }}
+            className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm font-semibold hover:bg-primary-light focus-visible:outline-2 focus-visible:outline-primary">
+            <span className="min-w-0 wrap-anywhere">{className}</span>
+            <ChevronRight size={17} className="shrink-0 text-secondary" aria-hidden="true" />
+          </button>
+        </li>)}
+      </ul> : <p className="text-sm text-secondary">No active classes are available.</p>}
     </Panel>
   </Resource>
 }

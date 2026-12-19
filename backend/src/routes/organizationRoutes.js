@@ -1,11 +1,11 @@
 import bcrypt from 'bcryptjs'
 import { Router } from 'express'
-import multer from 'multer'
 import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import Organization, { organizationTypes, tuitionTypes } from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import User, { statuses } from '../models/User.js'
+import { logoDataUrl, readLogoUpload } from '../utils/organizationLogo.js'
 import { clearLoginBranding } from '../utils/loginBranding.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
@@ -30,35 +30,6 @@ const schema = z.strictObject({
 const query = z.strictObject({ ...paging, status: status.optional(), type: type.optional() })
 const createSchema = schema.extend({ mobile })
 const temporaryPassword = 'nopass'
-const multipart = multer({
-  limits: { files: 1, fileSize: 1024 * 1024, fields: 1, fieldSize: 16 * 1024, parts: 3, fieldNestingDepth: 0 },
-}).single('logoImage')
-
-function readLogoUpload(req, res, next) {
-  if (!req.is('multipart/form-data')) return next()
-  multipart(req, res, (error) => {
-    if (error?.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'The logo must be 1 MB or smaller.'))
-    if (error) return next(new ApiError(400, 'Upload one image using the organization form.'))
-    try {
-      req.body = JSON.parse(req.body.organization)
-    } catch {
-      return next(new ApiError(400, 'Invalid organization details.'))
-    }
-    next()
-  })
-}
-
-function logoDataUrl({ buffer, mimetype }) {
-  const signatures = {
-    'image/png': () => buffer.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
-    'image/jpeg': () => buffer.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex')),
-    'image/webp': () => buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP',
-  }
-  if (!Object.hasOwn(signatures, mimetype) || !signatures[mimetype]()) {
-    throw new ApiError(400, 'Select a valid PNG, JPEG, or WebP image.')
-  }
-  return `data:${mimetype};base64,${buffer.toString('base64')}`
-}
 
 async function counts(ids) {
   const [teachers, batches] = await Promise.all([

@@ -1,6 +1,5 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOrganizationAccess } from '../middleware/auth.js'
 import { cacheDashboardRead, cacheRead } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import PrivateRoomParticipant from '../models/PrivateRoomParticipant.js'
@@ -11,10 +10,10 @@ import Homework from '../models/Homework.js'
 import Enrollment from '../models/Enrollment.js'
 import FeePayment from '../models/FeePayment.js'
 import StudyResource from '../models/StudyResource.js'
-import { statuses } from '../models/User.js'
+import User, { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
-import { objectId, paginate, parse, paging, primarySubject } from '../utils/validation.js'
+import { email, name, objectId, paginate, parse, paging, primarySubject } from '../utils/validation.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
@@ -28,7 +27,9 @@ import workspaceLessonPlanRoutes from './workspaceLessonPlanRoutes.js'
 import workspaceHomeworkRoutes from './workspaceHomeworkRoutes.js'
 import workspaceClassTypeRoutes from './workspaceClassTypeRoutes.js'
 import { teacherDoubtRoutes } from './lessonDoubtRoutes.js'
-import { lockWorkspace, transaction } from '../utils/management.js'
+import { lockWorkspace, lockWorkspaceOrganization, transaction } from '../utils/management.js'
+import { logoDataUrl, readLogoUpload } from '../utils/organizationLogo.js'
+import { clearLoginBranding } from '../utils/loginBranding.js'
 import { publicOrganizationPhone } from '../utils/phoneProtection.js'
 
 const router = Router()
@@ -63,14 +64,11 @@ router.get('/workspaces', cacheDashboardRead, async (req, res) => {
     }))))
 })
 
-router.use('/workspaces/:organizationId', async (req, _res, next) => {
+router.use('/workspaces/:organizationId', (req, _res, next) => {
   const organizationId = parse(objectId, req.params.organizationId)
-  if (!req.loginOrganization._id.equals(organizationId)) throw new ApiError(403, 'This organization is unavailable to your account.')
-  const organization = await requireOrganizationAccess(req.user, organizationId)
-  const owned = await Organization.exists({ teacherAccountId: req.user._id, _id: { $ne: organizationId } })
-  if (owned || (organization.teacherAccountId && !organization.teacherAccountId.equals(req.user._id))) {
-    throw new ApiError(403, 'This organization is unavailable to your account.')
-  }
+  // Session authentication already checks active organization membership and teacher ownership.
+  const organization = req.loginOrganization
+  if (!organization._id.equals(organizationId)) throw new ApiError(403, 'This organization is unavailable to your account.')
   req.organizationId = organization._id
   req.hiddenBuiltInClassTypes = organization.hiddenBuiltInClassTypes ?? []
   req.builtInLabels = organization.builtInLabels
@@ -105,7 +103,9 @@ router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (r
 })
 
 router.use('/workspaces/:organizationId', (req, res, next) => {
-  const cache = /^\/(batches|class-types|grades)(\/|$)/.test(req.path) ? cacheDashboardRead : cacheRead
+  const cachedWorkspaceRead = /^\/(batches|class-types|grades)(\/|$)/.test(req.path)
+    || /^\/(students|class-options|doubts|study-feedback(?:\/classes)?|homework(?:\/(?:classes|[a-f\d]{24}\/submissions))?)\/?$/i.test(req.path)
+  const cache = cachedWorkspaceRead ? cacheDashboardRead : cacheRead
   return cache(req, res, next)
 })
 
@@ -139,6 +139,46 @@ router.use('/workspaces/:organizationId', workspaceLessonPlanRoutes)
 router.use('/workspaces/:organizationId', workspaceHomeworkRoutes)
 router.use('/workspaces/:organizationId', workspaceClassTypeRoutes)
 router.use('/workspaces/:organizationId', teacherDoubtRoutes)
+
+router.patch('/workspaces/:organizationId/profile', readLogoUpload, async (req, res) => {
+  const { organizationName, teacherName, email: teacherEmail, primarySubject: subject } = parse(z.strictObject({
+    organizationName: name,
+    teacherName: name,
+    email: z.string().trim().pipe(z.union([email, z.literal('')])),
+    primarySubject,
+  }), req.body)
+
+  const uploadedLogo = req.file ? logoDataUrl(req.file) : undefined
+
+  const { teacher, organization } = await transaction(async (session) => {
+    const organization = await lockWorkspaceOrganization(req.organizationId, req.user._id, session)
+    organization.name = organizationName
+    organization.primarySubject = subject
+    if (uploadedLogo) organization.uploadedLogo = uploadedLogo
+    if (organization.teacherAccountId?.equals(req.user._id)) organization.contactPerson = teacherName
+    await organization.save({ session })
+
+    const teacher = await User.findOneAndUpdate(
+      { _id: req.user._id, role: 'TEACHER', status: 'ACTIVE' },
+      { name: teacherName, email: teacherEmail },
+      { session, returnDocument: 'after', runValidators: true },
+    ).select('name email')
+    if (!teacher) throw new ApiError(403, 'Teacher account unavailable.')
+    return { teacher, organization }
+  })
+
+  clearLoginBranding(organization.organizationCode)
+  res.json(new ApiResponse('Teacher profile updated', {
+    teacher,
+    workspace: {
+      _id: organization._id,
+      name: organization.name,
+      primarySubject: organization.primarySubject,
+      ...(uploadedLogo && { logo: uploadedLogo }),
+      ...(organization.teacherAccountId && { contactPerson: organization.contactPerson, teacherContactName: organization.contactPerson }),
+    },
+  }))
+})
 
 router.patch('/workspaces/:organizationId/settings', async (req, res) => {
   const changes = parse(z.strictObject({ primarySubject }), req.body)
