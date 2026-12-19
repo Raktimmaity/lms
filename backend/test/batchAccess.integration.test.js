@@ -60,7 +60,16 @@ test('authenticated batch routes enforce scope and room invitations cannot grant
   const foreignOrg = await Organization.create({ name: 'Other', organizationCode: 'ORG-02', type: 'PRIVATE_TUITION', createdBy: teacher._id })
   await Membership.create({ userId: teacher._id, organizationId: organization._id })
   const teacherHeaders = await credentials(teacher, organization)
-  const prefix = '/organization/workspaces/' + organization._id + '/batches'
+  const workspace = '/organization/workspaces/' + organization._id
+  const prefix = workspace + '/batches'
+  const grades = ['Class 5', 'Class 6', 'Foundation']
+  assert.deepEqual((await request(workspace + '/grades', 200, teacherHeaders)).body, [])
+  await request(workspace + '/grades', 400, teacherHeaders, 'PUT', { grades: ['Class 5', 'class 5'] })
+  await request(workspace + '/grades', 200, teacherHeaders, 'PUT', { grades })
+  assert.deepEqual((await request(workspace + '/grades', 200, teacherHeaders)).body, grades)
+  const privateType = (await request(workspace + '/class-types', 201, teacherHeaders, 'POST', {
+    name: 'School group', kind: 'PRIVATE',
+  })).body
   const studentUser = await account('STUDENT', 'student')
   const otherUser = await account('STUDENT', 'another')
   const student = await Student.create({ organizationId: organization._id, userId: studentUser._id, name: 'Student', nameKey: 'student', mobile: 'fixture-1', mobileEncrypted: 'unused' })
@@ -77,6 +86,9 @@ test('authenticated batch routes enforce scope and room invitations cannot grant
   })
   await Enrollment.create({ organizationId: organization._id, studentId: otherStudent._id, batchId: regular._id, monthlyFee: 0, firstBillingMonth: '2026-01' })
 
+  await request(prefix, 400, teacherHeaders, 'POST', {
+    name: 'Unselected grade', type: 'REGULAR', batchType: 'regular', className: 'Class 8', schedule,
+  })
   const special = (await request(prefix, 201, teacherHeaders, 'POST', {
     name: 'Grammar program', type: 'GRAMMAR_SPECIAL', batchType: 'special', schedule,
     accessPolicy: { mode: 'selected_batches', allowedBatchIds: [String(regular._id)] },
@@ -89,10 +101,13 @@ test('authenticated batch routes enforce scope and room invitations cannot grant
   await request(`${prefix}/${regular._id}`, 409, teacherHeaders, 'PATCH', { batchType: 'private' })
 
   const privateRoom = (await request(prefix, 201, teacherHeaders, 'POST', {
-    name: 'School room', type: 'REGULAR', batchType: 'private', schedule: [],
-    privateRoom: { schoolName: 'Example School', className: 'Class 5' },
+    name: 'School room', type: 'REGULAR', batchType: 'private', classTypeId: privateType._id, schedule: [],
+    privateRoom: { schoolName: 'Example School' },
   })).body
   assert.deepEqual(Object.keys(privateRoom.privateRoom).filter((key) => /slug|passcode/i.test(key)), [])
+  assert.equal(privateRoom.classTypeName, 'School group')
+  assert.ok(!privateRoom.className)
+  assert.equal(privateRoom.status, 'INACTIVE')
   const invitationPath = `${prefix}/${privateRoom._id}/invitation`
   const invitation = await request(invitationPath, 200, teacherHeaders)
   assert.equal(invitation.headers.get('x-lms-cache-ttl'), null)
@@ -102,6 +117,12 @@ test('authenticated batch routes enforce scope and room invitations cannot grant
   await request(`/room-invitations/${invitation.body.slug}`, 404)
   await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'open' })
   assert.deepEqual((await request(`/room-invitations/${invitation.body.slug}`, 200)).body, { status: 'verification_required' })
+  const closed = (await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'close' })).body
+  assert.equal(closed.status, 'INACTIVE')
+  await request(invitationPath, 409, teacherHeaders, 'PATCH', { action: 'activate' })
+  await request(`${prefix}/${privateRoom._id}/status`, 409, teacherHeaders, 'PATCH', { status: 'ACTIVE' })
+  const reopened = (await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'open' })).body
+  assert.equal(reopened.status, 'ACTIVE')
   const rotated = (await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'regenerate' })).body
   await request(`/room-invitations/${invitation.body.slug}`, 404)
   await request(`/room-invitations/${rotated.slug}`, 200)

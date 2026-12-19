@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, MessageCircle, MessageSquareText, Trophy } from 'lucide-react'
-import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.jsx'
+import { Action, Pagination, Resource } from '../../components/admin/ui.jsx'
+import EmptyNotifications from '../../components/common/EmptyNotifications.jsx'
 import BrowserPushControls from './BrowserPushControls.jsx'
 import { useStudentNotifications } from './StudentNotificationContext.js'
 
@@ -93,10 +94,7 @@ export default function StudentNotifications({ onOpen }) {
             }} />)}
           </ul>
         </section>)}
-      </div> : <Panel className="grid justify-items-center gap-3 py-8 text-center">
-        <span className="grid size-12 place-items-center rounded-full bg-blue-100 text-blue-800"><Bell size={22} aria-hidden="true" /></span>
-        <p className="text-sm text-secondary">No notifications yet.</p>
-      </Panel>}
+      </div> : <EmptyNotifications />}
       <Pagination list={notifications} />
     </Resource>
   </section>

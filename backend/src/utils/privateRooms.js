@@ -43,7 +43,7 @@ export async function findPrivateRoom(filter, session = null) {
 export function invitationDetails(batch) {
   const room = batch.privateRoom
   return {
-    name: batch.name, status: batch.status, slug: room.invitationSlug,
+    name: batch.name, status: room.enrollmentStatus === 'OPEN' ? batch.status : 'INACTIVE', slug: room.invitationSlug,
     passcode: decryptPasscode(room.passcodeEncrypted),
     enrollmentStatus: room.enrollmentStatus, invitationVersion: room.invitationVersion,
   }

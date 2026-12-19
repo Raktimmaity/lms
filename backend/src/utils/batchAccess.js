@@ -8,6 +8,18 @@ export function batchCategory(batch) {
   return batch.batchType ?? (batch.type === 'GRAMMAR_SPECIAL' ? 'special' : 'regular')
 }
 
+// Older private rooms may still have an ACTIVE status with closed enrollment.
+export function effectiveBatchStatus(batch) {
+  return batch.batchType === 'private' && batch.privateRoom?.enrollmentStatus !== 'OPEN' ? 'INACTIVE' : batch.status
+}
+
+export function batchStatusFilter(status) {
+  const closed = { batchType: 'private', 'privateRoom.enrollmentStatus': { $ne: 'OPEN' } }
+  if (status === 'ACTIVE') return { status, $nor: [closed] }
+  if (status === 'INACTIVE') return { $or: [{ status }, closed] }
+  return {}
+}
+
 export function batchCategoryFilter(category) {
   if (category === 'private') return { batchType: category }
   return { $or: [
@@ -62,7 +74,7 @@ export function registeredBatchActor(organizationId, studentId, enrollments, act
     kind: 'student', organizationId, studentId, enrolledIds, regularBatches, legacyEnrolledBatches,
     legacyLabels: new Set(legacyEnrolledBatches.flatMap(({ name, className }) => [classKey(name), classKey(className)]).filter(Boolean)),
     regularIds: new Set(regularBatches.map(({ _id }) => String(_id))),
-    labels: new Set(regularBatches.flatMap((batch) => [classKey(batch.name), classKey(academicClassLabel(batch))]).filter(Boolean)),
+    labels: new Set(regularBatches.map((batch) => classKey(academicClassLabel(batch))).filter(Boolean)),
   }
 }
 

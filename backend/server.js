@@ -1,6 +1,7 @@
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { loadEnv } from './src/config/env.js'
+import { startHealthPing } from './src/utils/healthPing.js'
 
 async function main() {
   let env
@@ -25,6 +26,7 @@ async function main() {
   let stopping = false
   let stopFileCleanup
   let stopWebPush
+  let stopHealthPing
 
   const startup = (async () => {
     try {
@@ -62,6 +64,7 @@ async function main() {
       if (!stopping) {
         stopFileCleanup = startOrganizationFileCleanup()
         stopWebPush = startStudentWebPush()
+        stopHealthPing = startHealthPing(process.env.RENDER_EXTERNAL_URL)
       }
       console.info(`English Tuition LMS API listening on port ${env.PORT}.`)
     } catch (error) {
@@ -83,6 +86,7 @@ async function main() {
 
     try {
       await startup
+      stopHealthPing?.()
       stopFileCleanup?.()
       await Promise.all([notificationSocket.close(), stopWebPush?.()])
     } finally {

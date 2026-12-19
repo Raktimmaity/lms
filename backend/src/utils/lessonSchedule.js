@@ -1,5 +1,9 @@
 import { weekdays } from '../models/Batch.js'
 import LessonPlan from '../models/LessonPlan.js'
+import { effectiveBatchStatus } from './batchAccess.js'
+
+// Private rooms use one date key per day in the existing session index.
+const privateDay = { startTime: '00:00', endTime: '23:59', allDay: true }
 
 export const planDetails = 'batchId date startTime endTime title chapter topic discussion completedAt'
 const classClock = new Intl.DateTimeFormat('en-CA', {
@@ -17,7 +21,7 @@ export function isUpcomingSession(date, startTime, clock = lessonClock()) {
 }
 
 export function availableLessonSessions(batch, plans, now = new Date()) {
-  if (batch.status !== 'ACTIVE') return []
+  if (effectiveBatchStatus(batch) !== 'ACTIVE') return []
   const clock = lessonClock(now)
   const start = new Date(`${clock.date}T00:00:00Z`).getTime()
   const booked = new Set(plans.map((plan) => `${plan.date}/${plan.startTime}`))
@@ -26,6 +30,10 @@ export function availableLessonSessions(batch, plans, now = new Date()) {
   for (let day = 0; day < 84; day++) {
     const dayDate = new Date(start + day * 86400000)
     const date = dayDate.toISOString().slice(0, 10)
+    if (batch.batchType === 'private') {
+      if (!booked.has(`${date}/${privateDay.startTime}`)) sessions.push({ date, ...privateDay })
+      continue
+    }
     const weekday = weekdays[(dayDate.getUTCDay() + 6) % 7]
     for (const { weekday: scheduledDay, startTime, endTime } of sorted) {
       if (scheduledDay === weekday && isUpcomingSession(date, startTime, clock) && !booked.has(`${date}/${startTime}`)) {
@@ -37,6 +45,7 @@ export function availableLessonSessions(batch, plans, now = new Date()) {
 }
 
 export function scheduledSlot(batch, date, startTime) {
+  if (batch.batchType === 'private') return startTime === privateDay.startTime ? privateDay : undefined
   const day = new Date(`${date}T00:00:00Z`).getUTCDay()
   const weekday = weekdays[(day + 6) % 7]
   return batch.schedule.find((slot) => slot.weekday === weekday && slot.startTime === startTime)

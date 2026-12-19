@@ -24,6 +24,7 @@ export function cacheReadFor(ttl) {
 }
 
 export const cacheRead = cacheReadFor(15_000)
+export const cacheDashboardRead = cacheReadFor(60_000)
 
 function serveCachedRead(req, res, next, ttl) {
   if (req.method !== 'GET' || !req.user || /\/(?:attachments|materials)\//.test(req.originalUrl.split('?')[0])) return next()

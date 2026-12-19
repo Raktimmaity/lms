@@ -43,7 +43,7 @@ export default function BatchList() {
             <div className="mt-4 flex flex-wrap gap-2">
               <Action quiet to={`${root}/${item._id}`}>{batchCategory(item) === 'private' ? 'Share Room' : 'View'}</Action>
               <Action quiet to={`${root}/${item._id}/edit`}>{batchCategory(item) === 'special' ? 'Manage Access' : 'Edit'}</Action>
-              <Action quiet onClick={() => toggleStatus('/batches', item, list.retry)}>{item.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</Action>
+              <Action quiet disabled={item.batchType === 'private' && item.privateRoom?.enrollmentStatus !== 'OPEN'} onClick={() => toggleStatus('/batches', item, list.retry)}>{item.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}</Action>
             </div>
           </Panel>)}
         </div>

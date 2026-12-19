@@ -1,3 +1,9 @@
+@property --org-dark-mix {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
 .org-app {
   --org-width: 31rem;
   min-height: 100dvh;
@@ -91,6 +97,19 @@
 }
 
 .org-main-profile { padding-bottom: calc(1rem + env(safe-area-inset-bottom)); }
+
+.org-list-page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.org-list-page > .org-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
 
 .org-workspace-bar {
   margin-inline: calc(0px - max(9px, env(safe-area-inset-left))) calc(0px - max(9px, env(safe-area-inset-right)));
@@ -258,7 +277,6 @@
   box-shadow: 0 2px 3px #64369e18;
 }
 
-.org-batch-overview { overflow: visible; }
 
 .org-class-row {
   display: flex;
@@ -469,6 +487,31 @@ body:has(.org-app[data-theme="dark"]) { background: #100c19; }
   background:
     linear-gradient(to bottom, var(--color-surface) var(--org-home-header-height), transparent calc(var(--org-home-header-height) + 6rem)),
     linear-gradient(155deg, #1a1229, #150f21 65%);
+}
+
+@supports (color: color-mix(in srgb, black, white)) {
+  .org-app.org-home[data-theme] {
+    background: linear-gradient(to bottom,
+      color-mix(in srgb, #251b36 var(--org-dark-mix, 0%), white) var(--org-home-header-height),
+      transparent calc(var(--org-home-header-height) + 6rem)),
+      linear-gradient(155deg,
+        color-mix(in srgb, #1a1229 var(--org-dark-mix, 0%), #f1eafa),
+        color-mix(in srgb, #150f21 var(--org-dark-mix, 0%), #fcfaff) 60%);
+  }
+
+  .org-app[data-theme="dark"] { --org-dark-mix: 100%; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body:has(.org-app), .org-app,
+  .org-app :is(.org-top-bar, .org-icon-button, .org-bottom-nav, .org-profile-avatar, .org-class-list, .bg-white, .bg-surface, .text-secondary, .text-heading) {
+    transition: --org-dark-mix 320ms ease, background-color 320ms ease, border-color 320ms ease, color 320ms ease;
+  }
+}
+
+.org-app[data-theme="dark"] [aria-labelledby="notifications-title"] .bg-blue-100 {
+  background-color: #1b3557;
+  color: #bfdbfe;
 }
 
 .org-app[data-theme="dark"] .org-profile-avatar {

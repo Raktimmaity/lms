@@ -6,6 +6,7 @@ const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
   status: { type: String, enum: statuses, default: 'ACTIVE' },
   joinedAt: { type: Date, default: Date.now },
+  grades: { type: [String], default: [], select: false },
 }, { timestamps: true })
 
 schema.index({ userId: 1, organizationId: 1 }, { unique: true })

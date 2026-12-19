@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { requireOrganizationAccess } from '../middleware/auth.js'
-import { cacheRead, cacheReadFor } from '../middleware/readCache.js'
+import { cacheDashboardRead, cacheRead } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
@@ -18,7 +18,7 @@ import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
 import { billingMonth } from '../utils/feeCalendar.js'
-import { attachBatchParticipantCounts, batchCategories, batchCategoryFilter } from '../utils/batchAccess.js'
+import { attachBatchParticipantCounts, batchCategories, batchCategoryFilter, batchStatusFilter, effectiveBatchStatus } from '../utils/batchAccess.js'
 import { batchAccessRoutes } from './batchAccessRoutes.js'
 import { batchCounts, createWorkspaceBatch, saveBatch, updateWorkspaceBatch } from './batchRoutes.js'
 import workspaceStudentRoutes from './workspaceStudentRoutes.js'
@@ -36,11 +36,12 @@ const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
 const dashboardQuery = pageQuery.extend({
   batchStatus: z.literal('ACTIVE').optional(),
   allUpcoming: z.literal('true').optional(),
+  summaryOnly: z.literal('true').optional(),
   batchType: z.enum(batchCategories).optional(),
   includeRosterCounts: z.literal('true').optional(),
 })
 
-router.get('/workspaces', cacheRead, async (req, res) => {
+router.get('/workspaces', cacheDashboardRead, async (req, res) => {
   const membershipIds = await Membership.distinct('organizationId', {
     userId: req.user._id, status: 'ACTIVE', organizationId: req.loginOrganization._id,
   })
@@ -71,21 +72,24 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
   }
   req.organizationId = organization._id
   req.hiddenBuiltInClassTypes = organization.hiddenBuiltInClassTypes ?? []
+  req.builtInLabels = organization.builtInLabels
   next()
 })
 
-router.get('/workspaces/:organizationId/dashboard', cacheReadFor(60_000), async (req, res) => {
-  const { batchStatus, allUpcoming, batchType, includeRosterCounts, ...page } = parse(dashboardQuery, req.query)
+router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (req, res) => {
+  const { batchStatus, allUpcoming, batchType, includeRosterCounts, summaryOnly, ...page } = parse(dashboardQuery, req.query)
+  const summary = summaryOnly && !includeRosterCounts
   const filter = { organizationId: req.organizationId }
   const [batches, active, totalStudents, fees, totalHomework, counts] = await Promise.all([
-    paginate(Batch, { ...filter, ...(batchStatus && { status: batchStatus }), ...(batchType && batchCategoryFilter(batchType)) }, page,
+    summary ? undefined : paginate(Batch, { ...filter, ...batchStatusFilter(batchStatus), ...(batchType && batchCategoryFilter(batchType)) }, page,
       'organizationId name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName batchType accessPolicy privateRoom.schoolName privateRoom.className privateRoom.section privateRoom.maxParticipants privateRoom.enrollmentStatus privateRoom.enrollmentExpiresAt privateRoom.roomExpiresAt'),
     Batch.find({ ...filter, status: 'ACTIVE', batchType: { $ne: 'private' } }).select('name type batchType className classTypeName schedule').lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
     Homework.countDocuments({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }),
-    batchCounts(filter),
+    summary ? undefined : batchCounts({ ...filter, ...batchStatusFilter(batchStatus) }),
   ])
+  if (batches) for (const item of batches.items) item.status = effectiveBatchStatus(item)
   if (includeRosterCounts) await attachBatchParticipantCounts(batches.items)
   const upcoming = await attachUpcomingPlans(req.organizationId,
     summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))
@@ -94,7 +98,33 @@ router.get('/workspaces/:organizationId/dashboard', cacheReadFor(60_000), async 
   }))
 })
 
-router.use('/workspaces/:organizationId', cacheRead)
+router.use('/workspaces/:organizationId', (req, res, next) => {
+  const cache = /^\/(batches|class-types|grades)(\/|$)/.test(req.path) ? cacheDashboardRead : cacheRead
+  return cache(req, res, next)
+})
+
+const gradeSelection = z.strictObject({
+  grades: z.array(z.string().trim().min(1).max(80).transform((grade) => grade.replace(/\s+/gu, ' ')))
+    .refine((grades) => new Set(grades.map((grade) => grade.normalize('NFKC').toLowerCase())).size === grades.length,
+      'Each class can only be added once.'),
+})
+
+router.get('/workspaces/:organizationId/grades', async (req, res) => {
+  const membership = await Membership.findOne({
+    organizationId: req.organizationId, userId: req.user._id, status: 'ACTIVE',
+  }).select('+grades').lean()
+  if (!membership) throw new ApiError(403, 'This organization is unavailable to your account.')
+  res.json(new ApiResponse('Classes retrieved', membership.grades ?? []))
+})
+
+router.put('/workspaces/:organizationId/grades', async (req, res) => {
+  const { grades } = parse(gradeSelection, req.body)
+  const result = await Membership.updateOne({
+    organizationId: req.organizationId, userId: req.user._id, status: 'ACTIVE',
+  }, { $set: { grades } })
+  if (!result.matchedCount) throw new ApiError(403, 'This organization is unavailable to your account.')
+  res.json(new ApiResponse('Classes saved', grades))
+})
 
 router.use('/workspaces/:organizationId/batches', batchAccessRoutes(true))
 router.use('/workspaces/:organizationId', workspaceStudentRoutes)

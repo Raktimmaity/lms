@@ -23,7 +23,7 @@ const accessPolicy = new mongoose.Schema({
 
 const privateRoom = new mongoose.Schema({
   schoolName: { type: String, required: true },
-  className: { type: String, required: true },
+  className: String,
   section: String,
   invitationSlug: { type: String, required: true, select: false },
   passcodeHash: { type: String, required: true, select: false },
@@ -81,6 +81,7 @@ schema.index({ organizationId: 1, batchType: 1, status: 1 })
 
 schema.pre('validate', function () {
   const mode = this.accessPolicy?.mode
+  if (this.batchType === 'private' && this.privateRoom?.enrollmentStatus !== 'OPEN') this.status = 'INACTIVE'
   if (this.batchType === 'private' && (!this.privateRoom || mode !== 'invite_only')) this.invalidate('privateRoom', 'Private rooms require invitation settings.')
   if (this.batchType !== 'private' && this.privateRoom) this.invalidate('privateRoom', 'Invitation settings require a private room.')
   if (this.batchType === 'regular' && mode !== 'enrolled_only') this.invalidate('accessPolicy', 'Regular batches require enrollment.')

@@ -11,18 +11,25 @@ const choices = [
 const specialModes = ['all_registered', 'selected_classes', 'selected_batches', 'selected_students']
 const selectionFields = { selected_classes: 'classes', selected_batches: 'batches', selected_students: 'students' }
 
-export function BatchTypeCards({ value, onChange, locked }) {
+const descriptions = {
+  REGULAR: 'For students enrolled in this room.',
+  EXTRA: 'Choose who can attend this extra session.',
+  GRAMMAR_SPECIAL: 'Choose students from one or more classes.',
+  PRIVATE: 'Only students with an invitation can join.',
+}
+
+export function BatchTypeCards({ value, onChange, locked, roomTypes }) {
   return <fieldset className="space-y-2" disabled={locked}>
-    <legend className="font-bold">Batch type</legend>
-    <div className="grid gap-2 sm:grid-cols-3">
-      {choices.map(({ value: key, label, description, Icon, tone }) => (
+    <legend className="font-bold">{roomTypes ? 'Choose a class type' : 'Batch type'}</legend>
+    <div className={roomTypes ? 'grid gap-2' : 'grid gap-2 sm:grid-cols-3'}>
+      {(roomTypes ?? choices).map(({ value: key, label, kind, description, Icon, tone }) => (
         <label key={key} className="flex min-w-0 gap-2 rounded-xl border border-border p-3 has-checked:border-primary has-checked:bg-primary-light has-focus-visible:outline-2 has-focus-visible:outline-primary">
           <input type="radio" name="batch-category" checked={value === key} onChange={() => onChange(key)}
             className="mt-1 size-4 shrink-0 accent-primary" />
           <span className="min-w-0">
-            <Icon size={20} className={tone} aria-hidden="true" />
-            <strong className="mt-1 block text-sm">{label}</strong>
-            <span className="block text-xs text-secondary">{description}</span>
+            {Icon && <Icon size={20} className={tone} aria-hidden="true" />}
+            <strong className="block text-sm">{label}</strong>
+            <span className="block text-xs text-secondary">{description ?? descriptions[kind]}</span>
           </span>
         </label>
       ))}
@@ -31,18 +38,18 @@ export function BatchTypeCards({ value, onChange, locked }) {
   </fieldset>
 }
 
-export function SpecialAccessFields({ register, mode, selection, onSelect, options, legacy, errors }) {
+export function SpecialAccessFields({ register, mode, selection, onSelect, options, legacy, errors, creatingClass }) {
   const field = selectionFields[mode]
   const rows = options.data?.[field] ?? []
   return <fieldset className="space-y-3 rounded-xl border border-border p-3">
-    <legend className="px-1 font-bold">Access Management</legend>
-    <Field label="Student access" {...register('accessMode')} options={[
+    <legend className="px-1 font-bold">{creatingClass ? 'Student access' : 'Access Management'}</legend>
+    <Field label={creatingClass ? 'Who can join?' : 'Student access'} {...register('accessMode')} options={[
       ...(legacy ? [{ value: 'legacy', label: 'Keep existing eligibility rules' }] : []),
       ...specialModes.map((value) => ({ value, label: accessLabels[value] })),
     ]} />
     {legacy && mode === 'legacy' && <p className="text-sm text-secondary">{legacy}</p>}
     {field && <Resource resource={options}>
-      <details className="rounded-xl border border-border p-2">
+      <details key={mode} open={creatingClass} className="rounded-xl border border-border p-2">
         <summary className="cursor-pointer p-1 text-sm font-semibold">Choose {field} ({selection.length} selected)</summary>
         <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto p-1">
           {rows.map(({ _id, name }) => {

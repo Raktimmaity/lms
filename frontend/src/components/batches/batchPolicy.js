@@ -4,7 +4,7 @@ export const batchLabels = { regular: 'Regular', special: 'Special', private: 'P
 
 export const accessLabels = {
   enrolled_only: 'Enrolled students only',
-  all_registered: 'All classes',
+  all_registered: 'All registered students',
   selected_classes: 'Selected classes',
   selected_batches: 'Selected batches',
   selected_students: 'Selected students',

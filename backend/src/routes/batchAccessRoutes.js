@@ -60,7 +60,17 @@ export function batchAccessRoutes(workspace = false) {
         room.set(newRoomPasscode(invitationDetails(batch).passcode))
         room.invitationVersion++
       }
-      if (action === 'open' || action === 'close') room.enrollmentStatus = action === 'open' ? 'OPEN' : 'CLOSED'
+      if (action === 'activate' && room.enrollmentStatus !== 'OPEN') {
+        throw new ApiError(409, 'Open enrollment before activating this room.')
+      }
+      if (action === 'open' && room.enrollmentStatus !== 'OPEN') {
+        room.enrollmentStatus = 'OPEN'
+        batch.status = 'ACTIVE'
+      }
+      if (action === 'close') {
+        room.enrollmentStatus = 'CLOSED'
+        batch.status = 'INACTIVE'
+      }
       if (action === 'pause' || action === 'activate') batch.status = action === 'pause' ? 'INACTIVE' : 'ACTIVE'
       await batch.save({ session })
       return invitationDetails(batch)

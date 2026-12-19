@@ -8,6 +8,8 @@ const api = axios.create({
 })
 
 const reads = new Map()
+const pendingReads = new Map()
+const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|grades|batches\/access-options))?)(?:\?|$)/i
 const maxReads = 128
 const dailyWordPath = '/student/word-of-the-day'
 const fileReads = new Map()
@@ -20,6 +22,7 @@ let requestOrder = 0
 
 function invalidateReads() {
   reads.clear()
+  pendingReads.clear()
   fileReads.clear()
   pendingFileReads.clear()
   fileCacheBytes = 0
@@ -42,6 +45,7 @@ export function readCachedRequest(path) {
 
 export function clearCachedRequest(path) {
   reads.delete(path)
+  pendingReads.delete(path)
 }
 
 function evictFileRead(key) {
@@ -121,11 +125,37 @@ api.interceptors.response.use((response) => {
   return Promise.reject(requestError)
 })
 
+// A component can stop waiting without cancelling another component's request.
+function waitForRead(pending, signal) {
+  if (!signal) return pending
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
 export async function request(path, options = {}) {
   const { refresh, ...config } = options
   const cacheable = session && (config.method ?? 'get').toLowerCase() === 'get' && !config.params && !config.headers && !config.responseType
   const cached = cacheable && !refresh && !config.signal?.aborted ? readCachedRequest(path) : null
   if (cached) return cached.data
+
+  if (cacheable && sharedReadPath.test(path) && Object.keys(config).every((key) => key === 'signal' || key === 'method')) {
+    config.signal?.throwIfAborted()
+    let pending = pendingReads.get(path)
+    if (!pending || refresh) {
+      pending = fetchData(path, {}, refresh, cacheable).finally(() => {
+        if (pendingReads.get(path) === pending) pendingReads.delete(path)
+      })
+      pendingReads.set(path, pending)
+    }
+    return waitForRead(pending, config.signal)
+  }
+  return fetchData(path, config, refresh, cacheable)
+}
+
+async function fetchData(path, config, refresh, cacheable) {
 
   const started = generation
   const requestedAt = Date.now()

@@ -67,7 +67,7 @@ async function createStudentLogin(student, passwordHash, session) {
 router.get('/class-options', async (req, res) => {
   const { regularOnly, ...page } = parse(pageQuery.extend({ regularOnly: z.literal('true').optional() }), req.query)
   const category = regularOnly ? batchCategoryFilter('regular') : { batchType: { $ne: 'private' } }
-  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE', ...category }, page, 'name batchCode monthlyFee status schedule')
+  const classes = await paginate(Batch, { organizationId: req.organizationId, status: 'ACTIVE', ...category }, page, 'name className batchCode monthlyFee status schedule')
   res.json(new ApiResponse('Active classes retrieved', classes))
 })
 

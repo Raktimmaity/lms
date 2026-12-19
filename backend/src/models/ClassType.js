@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 
-export const customClassKinds = ['REGULAR', 'GRAMMAR_SPECIAL']
+export const customClassKinds = ['REGULAR', 'GRAMMAR_SPECIAL', 'PRIVATE']
 
 const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },

@@ -9,7 +9,7 @@ import { statuses } from '../models/User.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { code, lockOrganization, lockTeacher, transaction } from '../utils/management.js'
-import { academicClassLabel, accessModes, attachBatchParticipantCounts, batchCategories, batchCategory, batchCategoryFilter, classKey, specialAccessModes } from '../utils/batchAccess.js'
+import { academicClassLabel, accessModes, attachBatchParticipantCounts, batchCategories, batchCategory, batchCategoryFilter, batchStatusFilter, classKey, effectiveBatchStatus, specialAccessModes } from '../utils/batchAccess.js'
 import { invitationSecrets, newRoomPasscode, roomInvitationSlug } from '../utils/privateRooms.js'
 import { batchAccessRoutes } from './batchAccessRoutes.js'
 import { publicUserPhones } from '../utils/phoneProtection.js'
@@ -38,7 +38,7 @@ const accessPolicy = z.strictObject({
   allowedStudentIds: z.array(objectId).max(1000).default([]),
 })
 const roomSettings = z.strictObject({
-  schoolName: name, className: z.string().trim().min(1).max(80),
+  schoolName: name, className: z.string().trim().max(80).optional(),
   section: z.string().trim().max(80).optional(),
   maxParticipants: z.number().int().min(1).max(10000).optional(),
   enrollmentExpiresAt: z.iso.datetime().nullable().optional(),
@@ -119,8 +119,11 @@ export async function saveBatch(id, changes, creator, workspace) {
       throw new ApiError(409, 'An existing batch cannot change its access category or organization.')
     }
     if (draft.batchType === 'private') {
+      if (original?.privateRoom?.enrollmentStatus !== 'OPEN') {
+        if (original && changes.status === 'ACTIVE') throw new ApiError(409, 'Open enrollment before activating this room.')
+        draft.status = 'INACTIVE'
+      }
       draft.type = 'REGULAR'
-      draft.classTypeId = null
       draft.schedule = []
       draft.monthlyFee = 0
     }
@@ -136,28 +139,49 @@ export async function saveBatch(id, changes, creator, workspace) {
         _id: draft.classTypeId, organizationId: draft.organizationId,
       }).select('name kind').session(session)
       if (!classType) throw new ApiError(400, 'Select a class type from this organization.')
-      draft.type = classType.kind
+      if ((classType.kind === 'PRIVATE') !== (draft.batchType === 'private')) {
+        throw new ApiError(400, 'Choose a matching class type for this room.')
+      }
+      draft.type = classType.kind === 'PRIVATE' ? 'REGULAR' : classType.kind
       classTypeName = classType.name
     }
     const schema = workspace || (original && original.maxStudents === undefined) ? scheduledBatch : complete
     const values = parse(schema, draft)
     if (values.batchType !== 'private' && values.privateRoom) throw new ApiError(400, 'Private room settings require a private batch.')
-    if (values.batchType === 'private' && !values.privateRoom) throw new ApiError(400, 'Enter the school name and academic class.')
+    if (values.batchType === 'private' && !values.privateRoom) throw new ApiError(400, 'Enter the school name.')
     if (values.type !== 'GRAMMAR_SPECIAL') {
       values.eligibleClasses = []
       values.studentAccess = 'SELECTED_CLASSES'
     }
 
     const organization = await lockOrganization(values.organizationId, session)
+    const builtInKind = values.batchType === 'private' ? 'PRIVATE' : values.type
+    if (!values.classTypeId && !classTypeName) {
+      classTypeName = organization.builtInLabels?.[builtInKind]
+    }
     values.accessPolicy = previous?.accessPolicy && sameAccessPolicy(previous.accessPolicy, values.accessPolicy)
       ? previous.accessPolicy : await normalizeAccessPolicy(values, organization._id, session)
-    if (workspace && values.batchType !== 'private' && !values.classTypeId && organization.hiddenBuiltInClassTypes?.includes(values.type) &&
+    if (workspace && !values.classTypeId && organization.hiddenBuiltInClassTypes?.includes(builtInKind) &&
       (!original || original.type !== values.type || original.classTypeId)) {
       throw new ApiError(400, 'Select a class type currently available in this organization.')
     }
     if (workspace && (organization.status !== 'ACTIVE' ||
       !(await Membership.exists({ organizationId: organization._id, userId: workspace.userId, status: 'ACTIVE' }).session(session)))) {
       throw new ApiError(403, 'This organization is unavailable to your account.')
+    }
+    if (workspace && !original) {
+      if (values.batchType !== 'private' && (values.type === 'REGULAR') !== (values.batchType === 'regular')) {
+        throw new ApiError(400, 'Choose a matching class type for this room.')
+      }
+      if (values.batchType === 'regular') {
+        const selected = values.className && await Membership.exists({
+          organizationId: organization._id, userId: workspace.userId, status: 'ACTIVE', grades: values.className,
+        }).session(session)
+        if (!selected) throw new ApiError(400, 'Choose a saved class from Classes before creating a regular room.')
+      } else if (values.batchType === 'special') {
+        if (!values.accessPolicy) throw new ApiError(400, 'Choose who can join this room.')
+        values.className = ''
+      }
     }
     if (organization.status !== 'ACTIVE' && (!original || values.status === 'ACTIVE')) {
       throw new ApiError(409, 'Select an active organization.')
@@ -224,7 +248,7 @@ async function normalizeAccessPolicy(values, organizationId, session) {
   if (mode === 'selected_classes') {
     const allowedClasses = [...new Set(policy.allowedClasses.map(classKey))]
     const batches = await Batch.find({ ...filter, ...batchCategoryFilter('regular') }).select('className name').session(session).lean()
-    const available = new Set(batches.flatMap((batch) => [classKey(batch.name), classKey(academicClassLabel(batch))]))
+    const available = new Set(batches.map((batch) => classKey(academicClassLabel(batch))))
     if (!allowedClasses.length || allowedClasses.some((name) => !available.has(name))) {
       throw new ApiError(400, 'Select existing academic classes in this organization.')
     }
@@ -251,7 +275,7 @@ router.post('/', async (req, res) => {
 
 router.get('/', async (req, res) => {
   const { search, className, organizationId, type, batchType, status, ...page } = parse(query, req.query)
-  const filter = { ...(organizationId && { organizationId }), ...(type && { type }), ...(status && { status }) }
+  const filter = { ...(organizationId && { organizationId }), ...(type && { type }) }
   if (search) {
     const term = literalSearch(search)
     filter.$or = [{ name: term }, { batchCode: term }]
@@ -261,7 +285,7 @@ router.get('/', async (req, res) => {
     filter.$and = [{ $or: [{ className: term }, { eligibleClasses: term }] }]
   }
   const [results, counts] = await Promise.all([
-    paginate(Batch, batchType ? { $and: [filter, batchCategoryFilter(batchType)] } : filter, page),
+    paginate(Batch, { $and: [filter, batchStatusFilter(status), ...(batchType ? [batchCategoryFilter(batchType)] : [])] }, page),
     batchCounts(organizationId ? { organizationId } : {}),
   ])
   results.counts = counts
@@ -271,6 +295,7 @@ router.get('/', async (req, res) => {
     { path: 'teacherId', select: 'name username phoneUsernameEncrypted', options: { lean: true } },
   ])
   for (const batch of results.items) {
+    batch.status = effectiveBatchStatus(batch)
     if (batch.teacherId) batch.teacherId = publicUserPhones(batch.teacherId)
   }
   res.json(new ApiResponse('Batches retrieved', results))
@@ -281,6 +306,7 @@ router.get('/:id', async (req, res) => {
     .populate('organizationId', 'name organizationCode status type').populate('teacherId', 'name username phoneUsernameEncrypted').lean()
   if (!batch) throw new ApiError(404, 'Batch not found.')
   if (batch.teacherId) batch.teacherId = publicUserPhones(batch.teacherId)
+  batch.status = effectiveBatchStatus(batch)
   res.json(new ApiResponse('Batch retrieved', batch))
 })
 

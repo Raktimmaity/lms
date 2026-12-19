@@ -40,6 +40,15 @@ test('all four special policies recalculate from registered student and active r
   assert.equal(allowed({ ...enrolled, organizationId: 'other' }, 'all_registered'), false)
 })
 
+test('a room name cannot grant access to a different grade', () => {
+  const student = registeredBatchActor('lexora', 'student', [{ batchId: 'five' }], [{ ...regular, name: 'Class 6' }])
+  assert.equal(allowed(student, 'selected_classes', { allowedClasses: ['class 6'] }), false)
+  assert.equal(allowed(student, 'selected_classes', { allowedClasses: ['class 5'] }), true)
+  const extra = { ...special, type: 'EXTRA', className: '', accessPolicy: { mode: 'selected_students', allowedStudentIds: ['student'] } }
+  assert.equal(canAccessBatch(student, extra), true)
+  assert.equal(canAccessBatch(actor([], 'other'), extra), false)
+})
+
 test('existing grammar access remains compatible for enrolled and matched students', () => {
   const legacy = { ...regular, _id: 'special', type: 'GRAMMAR_SPECIAL', eligibleClasses: ['Class 5'] }
   assert.equal(batchCategory(legacy), 'special')
@@ -57,7 +66,7 @@ test('private rooms deny registered access and invitation-only guests cannot acc
   assert.equal(allowed(guest, 'all_registered'), false)
 })
 
-test('private room secrets are protected and enrollment and learning states are independent', async () => {
+test('closed enrollment disables a private room and protects its invitation', async () => {
   process.env.PHONE_DATA_KEY ||= randomBytes(32).toString('hex')
   const id = new mongoose.Types.ObjectId()
   const credentials = newRoomPasscode()
@@ -77,8 +86,15 @@ test('private room secrets are protected and enrollment and learning states are 
   assert.equal(json.privateRoom.passcodeEncrypted, undefined)
   assert.equal(json.privateRoom.invitationSlug, undefined)
   assert.equal(invitationIsOpen(batch), false)
+  assert.equal(batch.status, 'INACTIVE')
+  assert.equal(invitation.status, 'INACTIVE')
   batch.privateRoom.enrollmentStatus = 'OPEN'
+  batch.status = 'ACTIVE'
   assert.equal(invitationIsOpen(batch), true)
+  batch.privateRoom.enrollmentStatus = 'CLOSED'
+  await batch.validate()
+  assert.equal(batch.status, 'INACTIVE')
+  batch.privateRoom.enrollmentStatus = 'OPEN'
   batch.status = 'INACTIVE'
   assert.equal(invitationIsOpen(batch), false)
   batch.status = 'ACTIVE'

@@ -88,7 +88,7 @@ function ContentHeading({ icon: Icon, inline, compact, children }) {
   </h3>
 }
 
-export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false, compact = false }) {
+export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false, compact = false, sectionRefs }) {
   const { materials = [], videos = [], questions = [] } = plan
   const [expanded, setExpanded] = useState(false)
   const showPracticeAnswers = showAnswers && questions.length > 0
@@ -98,8 +98,16 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
 
   const sectionClass = compact ? 'space-y-2 rounded-2xl border border-border bg-white p-3 shadow-sm'
     : inline ? 'space-y-4 rounded-2xl border border-border bg-white p-4 sm:p-5' : 'space-y-2'
+  function sectionProps(key) {
+    if (!sectionRefs) return { className: sectionClass }
+    return {
+      ref: (element) => { sectionRefs.current[key] = element },
+      tabIndex: -1,
+      className: `${sectionClass} scroll-mt-[calc(5rem+env(safe-area-inset-top))] shadow-sm focus-visible:outline-primary`,
+    }
+  }
   const sections = <>
-    {materials.length > 0 && <section className={sectionClass}>
+    {materials.length > 0 && <section {...sectionProps('materials')}>
       <ContentHeading icon={FolderOpen} inline={inline} compact={compact}>Study materials
         {compact && <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[.65rem] font-medium text-slate-600">
           {materials.length} {materials.length === 1 ? 'file' : 'files'}
@@ -107,7 +115,7 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
       </ContentHeading>
       <ul className="space-y-2">{materials.map((file) => <StudyMaterial key={file._id} file={file} endpoint={materialEndpoint} compact={compact} />)}</ul>
     </section>}
-    {videos.length > 0 && <section className={sectionClass}>
+    {videos.length > 0 && <section {...sectionProps('videos')}>
       <ContentHeading icon={CirclePlay} inline={inline} compact={compact}>Video lectures</ContentHeading>
       {videos.map(({ _id, title, videoId }) => <div key={_id} className={inline ? 'overflow-hidden rounded-xl border border-border' : 'space-y-2'}>
         <div className={inline ? 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-background px-3 py-2.5' : 'space-y-1'}>
@@ -121,7 +129,7 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
           className={`block aspect-video w-full bg-slate-950 ${inline ? '' : 'rounded-lg'}`} loading="lazy" allowFullScreen />}
       </div>)}
     </section>}
-    {showPracticeAnswers && <section className={sectionClass}>
+    {showPracticeAnswers && <section {...sectionProps('questions')}>
       <ContentHeading icon={ListChecks} inline={inline}>Practice questions</ContentHeading>
       {questions.map((question, index) => <PracticeAnswer key={question._id} question={question} number={index + 1} />)}
     </section>}

@@ -1,6 +1,6 @@
-import { Ban, History, ListFilter, Plus, Search, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
+import { Ban, ChevronRight, Phone, History, ListFilter, Plus, Search, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { createPortal, flushSync } from 'react-dom'
+import { createPortal } from 'react-dom'
 import { useWatch } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { z } from 'zod'
@@ -28,14 +28,30 @@ const feeBadges = {
 const schema = z.object({
   name: z.string().trim().min(1, 'Enter the student name.').max(120),
   mobile: z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit phone number.'),
-  batchId: z.string().min(1, 'Select a class.'),
+  batchId: z.string().min(1, 'Select a room.'),
 })
 
-export function AddStudent({ path, onSaved, onClasses, initialBatchId = '' }) {
-  const [credentials, setCredentials] = useState(null)
+export function AddStudent({ path, onSaved, onGrades, onCreate, initialBatchId = '' }) {
+  const grades = useResource(`${path}/grades`)
   const classes = useCatalog(`${path}/class-options?regularOnly=true`)
-  const { register, control, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    defaults: { name: '', mobile: '', batchId: initialBatchId }, schema, path: `${path}/students`,
+  const initialRoom = classes.data?.find((room) => room._id === initialBatchId && grades.data?.includes(room.className))
+
+  return <Resource resource={grades}>
+    {grades.data?.length ? <Resource resource={classes}>
+      <StudentEnrollmentForm path={path} grades={grades.data} rooms={classes.data ?? []}
+        initialRoom={initialRoom} onSaved={onSaved} onCreate={onCreate} />
+    </Resource> : <Panel>
+      <p className="mb-3 text-sm text-secondary">Save the classes you teach before adding students.</p>
+      <Action onClick={onGrades}>Add classes</Action>
+    </Panel>}
+  </Resource>
+}
+
+function StudentEnrollmentForm({ path, grades, rooms, initialRoom, onSaved, onCreate }) {
+  const [credentials, setCredentials] = useState(null)
+  const [grade, setGrade] = useState(initialRoom?.className ?? '')
+  const { register, control, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
+    defaults: { name: '', mobile: '', batchId: initialRoom?._id ?? '' }, schema, path: `${path}/students`,
     onSaved: (saved) => {
       if (saved.credentials) setCredentials({ ...saved.credentials, restored: saved.restored })
       else onSaved()
@@ -43,34 +59,43 @@ export function AddStudent({ path, onSaved, onClasses, initialBatchId = '' }) {
     message: 'Student added.',
   })
   const selectedId = useWatch({ control, name: 'batchId' })
-  const selected = classes.data?.find(({ _id }) => _id === selectedId)
+  const matchingRooms = grade ? rooms.filter((room) => room.className === grade) : []
+  const selected = matchingRooms.find(({ _id }) => _id === selectedId)
   const options = [
-    { value: '', label: 'Select an active class' },
-    ...(classes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name })),
+    { value: '', label: 'Select a room' },
+    ...matchingRooms.map(({ _id, name }) => ({ value: _id, label: name })),
   ]
 
-  return <section aria-labelledby="add-student-title">
-    <Resource resource={classes}>
-      {classes.data?.length ? <Panel>
-        <form onSubmit={submit} noValidate className="space-y-4">
-          <Field label="Student name" {...register('name')} error={errors.name?.message} required />
-          <Field label="Phone number" type="tel" inputMode="numeric" {...register('mobile')} error={errors.mobile?.message} required />
-          <Field label="Class" {...register('batchId')} options={options} error={errors.batchId?.message} required />
-          {selected && <div aria-live="polite" className="rounded-xl bg-primary-light px-3 py-2 text-sm text-primary-dark">
-            <p className="font-semibold">Monthly fee per student</p>
-            <p className="text-lg font-bold">{currency.format(selected.monthlyFee ?? 0)}</p>
-            <p>This month’s fee is due on the first day of next month.</p>
-          </div>}
-          {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-          <PrimaryButton type="submit" disabled={Boolean(credentials)} loading={isSubmitting} loadingLabel="Saving…">Add student</PrimaryButton>
-        </form>
-      </Panel> : <Panel>
-        <p className="mb-3 text-sm text-secondary">Create an active class before adding students.</p>
-        <Action onClick={onClasses}>Go to Classes</Action>
-      </Panel>}
-    </Resource>
+  function changeGrade(event) {
+    const next = event.target.value
+    const matches = rooms.filter((room) => next && room.className === next)
+    setGrade(next)
+    setValue('batchId', matches.length === 1 ? matches[0]._id : '', { shouldDirty: true })
+  }
+
+  return <>
+    <Panel>
+      <form onSubmit={submit} noValidate className="space-y-4">
+        <Field label="Student name" {...register('name')} error={errors.name?.message} required />
+        <Field label="Phone number" type="tel" inputMode="numeric" {...register('mobile')} error={errors.mobile?.message} required />
+        <Field id="student-grade" label="Class" value={grade} onChange={changeGrade} required
+          options={[{ value: '', label: 'Select a class' }, ...grades.map((label) => ({ value: label, label }))]} />
+        {grade && (matchingRooms.length ? <Field label="Room" {...register('batchId')} value={selectedId}
+          options={options} error={errors.batchId?.message} required /> : <div className="space-y-2">
+          <p role="status" className="text-sm text-secondary">No active regular room for {grade}. Create or activate a room to enroll students.</p>
+          <Action type="button" onClick={onCreate}>Create room</Action>
+        </div>)}
+        {selected && <div aria-live="polite" className="rounded-xl bg-primary-light px-3 py-2 text-sm text-primary-dark">
+          <p className="font-semibold">Monthly fee per student</p>
+          <p className="text-lg font-bold">{currency.format(selected.monthlyFee ?? 0)}</p>
+          <p>This month’s fee is due on the first day of next month.</p>
+        </div>}
+        {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
+        <PrimaryButton type="submit" disabled={!selected || Boolean(credentials)} loading={isSubmitting} loadingLabel="Saving…">Add student</PrimaryButton>
+      </form>
+    </Panel>
     {credentials && <StudentLoginDialog credentials={credentials} onClose={onSaved} />}
-  </section>
+  </>
 }
 
 function StudentLoginDialog({ credentials, onClose }) {
@@ -92,26 +117,33 @@ function StudentLoginDialog({ credentials, onClose }) {
 
 export default function Students({ path, page, setPage, onAdd, onChange, actionsContainer, profileView, onProfile, onBack, initialFeeStatus = '', initialBatchId = '' }) {
   const [archived, setArchived] = useState(false)
-  const [showSearch, setShowSearch] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState({ batchId: initialBatchId, feeStatus: initialFeeStatus })
   const [draftFilters, setDraftFilters] = useState(filters)
   const { batchId, feeStatus } = filters
-  const searchInput = useRef(null)
   const filterDialog = useRef(null)
-  const classes = useCatalog(showFilters ? `${path}/class-options` : null)
-  const query = new URLSearchParams({ page, archived })
+  const roster = Boolean(initialBatchId)
+  const classes = useCatalog(showFilters && !roster ? `${path}/class-options` : null)
+  const query = new URLSearchParams({ archived })
+  if (!roster) query.set('page', page)
   if (search.trim()) query.set('search', search.trim())
   if (batchId) query.set('batchId', batchId)
   if (feeStatus) query.set('feeStatus', feeStatus)
-  const students = useResource(`${path}/students?${query}`)
+  const url = `${path}/students?${query}`
+  const pagedStudents = useResource(roster ? null : url)
+  const enrolled = useCatalog(roster ? url : null)
+  const students = roster ? enrolled : pagedStudents
   const [selectedId, setSelectedId] = useState(null)
   const [profileTab, setProfileTab] = useState('basic')
   const profile = useResource(profileView && selectedId ? `${path}/students?enrollmentId=${selectedId}&archived=${archived}` : null)
   const [saving, setSaving] = useState(false)
   const [credentials, setCredentials] = useState(null)
-  const data = students.data
+  const data = pagedStudents.data
+  const items = roster ? enrolled.data : data?.items
+  const total = roster ? items?.length : data?.total
+  const filtered = Boolean((!roster && batchId) || feeStatus)
+  const roomName = roster && items?.[0]?.batchId?.name
 
   function openFilters() {
     setDraftFilters(filters)
@@ -126,18 +158,10 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
     filterDialog.current.close()
   }
 
-  function toggleSearch() {
-    if (showSearch) {
-      setShowSearch(false)
-      if (search) {
-        setSearch('')
-        setPage(1)
-      }
-      return
-    }
-
-    flushSync(() => setShowSearch(true))
-    searchInput.current?.focus({ preventScroll: true })
+  function clearFilters() {
+    setSearch('')
+    setFilters({ batchId: initialBatchId, feeStatus: '' })
+    setPage(1)
   }
 
   async function recordPayment(id, name, fee) {
@@ -206,31 +230,37 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
     {credentials && <StudentLoginDialog credentials={credentials} onClose={() => setCredentials(null)} />}
   </section>
 
-  return <section aria-labelledby="students-title">
+  return <section aria-labelledby="students-title" className="flex min-h-0 flex-1 flex-col">
     {actionsContainer && createPortal(<>
-      <button type="button" aria-label="Enrollment history" aria-pressed={archived} title="Enrollment history"
+      {!roster && <button type="button" aria-label="Enrollment history" aria-pressed={archived} title="Enrollment history"
         className="inline-flex size-11 items-center justify-center text-secondary aria-pressed:text-primary focus-visible:outline-2 focus-visible:outline-primary"
         onClick={() => { setArchived(!archived); setPage(1) }}>
         <History size={21} aria-hidden="true" />
-      </button>
+      </button>}
       {!archived && <Action onClick={onAdd} aria-label="Add new student"><Plus size={17} aria-hidden="true" /> Add New</Action>}
     </>, actionsContainer)}
-    <div className="mb-2 flex items-center justify-end gap-1">
-      {showSearch && <div className="min-w-0 flex-1">
-        <input ref={searchInput} type="text" inputMode="search" aria-label="Search by name or full phone number" placeholder="Name or full phone number"
+    <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-surface px-3 focus-within:border-primary">
+        <Search size={18} className="shrink-0 text-secondary" aria-hidden="true" />
+        <input type="search" aria-label="Search by name or full phone number" placeholder="Name or full phone number"
           maxLength={100} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }}
-          className="min-h-11 w-full rounded-full border-0 bg-white px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary/40" />
-      </div>}
-      <button type="button" aria-label={showSearch ? 'Close search' : 'Search students'} aria-expanded={showSearch}
-        className={`org-icon-button shrink-0 ${showSearch ? 'text-primary!' : ''}`}
-        onClick={toggleSearch}>
-        {showSearch ? <X size={20} aria-hidden="true" /> : <Search size={20} aria-hidden="true" />}
-      </button>
+          className="min-h-11 min-w-0 flex-1 bg-transparent text-sm text-heading outline-none" />
+      </div>
       <button type="button" aria-label="Filter students" aria-expanded={showFilters} aria-haspopup="dialog" aria-controls="student-filters"
-        className={`org-icon-button shrink-0 ${batchId || feeStatus ? 'text-primary!' : ''}`}
+        className={`grid size-11 shrink-0 place-items-center rounded-xl border ${filtered ? 'border-primary bg-primary text-white' : 'border-border bg-surface text-primary-dark'}`}
         onClick={openFilters}>
         <ListFilter size={20} aria-hidden="true" />
       </button>
+    </div>
+    <div className="flex min-h-12 items-center gap-2">
+      <h2 className="min-w-0 truncate text-sm font-bold text-heading">
+        {roomName || (archived ? 'Enrollment history' : search.trim() || filtered ? 'Matching students' : 'All students')}
+      </h2>
+      <span role="status" className="rounded-full bg-primary-light px-2.5 py-1 text-xs font-bold tabular-nums text-primary-dark">
+        {total ?? '…'}
+      </span>
+      {(filtered || search.trim()) && <button type="button" onClick={clearFilters}
+        className="ml-auto min-h-11 shrink-0 px-2 text-xs font-bold text-primary-dark">Clear all</button>}
     </div>
     <dialog ref={filterDialog} id="student-filters" className="org-student-filter-drawer" aria-labelledby="student-filters-title"
       onClose={() => setShowFilters(false)} onClick={(event) => {
@@ -243,10 +273,10 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
             <X size={20} aria-hidden="true" />
           </button>
         </header>
-        <Resource resource={classes}>
+        {!roster && <Resource resource={classes}>
           <Field label="Class" value={draftFilters.batchId} onChange={(event) => setDraftFilters({ ...draftFilters, batchId: event.target.value })}
             options={[{ value: '', label: 'All classes' }, ...(classes.data ?? []).map(({ _id, name }) => ({ value: _id, label: name }))]} />
-        </Resource>
+        </Resource>}
         <Field label="Fee status" value={draftFilters.feeStatus} onChange={(event) => setDraftFilters({ ...draftFilters, feeStatus: event.target.value })}
           options={[{ value: '', label: 'All fee statuses' }, { value: 'pending', label: 'Pending' },
             { value: 'paid', label: 'Paid' }, { value: 'current', label: 'Up to date' }, { value: 'no-fee', label: 'No fee' }]} />
@@ -255,42 +285,41 @@ export default function Students({ path, page, setPage, onAdd, onChange, actions
         </div>
       </form>
     </dialog>
-    <Resource resource={students}>
-      {data?.items.length ? <div className="org-class-list overflow-x-auto">
-        <table aria-label="Student enrollments" className="w-full text-left text-xs sm:text-sm">
-          <thead className="border-b border-border bg-primary-light text-primary-dark">
-            <tr>
-              <th scope="col" className="px-2 py-3">Sl.</th>
-              <th scope="col" className="px-2 py-3">Name</th>
-              <th scope="col" className="px-2 py-3">Phone</th>
-              <th scope="col" className="px-2 py-3">Fee Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {data.items.map(({ _id, studentId, batchId: batch, batchName, monthlyFee, pendingFees,
-              feeStatus: status = pendingFees > 0 ? 'pending' : monthlyFee > 0 ? 'current' : 'no-fee' }, index) => <tr key={_id}>
-              <td className="px-2 py-3">{(data.page - 1) * data.limit + index + 1}</td>
-              <td className="px-2 py-3">
-                <button type="button" className="text-left font-semibold text-primary-dark wrap-anywhere"
-                  onClick={() => { setSelectedId(_id); setProfileTab('basic'); onProfile() }}>
-                  {studentId?.name ?? 'Student unavailable'}
-                </button>
-                <span className="text-secondary wrap-anywhere"> · {batch?.name ?? batchName ?? 'Class unavailable'}</span>
-              </td>
-              <td className="px-2 py-3 whitespace-nowrap">{studentId?.mobile ?? '—'}</td>
-              <td className="px-2 py-3">
-                <span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${feeBadges[status].color}`}>
-                  {status === 'pending' ? `${currency.format(pendingFees)} pending` : feeBadges[status].label}
+    <div key={url} role="region" aria-label="Student enrollments" tabIndex={0}
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-3 focus-visible:outline-primary">
+      <Resource resource={students}>
+        {items?.length ? <ul className="space-y-2.5">
+          {items.map(({ _id, studentId, batchId: batch, batchName, monthlyFee, pendingFees,
+            feeStatus: status = pendingFees > 0 ? 'pending' : monthlyFee > 0 ? 'current' : 'no-fee' }) => {
+            const name = studentId?.name || 'Student unavailable'
+            const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+            return <li key={_id}>
+              <button type="button" onClick={() => { setSelectedId(_id); setProfileTab('basic'); onProfile() }}
+                className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 rounded-2xl border border-border bg-surface p-3 text-left shadow-sm transition-colors hover:border-primary focus-visible:outline-primary">
+                <span aria-hidden="true" className="grid size-11 place-items-center rounded-full bg-primary-light text-sm font-bold text-primary-dark">{initials}</span>
+                <span className="min-w-0">
+                  <span className="block font-bold text-heading wrap-anywhere">{name}</span>
+                  <span className="mt-0.5 block text-xs text-secondary wrap-anywhere">{batch?.name ?? batchName ?? 'Class unavailable'}</span>
                 </span>
-              </td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div> : <Panel><p className="text-sm text-secondary">
-        {search.trim() || batchId || feeStatus ? 'No matching students.' : archived ? 'No archived enrollments.' : 'No students enrolled yet.'}
-      </p></Panel>}
-    </Resource>
-    <Pagination list={{ data, page, setPage }} />
+                <ChevronRight size={18} className="text-secondary" aria-hidden="true" />
+                <span className="col-span-full flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                  <span className="inline-flex items-center gap-1.5 text-sm tabular-nums text-secondary">
+                    <Phone size={14} aria-hidden="true" />{studentId?.mobile ?? '—'}
+                  </span>
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${feeBadges[status].color}`}>
+                    {status === 'pending' ? `${currency.format(pendingFees)} pending` : feeBadges[status].label}
+                  </span>
+                </span>
+              </button>
+            </li>
+          })}
+        </ul> : <Panel className="text-center">
+          <UserRound className="mx-auto mb-2 text-primary-dark" aria-hidden="true" />
+          <p className="text-sm text-secondary">{search.trim() || filtered ? 'No matching students.' : archived ? 'No archived enrollments.' : 'No students enrolled yet.'}</p>
+        </Panel>}
+      </Resource>
+      {!roster && <Pagination list={{ data, page, setPage }} />}
+    </div>
   </section>
 }
 

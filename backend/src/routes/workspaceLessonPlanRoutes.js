@@ -6,19 +6,20 @@ import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/Le
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { discardHomeworkFile, parseLessonMaterial, sendHomeworkFile, storeHomeworkFile } from '../utils/homeworkStorage.js'
-import { availableLessonSessions, isUpcomingSession, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
+import { availableLessonSessions, isUpcomingSession, lessonClock, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
+import { effectiveBatchStatus } from '../utils/batchAccess.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { practiceQuestion } from '../utils/practice.js'
 import { recordStudentNotification } from '../utils/studentNotifications.js'
 import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
 const router = Router()
-const maxMaterials = 5
+const maxMaterials = 10
 const materialStorage = { lesson: true }
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
 const multipart = multer({
   defParamCharset: 'utf8',
-  limits: { files: maxMaterials, fileSize: 8 * 1024 * 1024, fields: 1, fieldSize: 256 * 1024, parts: 7, fieldNestingDepth: 0 },
+  limits: { files: maxMaterials, fileSize: 8 * 1024 * 1024, fields: 1, fieldSize: 256 * 1024, parts: maxMaterials + 2, fieldNestingDepth: 0 },
 }).array('materials', maxMaterials)
 
 function youtubeVideoId(link) {
@@ -55,7 +56,7 @@ function readMaterials(req, res, next) {
   if (!req.is('multipart/form-data')) return next()
   multipart(req, res, (error) => {
     if (error?.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'Each study material must be 8 MB or smaller.'))
-    if (error) return next(new ApiError(400, 'Upload up to five files using the lesson plan form.'))
+    if (error) return next(new ApiError(400, 'Upload up to 10 files using the lesson plan form.'))
     try {
       req.body = JSON.parse(req.body.plan)
     } catch {
@@ -68,24 +69,28 @@ function readMaterials(req, res, next) {
 router.get('/lesson-plans', async (req, res) => {
   const page = parse(pageQuery, req.query)
   const organizationId = req.organizationId
-  const batches = await Batch.find({ organizationId }).select('name status schedule').lean()
+  const batches = await Batch.find({ organizationId }).select('name status schedule batchType').lean()
   const byId = new Map(batches.map((batch) => [String(batch._id), batch]))
   const results = await paginate(LessonPlan, { organizationId, batchId: { $in: batches.map(({ _id }) => _id) } },
     page, `${planDetails} ${lessonContentDetails}`, { date: 1, startTime: 1, _id: 1 })
   res.json(new ApiResponse('Lesson plans retrieved', {
     ...results,
-    items: results.items.map((plan) => ({ ...publicLessonPlan(plan), batch: byId.get(String(plan.batchId)) })),
+    items: results.items.map((plan) => {
+      const batch = byId.get(String(plan.batchId))
+      return { ...publicLessonPlan(plan), batch, allDay: batch.batchType === 'private' }
+    }),
   }))
 })
 
 router.get('/batches/:batchId/lesson-plans', async (req, res) => {
   const filter = { organizationId: req.organizationId, batchId: parse(objectId, req.params.batchId) }
-  const batch = await Batch.findOne({ _id: filter.batchId, organizationId: filter.organizationId }).select('status schedule').lean()
+  const batch = await Batch.findOne({ _id: filter.batchId, organizationId: filter.organizationId })
+    .select('status schedule batchType privateRoom.enrollmentStatus').lean()
   if (!batch) {
     throw new ApiError(404, 'Class not found.')
   }
   const plans = (await LessonPlan.find(filter).select(`${planDetails} ${lessonContentDetails}`)
-    .sort({ date: -1, startTime: -1 }).lean()).map(publicLessonPlan)
+    .sort({ date: -1, startTime: -1 }).lean()).map((plan) => ({ ...publicLessonPlan(plan), allDay: batch.batchType === 'private' }))
   const data = req.query.includeSlots === 'true'
     ? { plans, availableSessions: availableLessonSessions(batch, plans) }
     : plans
@@ -104,14 +109,16 @@ async function saveLessonPlan(req, res) {
   async function save(session) {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
     const batch = await Batch.findOne({ _id: batchId, organizationId, status: 'ACTIVE' }).session(session)
-    if (!batch) throw new ApiError(404, 'Select an active class in this organization.')
+    if (!batch || effectiveBatchStatus(batch) !== 'ACTIVE') throw new ApiError(404, 'Select an active class in this organization.')
 
     const slot = scheduledSlot(batch, date, startTime)
     if (!slot) throw new ApiError(400, 'Choose a date and time that match the class schedule.')
     const key = { organizationId, batchId, date, startTime }
     const existing = await LessonPlan.findOne(key).session(session)
     if (req.method === 'POST') {
-      if (!isUpcomingSession(date, startTime)) throw new ApiError(400, 'Choose an upcoming class session.')
+      if (slot.allDay ? date < lessonClock().date : !isUpcomingSession(date, startTime)) {
+        throw new ApiError(400, 'Choose today or a future date with an available session.')
+      }
       if (existing) throw new ApiError(409, 'A lesson plan already exists for this session. Open it to edit.')
       const [created] = await LessonPlan.create([{
         ...key, ...details, materials: uploaded, endTime: slot.endTime, createdBy: req.user._id,
@@ -126,7 +133,7 @@ async function saveLessonPlan(req, res) {
     }
     const retained = existing.materials.filter(({ _id }) => !selected.has(String(_id)))
     if (retained.length + uploaded.length > maxMaterials) {
-      throw new ApiError(400, 'Keep up to five study materials per lesson plan.')
+      throw new ApiError(400, 'Keep up to 10 study materials per lesson plan.')
     }
     const removed = existing.materials.filter(({ _id }) => selected.has(String(_id)))
     const addsVideos = details.videos?.some(({ videoId }) => !existing.videos.some((video) => video.videoId === videoId))
@@ -163,21 +170,22 @@ function lessonKey(req) {
 
 router.patch('/batches/:batchId/lesson-plans/:id/complete', async (req, res) => {
   const key = lessonKey(req)
+  const { completed } = parse(z.strictObject({ completed: z.boolean().default(true) }), req.body ?? {})
   const plan = await transaction(async (session) => {
     await lockWorkspace(key.organizationId, req.user._id, session)
     const existing = await LessonPlan.findOne(key).session(session)
     if (!existing) throw new ApiError(404, 'Lesson plan not found.')
-    if (!existing.completedAt) {
-      existing.completedAt = new Date()
+    if (Boolean(existing.completedAt) !== completed) {
+      existing.completedAt = completed ? new Date() : null
       await existing.save({ session })
-      await recordStudentNotification({
+      if (completed) await recordStudentNotification({
         organizationId: existing.organizationId, batchId: existing.batchId,
         title: 'Lesson marked complete', detail: existing.title, view: 'syllabus',
       }, session)
     }
     return existing
   })
-  res.json(new ApiResponse('Lesson plan completed', publicLessonPlan(plan)))
+  res.json(new ApiResponse(completed ? 'Lesson plan completed' : 'Lesson plan marked incomplete', publicLessonPlan(plan)))
 })
 
 router.delete('/batches/:batchId/lesson-plans/:id', async (req, res) => {

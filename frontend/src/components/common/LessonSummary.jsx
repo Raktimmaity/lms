@@ -48,7 +48,10 @@ export default function LessonSummary({ plan, showDate = true, showDiscussion = 
       {plan.completedAt && <LessonCompletionBadge />}
     </div>
     <p className="text-xs text-secondary">{plan.chapter} · {plan.topic}</p>
-    <p className="text-xs font-semibold text-secondary">{showDate && <><LessonDate value={plan.date} /> · </>}{formatTime(plan.startTime)} – {formatTime(plan.endTime)}</p>
+    {(showDate || !plan.allDay) && <p className="text-xs font-semibold text-secondary">
+      {showDate && <LessonDate value={plan.date} />}
+      {!plan.allDay && <>{showDate && ' · '}{formatTime(plan.startTime)} – {formatTime(plan.endTime)}</>}
+    </p>}
     {showDiscussion && (collapseDiscussion
       ? <LessonDiscussion key={plan.discussion} discussion={plan.discussion} />
       : <p className="whitespace-pre-wrap">{plan.discussion}</p>)}

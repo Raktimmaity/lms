@@ -9,6 +9,7 @@ const schema = new mongoose.Schema({
   name: { type: String, required: true },
   primarySubject: { type: String, default: 'English' },
   hiddenBuiltInClassTypes: [String],
+  builtInLabels: { REGULAR: String, GRAMMAR_SPECIAL: String, EXTRA: String, PRIVATE: String },
   organizationCode: { type: String, required: true, unique: true },
   type: { type: String, required: true, enum: organizationTypes },
   logo: String,
