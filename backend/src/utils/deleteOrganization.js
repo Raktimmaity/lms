@@ -1,4 +1,5 @@
 import Batch from '../models/Batch.js'
+import PrivateRoomParticipant from '../models/PrivateRoomParticipant.js'
 import ClassType from '../models/ClassType.js'
 import DeviceSession from '../models/DeviceSession.js'
 import Enrollment from '../models/Enrollment.js'
@@ -17,7 +18,7 @@ import User from '../models/User.js'
 import ApiError from './ApiError.js'
 import { lockOrganization, transaction } from './management.js'
 
-const organizationRecords = [HomeworkSubmission, Homework, LessonPlan, StudyResource, StudentNotification, StudentPushSubscription, FeePayment, Enrollment, Student, ClassType, Batch, Membership, DeviceSession]
+const organizationRecords = [HomeworkSubmission, Homework, LessonPlan, StudyResource, StudentNotification, StudentPushSubscription, FeePayment, Enrollment, Student, ClassType, PrivateRoomParticipant, Batch, Membership, DeviceSession]
 
 export async function deleteOrganization(id, confirmation) {
   return transaction(async (session) => {

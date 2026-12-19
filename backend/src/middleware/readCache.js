@@ -6,7 +6,7 @@ const entries = new Map()
 let generation = 0
 
 export function invalidateReadsAfterWrite(req, res, next) {
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !/^\/auth\/login\/?$/i.test(req.path)) {
     const json = res.json.bind(res)
     res.json = (body) => {
       if (res.statusCode >= 200 && res.statusCode < 300 && body?.success) {

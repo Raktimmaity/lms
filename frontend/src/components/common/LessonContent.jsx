@@ -5,7 +5,7 @@ import { HomeworkFileViewer } from './HomeworkFiles.jsx'
 import FileTypeIcon from './FileTypeIcon.jsx'
 import { readPreviewFile } from '../../services/api.js'
 
-function StudyMaterial({ file, endpoint, compact }) {
+function StudyMaterial({ file, endpoint, compact, showDownload }) {
   const [previewing, setPreviewing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
@@ -38,13 +38,13 @@ function StudyMaterial({ file, endpoint, compact }) {
         <Eye size={compact ? 15 : 18} className="shrink-0 text-primary-dark" aria-hidden="true" />
         <span className={compact ? 'hidden text-xs font-semibold text-primary-dark min-[420px]:inline' : 'hidden text-xs font-semibold sm:inline'}>Preview</span>
       </button>
-      <button type="button" onClick={download} disabled={downloading} aria-label={`Download ${file.name}`}
+      {showDownload && <button type="button" onClick={download} disabled={downloading} aria-label={`Download ${file.name}`}
         className={compact
           ? 'inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg bg-blue-700 px-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60'
           : 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 text-sm font-semibold text-primary-dark hover:bg-primary-light disabled:opacity-60'}>
         <Download size={16} aria-hidden="true" />
         {downloading ? 'Downloading…' : 'Download'}
-      </button>
+      </button>}
     </div>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     {previewing && <HomeworkFileViewer file={file} path={path} onClose={() => setPreviewing(false)} />}
@@ -88,7 +88,7 @@ function ContentHeading({ icon: Icon, inline, compact, children }) {
   </h3>
 }
 
-export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false, compact = false, sectionRefs }) {
+export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false, compact = false, showDownload = true, sectionRefs }) {
   const { materials = [], videos = [], questions = [] } = plan
   const [expanded, setExpanded] = useState(false)
   const showPracticeAnswers = showAnswers && questions.length > 0
@@ -113,7 +113,7 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
           {materials.length} {materials.length === 1 ? 'file' : 'files'}
         </span>}
       </ContentHeading>
-      <ul className="space-y-2">{materials.map((file) => <StudyMaterial key={file._id} file={file} endpoint={materialEndpoint} compact={compact} />)}</ul>
+      <ul className="space-y-2">{materials.map((file) => <StudyMaterial key={file._id} file={file} endpoint={materialEndpoint} compact={compact} showDownload={showDownload} />)}</ul>
     </section>}
     {videos.length > 0 && <section {...sectionProps('videos')}>
       <ContentHeading icon={CirclePlay} inline={inline} compact={compact}>Video lectures</ContentHeading>

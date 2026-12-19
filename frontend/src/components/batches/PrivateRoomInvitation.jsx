@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy, Download, Eye, EyeOff, KeyRound, Link2, MessageCircle, QrCode, RefreshCw, Shield } from 'lucide-react'
+import { Check, Copy, Download, Eye, EyeOff, KeyRound, Link2, QrCode, RefreshCw, Shield } from 'lucide-react'
 import QRCode from 'qrcode'
 import toast from 'react-hot-toast'
 import { useResource } from '../../hooks/useResource.js'
@@ -85,14 +85,22 @@ export default function PrivateRoomInvitation({ path, onChanged, view = 'all' })
   const [pending, setPending] = useState(null)
   const [showQr, setShowQr] = useState(false)
   const [revealed, setRevealed] = useState(false)
+  const [copied, setCopied] = useState(null)
   const [error, setError] = useState('')
   const invitation = updated ?? resource.data
   const link = invitation ? new URL(`/r/${invitation.slug}`, window.location.origin).href : ''
   const message = invitation ? `Join ${invitation.name}\n${link}\nRoom passcode: ${invitation.passcode}` : ''
 
+  useEffect(() => {
+    if (!copied) return
+    const timeout = window.setTimeout(() => setCopied(null), 2000)
+    return () => window.clearTimeout(timeout)
+  }, [copied])
+
   async function copy(value, label) {
     try {
       await navigator.clipboard.writeText(value)
+      if (label !== 'Invitation') setCopied({ label, value })
       toast.success(`${label} copied.`)
     } catch {
       toast.error('Clipboard unavailable. Select and copy the displayed value.')
@@ -120,64 +128,82 @@ export default function PrivateRoomInvitation({ path, onChanged, view = 'all' })
 
   const open = invitation?.enrollmentStatus === 'OPEN'
   const active = open && invitation?.status === 'ACTIVE'
+  const linkCopied = copied?.label === 'Link' && copied.value === link
+  const passcodeCopied = copied?.label === 'Passcode' && copied.value === invitation?.passcode
+  const copyButton = 'grid size-11 shrink-0 place-items-center rounded-xl text-white'
   const tool = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-primary-dark hover:bg-primary-light disabled:opacity-50'
 
-  return <Resource resource={resource}>
-    {invitation && <div className="space-y-3">
-      {view !== 'settings' && <Panel className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-bold"><Link2 size={19} className="text-primary-dark" aria-hidden="true" />Share room</h2>
-          <button type="button" aria-haspopup="dialog" onClick={() => setShowQr(true)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary-light px-3 text-sm font-semibold text-primary-dark">
-            <QrCode size={18} aria-hidden="true" /> Show QR
-          </button>
-        </div>
-        {showQr && <InvitationQrDialog link={link} name={invitation.name} onClose={() => setShowQr(false)} />}
-        {(!active || !open) && <p className="rounded-xl bg-background px-3 py-2 text-sm text-secondary">
-          {!open ? 'Enrollment is closed. Open enrollment to activate this room.' :
-            'This room is paused. Activate it in Room access to use the invitation.'}
-          {view === 'share' && ' Go to Settings in the three-dot menu.'}
-        </p>}
-        <div className="space-y-1.5">
-          <label htmlFor="room-invite-link" className="text-sm font-semibold">Invitation link</label>
-          <div className="flex items-center gap-1 rounded-xl border border-border bg-background p-1">
-            <input id="room-invite-link" readOnly value={link} onFocus={(event) => event.target.select()}
-              className="min-w-0 flex-1 rounded-lg bg-transparent px-2 py-2 text-sm" />
-            <button type="button" aria-label="Copy link" onClick={() => copy(link, 'Link')}
-              className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary-light text-primary-dark">
-              <Copy size={18} aria-hidden="true" />
-            </button>
+  return <div className="space-y-3">
+    {view !== 'settings' && <Panel className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-violet-600 text-white"><Link2 size={20} aria-hidden="true" /></span>
+          <div>
+            <h2 className="font-bold">Share room</h2>
+            <p className="text-xs text-secondary">Send guests the link and passcode.</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <label htmlFor="room-code" className="text-sm font-semibold">Room passcode</label>
-            <div className="flex items-center">
-              <input id="room-code" readOnly value={invitation.passcode} type={revealed ? 'text' : 'password'}
-                onFocus={(event) => event.target.select()} className="w-20 bg-transparent font-mono text-xl font-bold tracking-[0.3em]" />
+        <button type="button" aria-label="Show QR code" aria-haspopup="dialog" disabled={!invitation} onClick={() => setShowQr(true)}
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-border text-primary-dark hover:bg-primary-light disabled:opacity-50">
+          <QrCode size={19} aria-hidden="true" />
+        </button>
+      </div>
+      {resource.loading ? <div aria-busy="true" role="status" className="space-y-2">
+        <p className="text-sm text-secondary">Loading invitation link and passcode…</p>
+        <div aria-hidden="true" className="h-24 rounded-2xl bg-background motion-safe:animate-pulse" />
+      </div> : <Resource resource={resource}>
+        {invitation && <>
+          {showQr && <InvitationQrDialog link={link} name={invitation.name} onClose={() => setShowQr(false)} />}
+          {(!active || !open) && <p className="rounded-xl bg-background px-3 py-2 text-sm text-secondary">
+            {!open ? 'Enrollment is closed. Open enrollment to activate this room.' :
+              'This room is paused. Activate it in Room access to use the invitation.'}
+            {view === 'share' && ' Go to Settings in the three-dot menu.'}
+          </p>}
+          <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
+            <div className="flex items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="room-invite-link" className="block text-xs font-semibold text-secondary">Invitation link</label>
+                <input id="room-invite-link" readOnly value={link} onFocus={(event) => event.target.select()}
+                  className="w-full rounded-md bg-transparent py-1 text-sm font-medium text-heading" />
+              </div>
+              <button type="button" aria-label="Copy invitation link" onClick={() => copy(link, 'Link')}
+                className={`${copyButton} ${linkCopied ? 'bg-green-500' : 'bg-violet-600 hover:bg-violet-700'}`}>
+                {linkCopied ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
+              </button>
+            </div>
+            <div className="flex items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="room-code" className="block text-xs font-semibold text-secondary">Room passcode</label>
+                <input id="room-code" readOnly value={invitation.passcode} type={revealed ? 'text' : 'password'}
+                  onFocus={(event) => event.target.select()} className="w-24 max-w-full rounded-md bg-transparent py-1 font-mono text-lg font-bold tracking-[0.25em]" />
+              </div>
               <button type="button" aria-label={revealed ? 'Hide passcode' : 'Show passcode'} onClick={() => setRevealed(!revealed)}
-                className="grid size-11 place-items-center rounded-xl text-secondary hover:bg-background">
+                className="grid size-11 shrink-0 place-items-center rounded-xl text-secondary hover:bg-surface">
                 {revealed ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+              </button>
+              <button type="button" aria-label="Copy passcode" onClick={() => copy(invitation.passcode, 'Passcode')}
+                className={`${copyButton} ${passcodeCopied ? 'bg-green-500' : 'bg-violet-600 hover:bg-violet-700'}`}>
+                {passcodeCopied ? <Check size={17} aria-hidden="true" /> : <Copy size={17} aria-hidden="true" />}
               </button>
             </div>
           </div>
-          <button type="button" className={tool} onClick={() => copy(invitation.passcode, 'Passcode')}>
-            <Copy size={16} aria-hidden="true" /> Copy passcode
-          </button>
-        </div>
-        <div className="grid gap-2 min-[420px]:grid-cols-2">
-          <button type="button" onClick={() => copy(message, 'Invitation')}
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-white hover:bg-violet-700">
-            <Copy size={16} aria-hidden="true" /> Copy invitation
-          </button>
-          <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer"
-            className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-green-700 px-3 text-sm font-semibold text-white hover:bg-green-800">
-            <MessageCircle size={17} aria-hidden="true" /> WhatsApp
-          </a>
-        </div>
-
-      </Panel>}
-      {view !== 'share' && <Panel>
+          <div className="grid gap-2 min-[420px]:grid-cols-2">
+            <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#075e54] px-3 text-sm font-semibold text-white hover:bg-[#064e46]">
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M13.601 2.326A7.85 7.85 0 0 0 7.994 0C3.627 0 .068 3.558.064 7.926c0 1.399.366 2.76 1.057 3.965L0 16l4.204-1.102a7.9 7.9 0 0 0 3.79.966h.004c4.368 0 7.926-3.558 7.93-7.93a7.9 7.9 0 0 0-2.327-5.608M7.994 14.521a6.6 6.6 0 0 1-3.356-.919l-.24-.143-2.495.655.667-2.434-.157-.25a6.55 6.55 0 0 1-1.008-3.504 6.59 6.59 0 0 1 6.593-6.583 6.59 6.59 0 0 1 6.587 6.591 6.59 6.59 0 0 1-6.59 6.587m3.615-4.92c-.198-.1-1.17-.578-1.352-.645-.182-.066-.314-.1-.446.1-.132.198-.512.644-.627.776-.116.132-.231.149-.43.05-.198-.1-.837-.31-1.595-.985-.59-.526-.988-1.176-1.104-1.374-.116-.198-.012-.305.087-.404.09-.088.199-.23.298-.346.1-.115.132-.198.199-.33.066-.132.033-.248-.017-.347-.05-.1-.446-1.074-.611-1.47-.161-.386-.325-.334-.446-.34l-.38-.007a.73.73 0 0 0-.529.248c-.182.198-.694.677-.694 1.652 0 .974.71 1.915.81 2.047.099.132 1.396 2.132 3.381 2.99.473.204.842.326 1.129.418.474.15.905.129 1.246.078.38-.057 1.17-.479 1.336-.941.165-.462.165-.859.115-.941-.05-.083-.182-.132-.38-.231" />
+              </svg> WhatsApp
+            </a>
+            <button type="button" onClick={() => copy(message, 'Invitation')}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-semibold text-white hover:bg-violet-700">
+              <Copy size={16} aria-hidden="true" /> Copy invitation
+            </button>
+          </div>
+        </>}
+      </Resource>}
+    </Panel>}
+    {view !== 'share' && <Resource resource={resource}>
+      {invitation && <Panel>
         {view === 'settings' && <p className="mb-1 break-words text-sm text-secondary">{invitation.name}</p>}
         <h2 className="flex items-center gap-2 font-bold"><Shield size={19} className="text-primary-dark" aria-hidden="true" />Room access</h2>
         <div className="mt-1 divide-y divide-border">
@@ -198,7 +224,7 @@ export default function PrivateRoomInvitation({ path, onChanged, view = 'all' })
         </div>
         {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
       </Panel>}
-      {pending && <ReplaceDialog action={pending} onClose={() => setPending(null)} onConfirm={change} saving={saving} />}
-    </div>}
-  </Resource>
+    </Resource>}
+    {pending && <ReplaceDialog action={pending} onClose={() => setPending(null)} onConfirm={change} saving={saving} />}
+  </div>
 }

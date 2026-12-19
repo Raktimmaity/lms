@@ -71,9 +71,11 @@ const quickActions = [
   { view: 'add-class-test', label: 'Create class test', Icon: ClipboardList },
 ]
 const homeworkViews = ['homework', 'class-tests', 'add-homework', 'add-class-test']
-const dashboardDataViews = new Set(['home', 'classes', 'active-batches', 'class-details', 'room-settings', 'upcoming-classes'])
+const dashboardDataViews = new Set(['home', 'classes', 'active-batches', 'upcoming-classes'])
+const batchViews = new Set(['class-details', 'edit-class', 'room-settings'])
+const batchListViews = new Set(['classes', 'active-batches', 'upcoming-classes'])
 const classViews = new Set(['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'grades', 'create'])
-const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'profile', ...metrics.map(({ view }) => view)])
+const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'profile', ...metrics.map(({ view }) => view)])
 
 function restoredClassParams(key) {
   try {
@@ -91,15 +93,8 @@ function formatSlot(slot) {
   return `${pretty(slot.weekday).slice(0, 3)}, ${formatTime(slot.startTime)}`
 }
 
-function OpenBook() {
-  return <div className="org-open-book" aria-hidden="true">
-    <span className="org-open-cover" /><span className="org-page org-page-left" /><span className="org-page org-page-right" />
-    <Star className="org-book-star org-book-star-big" /><Star className="org-book-star org-book-star-small" />
-  </div>
-}
-
 function Stats({ data, onOpen }) {
-  return <dl className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
+  return <dl className="relative grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
     {metrics.map(({ label, tone, key, money, view }) => (
       <div key={label} className={`org-stat org-tone-${tone}`}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-6 shrink-0">
@@ -119,44 +114,46 @@ function Stats({ data, onOpen }) {
   </dl>
 }
 
-function SpecialClass({ slot }) {
-  return <section className="org-banner org-special">
-    <div className="relative z-10">
-      <p className="mb-1 flex items-center gap-2 text-xs font-semibold sm:text-sm"><Star size={17} fill="#ffdc72" stroke="#ffdc72" aria-hidden="true" /> Upcoming Special Class</p>
-      <h2 className="text-[1.2rem] leading-tight font-bold tracking-tight min-[390px]:text-[1.4rem]">{slot.name}</h2>
-      {slot.lessonPlan && <p className="mt-1 text-xs wrap-anywhere">{slot.lessonPlan.topic}</p>}
-      <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs sm:text-sm"><CalendarDays size={16} aria-hidden="true" /><LessonDate value={slot.date} />{formatSlot(slot)}</p>
-    </div>
-    <OpenBook />
-  </section>
-}
-
-function UpcomingClasses({ slots, onClasses, subject }) {
-  return <section aria-labelledby={onClasses ? 'upcoming-title' : 'upcoming-classes-title'}>
-    {onClasses && <div className="mb-1 flex items-center justify-between gap-2 px-0.5">
+function UpcomingClasses({ slots, onClasses, onOpen, subject }) {
+  return <section className="space-y-2" aria-labelledby={onClasses ? 'upcoming-title' : 'upcoming-classes-title'}>
+    {onClasses && <div className="flex items-center justify-between gap-2">
       <h2 id="upcoming-title" className="text-lg font-bold tracking-tight min-[390px]:text-xl">Upcoming Classes</h2>
-      <button type="button" onClick={onClasses} className="flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs font-semibold text-indigo-800">
-        View All <ArrowRight size={14} aria-hidden="true" />
+      <button type="button" onClick={onClasses}
+        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-primary-dark hover:bg-primary-light focus-visible:outline-2">
+        View all <ArrowRight size={14} aria-hidden="true" />
       </button>
     </div>}
-    <div className="org-class-list">
-      {slots.length ? <ul>
-        {slots.map((slot, index) => {
-          const special = slot.type === 'GRAMMAR_SPECIAL'
-          const Icon = special ? Star : BookOpen
-          return <li key={`${slot.batchId}-${slot.weekday}-${slot.startTime}`} className="org-class-row">
-            <span className={`org-class-icon org-tone-${special ? 'orange' : index === 0 ? 'purple' : 'blue'}`}><Icon size={22} aria-hidden="true" /></span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm leading-tight font-bold wrap-anywhere">{slot.name}</p>
-              <p className="mt-0.5 text-[.7rem] text-indigo-950/75 wrap-anywhere">{slot.lessonPlan?.title || slot.className || classTypeLabel(slot, subject)}</p>
-            </div>
-            <span className="max-w-24 shrink-0 text-right text-[.7rem] font-medium min-[390px]:text-xs">
-              <span className="block">{formatSlot(slot)}</span><LessonDate value={slot.date} />
+    {slots.length ? <ul className="space-y-2">
+      {slots.map((slot) => {
+        const special = slot.type === 'GRAMMAR_SPECIAL'
+        const Icon = special ? Star : BookOpen
+        return <li key={`${slot.batchId}-${slot.weekday}-${slot.startTime}`}
+          className="org-class-list border border-border">
+          <button type="button" onClick={() => onOpen(slot.batchId)}
+            className="block w-full p-3 text-left enabled:cursor-pointer hover:bg-primary-light focus-visible:outline-2 focus-visible:-outline-offset-2">
+            <span className="flex items-start gap-3">
+              <span className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${special ? 'bg-rose-600' : 'bg-violet-600'}`}><Icon size={18} aria-hidden="true" /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-sm font-bold wrap-anywhere">{slot.name}</span>
+                  {special && <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-semibold text-white">Special class</span>}
+                </span>
+                <span className="mt-1 block text-xs text-secondary wrap-anywhere">{slot.lessonPlan?.title || slot.className || classTypeLabel(slot, subject)}</span>
+              </span>
             </span>
-          </li>
-        })}
-      </ul> : <p className="px-3 py-4 text-sm text-secondary">No upcoming classes scheduled.</p>}
-    </div>
+            <span className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-2 text-xs font-medium text-secondary">
+              <CalendarDays size={15} aria-hidden="true" />
+              <LessonDate value={slot.date} />
+              {slot.date && <span aria-hidden="true">·</span>}
+              <span>{formatSlot(slot)}</span>
+            </span>
+          </button>
+        </li>
+      })}
+    </ul> : <div className="org-class-list flex flex-col items-center gap-2 border border-border px-4 py-6 text-center">
+      <span className="grid size-9 place-items-center rounded-full bg-violet-600 text-white"><CalendarDays size={18} aria-hidden="true" /></span>
+      <p className="text-sm text-secondary">No upcoming classes scheduled.</p>
+    </div>}
   </section>
 }
 
@@ -192,7 +189,7 @@ function BatchActions({ saving, onSettings, onEdit, onDelete }) {
   </details>
 }
 
-function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, onSettings, onEdit, onDelete, onManageStudents, showFees, subject }) {
+function BatchDetails({ batch, workspacePath, plans, onChanged, updateStatus, saving, onSettings, onEdit, onDelete, onManageStudents, showFees, subject }) {
   const feeDialog = useRef(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const active = batch.status === 'ACTIVE'
@@ -231,9 +228,13 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
         {subtitle.length > 0 && <p className={`mt-1 text-sm wrap-anywhere ${privateBatch ? 'text-violet-100' : 'text-secondary'}`}>{subtitle.join(' · ')}</p>}
       </div>
       {privateBatch ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/20 pt-3 text-sm font-medium">
-        <span className="inline-flex items-center gap-2"><UsersRound size={17} aria-hidden="true" />
-          {batch.participantCount ?? 0} {batch.participantCount === 1 ? 'participant' : 'participants'}
-        </span>
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white/15"><UsersRound size={17} aria-hidden="true" /></span>
+          <dl>
+            <dt className="text-xs text-violet-100">Unique participants</dt>
+            <dd className="text-lg leading-tight font-bold tabular-nums">{batch.uniqueParticipantCount ?? '—'}</dd>
+          </dl>
+        </div>
         <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">Invitation only</span>
       </div> : <dl className="grid grid-cols-2 gap-2">
         <div className="rounded-xl bg-primary-light p-3 text-primary-dark">
@@ -296,31 +297,45 @@ function BatchDetails({ batch, workspacePath, onChanged, updateStatus, saving, o
     </section>}
     {privateBatch && <PrivateRoomInvitation view="share" key={batch._id} path={`${workspacePath}/batches/${batch._id}/invitation`} onChanged={onChanged} />}
     <div className={card}>
-      <ClassLessonPlans batch={batch} workspacePath={workspacePath} onChanged={onChanged} />
+      <ClassLessonPlans batch={batch} workspacePath={workspacePath} plans={plans} onChanged={onChanged} />
     </div>
   </div>
 }
 
-function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged, studentActions, studentListView, studentBatchId, classStep, onClassStep }) {
+function homeDashboardPath(organizationId) {
+  return `/organization/workspaces/${organizationId}/dashboard?page=1&summaryOnly=true`
+}
+
+function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged, studentActions, studentListView, studentBatchId, batchId, classStep, onClassStep }) {
   const [page, setPage] = useState(1)
   const [batchLayout, setBatchLayout] = useState('list')
   const [category, setCategory] = useState('')
   const [studentPage, setStudentPage] = useState(1)
   const [pendingFeesPage, setPendingFeesPage] = useState(1)
   const [saving, setSaving] = useState(null)
-  const [selectedBatch, setSelectedBatch] = useState(null)
   const path = `/organization/workspaces/${organization._id}`
   const doubts = useList(view === 'student-doubts' ? `${path}/doubts` : null)
   const subject = organization.primarySubject || 'English'
   const dashboardQuery = new URLSearchParams({ page: view === 'home' || view === 'upcoming-classes' ? 1 : page })
-  if (view === 'home') dashboardQuery.set('summaryOnly', 'true')
-  if (['classes', 'active-batches', 'class-details', 'room-settings'].includes(view)) {
+  if (view === 'classes' || view === 'active-batches') {
     dashboardQuery.set('includeRosterCounts', 'true')
     if (category) dashboardQuery.set('batchType', category)
   }
   if (view === 'active-batches') dashboardQuery.set('batchStatus', 'ACTIVE')
   if (view === 'upcoming-classes') dashboardQuery.set('allUpcoming', 'true')
-  const dashboard = useResource(dashboardDataViews.has(view) ? `${path}/dashboard?${dashboardQuery}` : null)
+  const dashboard = useResource(view === 'home' ? homeDashboardPath(organization._id)
+    : dashboardDataViews.has(view) ? `${path}/dashboard?${dashboardQuery}` : null)
+
+  const batchPath = batchId ? `${path}/batches/${encodeURIComponent(batchId)}` : null
+  const batchResource = useResource(batchViews.has(view) ? batchPath : null)
+  const lessonPlans = useResource(view === 'class-details' && batchPath ? `${batchPath}/lesson-plans?includeSlots=true` : null)
+
+  function openBatch(batch) {
+    if (batchCategory(batch) === 'private') {
+      request(`${path}/batches/${batch._id}/invitation`).catch(() => {})
+    }
+    onView('class-details', batch._id)
+  }
 
   function openStat(next) {
     if (next === 'active-batches') setPage(1)
@@ -334,9 +349,9 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
     try {
       const status = batch.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
       await request(`${path}/batches/${batch._id}/status`, { method: 'patch', data: { status } })
-      setSelectedBatch({ ...batch, status })
       toast.success('Batch status updated.')
-      dashboard.retry()
+      batchResource.retry()
+      lessonPlans.retry()
     } catch (error) {
       toast.error(error.message)
     } finally {
@@ -347,22 +362,17 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   async function deleteClass(batch) {
     await request(`${path}/batches/${batch._id}`, { method: 'delete' })
     toast.success('Class permanently deleted.')
-    setSelectedBatch(null)
     onView('classes')
     setPage(1)
     dashboard.retry()
   }
 
-  if (view === 'create' || (view === 'edit-class' && selectedBatch)) {
-    const batch = view === 'edit-class' ? selectedBatch : undefined
-    return <BatchForm key={batch?._id ?? 'new'} workspace={organization} item={batch} onView={onView} step={classStep} onStep={onClassStep} onSaved={(saved) => {
-      if (batch) setSelectedBatch({ ...batch, ...saved })
-      else {
-        setCategory('')
-        setPage(1)
-      }
+  if (view === 'create') {
+    return <BatchForm key="new" workspace={organization} onView={onView} step={classStep} onStep={onClassStep} onSaved={() => {
+      setCategory('')
+      setPage(1)
       dashboard.retry()
-      onView(batch ? 'class-details' : 'classes')
+      onView('classes')
     }} />
   }
 
@@ -390,7 +400,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   }
   if (view === 'monthly-collection') return <MonthlyCollection path={path} />
   if (view === 'upcoming-classes') return <Resource resource={dashboard}>
-    <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
+    <UpcomingClasses onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
   </Resource>
   if (view === 'grades') {
     return <Classes workspacePath={path} onSaved={(grades) => onView(grades.length ? 'create' : 'classes')} />
@@ -422,50 +432,45 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
           setStudentPage(1)
           onView('students', batch._id)
         } else {
-          setSelectedBatch(batch)
-          onView(kind === 'special' ? 'edit-class' : 'class-details')
+          onView(kind === 'special' ? 'edit-class' : 'class-details', batch._id)
         }
       }}
-      onOpen={(batch) => {
-        setSelectedBatch(batch)
-        onView('class-details')
-      }} />
+      onOpen={openBatch} />
   }
 
-  if ((view === 'class-details' || view === 'room-settings') && selectedBatch) {
-    const batch = dashboard.data?.batches?.items.find(({ _id }) => _id === selectedBatch._id) ?? selectedBatch
-    if (view === 'room-settings' && batchCategory(batch) === 'private') {
-      return <PrivateRoomInvitation view="settings" path={`${path}/batches/${batch._id}/invitation`}
-        onChanged={({ status, enrollmentStatus }) => {
-          setSelectedBatch({ ...batch, status, privateRoom: { ...batch.privateRoom, enrollmentStatus } })
-          dashboard.retry()
-        }} />
-    }
-    return <BatchDetails batch={batch} workspacePath={path} updateStatus={updateStatus} saving={saving}
-      onChanged={dashboard.retry} onSettings={() => onView('room-settings')}
-      onEdit={() => {
-        setSelectedBatch(batch)
-        onView('edit-class')
-      }} onDelete={deleteClass} subject={subject} showFees={organization.type !== 'SCHOOL' && batchCategory(batch) !== 'private'}
-      onManageStudents={() => { setStudentPage(1); onView('students', batch._id) }} />
+  if (batchViews.has(view)) {
+    const batch = batchResource.data
+    return <Resource resource={batchResource}>
+      {!batch ? <p role="alert" className="text-sm text-secondary">Select a batch to view its details.</p>
+        : view === 'edit-class' ? <BatchForm key={batch._id} workspace={organization} item={batch} onView={onView}
+          step={classStep} onStep={onClassStep} onSaved={() => {
+            batchResource.retry()
+            onView('class-details')
+          }} />
+        : view === 'room-settings' && batchCategory(batch) === 'private'
+          ? <PrivateRoomInvitation view="settings" path={`${path}/batches/${batch._id}/invitation`} onChanged={batchResource.retry} />
+          : <BatchDetails batch={batch} workspacePath={path} plans={lessonPlans} updateStatus={updateStatus} saving={saving}
+            onChanged={batchResource.retry} onSettings={() => onView('room-settings')} onEdit={() => onView('edit-class')}
+            onDelete={deleteClass} subject={subject} showFees={organization.type !== 'SCHOOL' && batchCategory(batch) !== 'private'}
+            onManageStudents={() => { setStudentPage(1); onView('students', batch._id) }} />}
+    </Resource>
   }
 
   return <div className="space-y-3.5">
-    <section className="student-greeting">
+    <section className="student-greeting" data-overlap-upcoming={!dashboard.loading && !dashboard.error}>
       <div>
         <h1 className="text-[clamp(1.25rem,5.5vw,1.75rem)] leading-tight font-bold tracking-tight wrap-anywhere">
           Welcome back,<br /> <span className="text-4xl font-extrabold">{teacherName}</span>
         </h1>
         <p className="mt-1 text-xs text-secondary wrap-anywhere">Manage your {subject} classes.</p>
       </div>
-      <div className="student-greeting-art" aria-hidden="true">
+      <div className="student-greeting-art pointer-events-none" aria-hidden="true">
         <img src={studyingArt} alt="" className="student-greeting-illustration" />
       </div>
     </section>
     <Resource resource={dashboard}>
-      {dashboard.data?.upcomingSpecial && <SpecialClass slot={dashboard.data.upcomingSpecial} />}
       <Stats data={dashboard.data} onOpen={openStat} />
-      <UpcomingClasses slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
+      <UpcomingClasses onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
     </Resource>
   </div>
 }
@@ -615,6 +620,13 @@ export default function OrganizationDashboard() {
   const [panel, setPanel] = useState(null)
   const [studentActions, setStudentActions] = useState(null)
   const organization = workspaces.data?.find(({ _id }) => _id === selected) ?? workspaces.data?.[0]
+  const loginOrganizationId = useSelector((state) => state.auth.organizationId)
+  const preloadHome = view === 'home' && workspaces.loading && loginOrganizationId
+  useEffect(() => {
+    if (!preloadHome) return
+    // Workspace mounts with the same cache key and can join this request in flight.
+    request(homeDashboardPath(preloadHome)).catch(() => {})
+  }, [preloadHome])
   useEffect(() => {
     try {
       if (classViews.has(dashboardView)) {
@@ -636,7 +648,9 @@ export default function OrganizationDashboard() {
   ].map((value) => value?.trim()).find((value) => value && /^\p{L}/u.test(value))
   const initials = profileInitials(teacherName)
   const studentListView = dashboardView === 'pending-fees' ? 'pending-fees' : 'students'
-  const classListView = dashboardView === 'active-batches' ? 'active-batches' : 'classes'
+  const batchId = searchParams.get('batch')
+  const batchList = searchParams.get('batchList')
+  const classListView = batchListViews.has(dashboardView) ? dashboardView : batchListViews.has(batchList) ? batchList : 'classes'
   const classesView = view === 'classes' || view === 'active-batches'
   const classTypesView = view === 'grades' || view === 'class-types' || view === 'add-class-type'
   const createClassView = view === 'create'
@@ -667,7 +681,7 @@ export default function OrganizationDashboard() {
     }
   }
 
-  function showView(next, batchId) {
+  function showView(next, targetBatchId) {
     setClassStep(1)
     let routeView = 'home'
     if (dashboardViews.has(next)) routeView = next
@@ -675,7 +689,6 @@ export default function OrganizationDashboard() {
     else if (next === 'add-class-test') routeView = 'class-tests'
     else if (next === 'add-lesson-plan') routeView = 'lesson-plans'
     else if (next === 'add-student' || next === 'student-profile') routeView = studentListView
-    else if (next === 'class-details' || next === 'edit-class' || next === 'room-settings') routeView = classListView
 
     setViewOverride(next === routeView ? null : next)
     const nextParams = new URLSearchParams(searchParams)
@@ -686,7 +699,15 @@ export default function OrganizationDashboard() {
       nextParams.delete('view')
       nextParams.delete('workspace')
     }
-    if (batchId && next === 'students') nextParams.set('studentBatch', batchId)
+    if (batchViews.has(next)) {
+      const id = targetBatchId ?? batchId
+      if (id) nextParams.set('batch', id)
+      nextParams.set('batchList', classListView)
+    } else {
+      nextParams.delete('batch')
+      nextParams.delete('batchList')
+    }
+    if (targetBatchId && next === 'students') nextParams.set('studentBatch', targetBatchId)
     else if (!['add-student', 'student-profile'].includes(next) && !(next === 'students' && ['add-student', 'student-profile'].includes(view))) {
       nextParams.delete('studentBatch')
     }
@@ -755,7 +776,7 @@ export default function OrganizationDashboard() {
         </span>
       </button>
     </header>}
-    <main className={hideFooter ? 'org-main org-main-profile' : 'org-main'}>
+    <main className={`org-main${hideFooter ? ' org-main-profile' : ''}${view === 'classes' ? ' org-main-classes' : ''}`}>
       {view === 'profile' ? <TeacherProfile name={teacherName ?? 'Teacher'} initials={initials} organization={organization} email={user?.email} />
         : view === 'notifications' ? <section aria-labelledby="notifications-title" className="pt-2"><EmptyNotifications /></section>
         : <Resource resource={workspaces}>
@@ -765,7 +786,7 @@ export default function OrganizationDashboard() {
         </div>}
         {view === 'more' ? <TeacherMore organization={organization} onView={showView} />
           : organization ? <Workspace key={organization._id} organization={organization} teacherName={teacherName ?? 'Teacher'} view={view} onView={showView}
-          classStep={classStep} onClassStep={changeClassStep}
+          batchId={batchId} classStep={classStep} onClassStep={changeClassStep}
           onWorkspaceChanged={workspaces.retry} studentActions={studentActions} studentListView={studentListView} studentBatchId={searchParams.get('studentBatch') ?? ''} /> :
           <section className="org-class-list p-4">{!classesView && !classTypesView && !createClassView && <h1 className="text-lg font-bold">Organization dashboard</h1>}
             <p className="mt-2 text-sm text-secondary">No active organization is assigned to this account.</p></section>}

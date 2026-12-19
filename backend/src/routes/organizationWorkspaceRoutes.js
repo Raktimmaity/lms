@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { requireOrganizationAccess } from '../middleware/auth.js'
 import { cacheDashboardRead, cacheRead } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
+import PrivateRoomParticipant from '../models/PrivateRoomParticipant.js'
 import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
@@ -76,13 +77,15 @@ router.use('/workspaces/:organizationId', async (req, _res, next) => {
   next()
 })
 
+const dashboardBatchFields = 'organizationId name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName batchType accessPolicy privateRoom.schoolName privateRoom.className privateRoom.section privateRoom.maxParticipants privateRoom.enrollmentStatus privateRoom.enrollmentExpiresAt privateRoom.roomExpiresAt'
+
 router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (req, res) => {
   const { batchStatus, allUpcoming, batchType, includeRosterCounts, summaryOnly, ...page } = parse(dashboardQuery, req.query)
   const summary = summaryOnly && !includeRosterCounts
   const filter = { organizationId: req.organizationId }
   const [batches, active, totalStudents, fees, totalHomework, counts] = await Promise.all([
     summary ? undefined : paginate(Batch, { ...filter, ...batchStatusFilter(batchStatus), ...(batchType && batchCategoryFilter(batchType)) }, page,
-      'organizationId name batchCode type status schedule className maxStudents monthlyFee eligibleClasses studentAccess classTypeId classTypeName batchType accessPolicy privateRoom.schoolName privateRoom.className privateRoom.section privateRoom.maxParticipants privateRoom.enrollmentStatus privateRoom.enrollmentExpiresAt privateRoom.roomExpiresAt'),
+      dashboardBatchFields),
     Batch.find({ ...filter, status: 'ACTIVE', batchType: { $ne: 'private' } }).select('name type batchType className classTypeName schedule').lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
@@ -91,8 +94,11 @@ router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (r
   ])
   if (batches) for (const item of batches.items) item.status = effectiveBatchStatus(item)
   if (includeRosterCounts) await attachBatchParticipantCounts(batches.items)
-  const upcoming = await attachUpcomingPlans(req.organizationId,
-    summarizeUpcomingClasses(active, new Date(), allUpcoming ? Infinity : undefined))
+  const upcoming = await attachUpcomingPlans(req.organizationId, summarizeUpcomingClasses(active, new Date(), Infinity))
+  const upcomingClasses = upcoming.upcomingClasses.filter((slot) => !slot.lessonPlan?.completedAt)
+  upcoming.upcomingCount = upcomingClasses.length
+  upcoming.upcomingSpecial = upcomingClasses.find(({ type }) => type === 'GRAMMAR_SPECIAL') ?? null
+  upcoming.upcomingClasses = allUpcoming ? upcomingClasses : upcomingClasses.slice(0, 3)
   res.json(new ApiResponse('Organization dashboard retrieved', {
     batches, counts, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
   }))
@@ -169,6 +175,19 @@ router.post('/workspaces/:organizationId/batches', async (req, res) => {
   res.status(201).json(new ApiResponse('Class created', batch))
 })
 
+router.get('/workspaces/:organizationId/batches/:id', async (req, res) => {
+  const batch = await Batch.findOne({ _id: parse(objectId, req.params.id), organizationId: req.organizationId })
+    .select(dashboardBatchFields).lean()
+  if (!batch) throw new ApiError(404, 'Class not found.')
+  batch.status = effectiveBatchStatus(batch)
+  if (batch.batchType === 'private') {
+    batch.uniqueParticipantCount = await PrivateRoomParticipant.countDocuments({ organizationId: req.organizationId, batchId: batch._id })
+  } else {
+    await attachBatchParticipantCounts([batch])
+  }
+  res.json(new ApiResponse('Class retrieved', batch))
+})
+
 router.patch('/workspaces/:organizationId/batches/:id', async (req, res) => {
   const batch = await updateWorkspaceBatch(parse(objectId, req.params.id), req.body, {
     organizationId: req.organizationId,
@@ -200,6 +219,7 @@ router.delete('/workspaces/:organizationId/batches/:id', async (req, res) => {
     }], { session, updatePipeline: true })
     await Homework.updateMany({ ...filter, deletedAt: null }, { $set: { deletedAt: now } }, { session })
     await StudyResource.updateMany({ ...filter, archivedAt: null }, { $set: { archivedAt: now } }, { session })
+    if (batch.batchType === 'private') await PrivateRoomParticipant.deleteMany(filter, { session })
   })
   res.json(new ApiResponse('Class permanently deleted'))
 })

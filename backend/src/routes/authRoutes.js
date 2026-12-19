@@ -76,7 +76,7 @@ export default function authRoutes(session) {
     await user.save()
     const deviceSession = await session.create(user, organization)
     res.json(new ApiResponse('Signed in', {
-      user, csrfToken: session.issue(res, deviceSession), organizationCode: organization?.organizationCode,
+      user, csrfToken: session.issue(res, deviceSession), organizationCode: organization?.organizationCode, organizationId: organization?._id,
     }))
   })
 
@@ -84,7 +84,7 @@ export default function authRoutes(session) {
   router.get('/me', async (req, res) => {
     await session.upgrade(req, res)
     res.json(new ApiResponse('Session restored', {
-      user: req.user, csrfToken: req.csrfToken, organizationCode: req.loginOrganization?.organizationCode,
+      user: req.user, csrfToken: req.csrfToken, organizationCode: req.loginOrganization?.organizationCode, organizationId: req.loginOrganization?._id,
     }))
   })
 
@@ -118,7 +118,7 @@ export default function authRoutes(session) {
       return { updated, deviceSession }
     })
     res.json(new ApiResponse('Password updated', {
-      user: updated, csrfToken: session.issue(res, deviceSession), organizationCode: req.loginOrganization?.organizationCode,
+      user: updated, csrfToken: session.issue(res, deviceSession), organizationCode: req.loginOrganization?.organizationCode, organizationId: req.loginOrganization?._id,
     }))
   })
 

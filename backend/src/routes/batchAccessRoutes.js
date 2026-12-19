@@ -1,13 +1,19 @@
+import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
+import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import Batch from '../models/Batch.js'
+import PrivateRoomParticipant from '../models/PrivateRoomParticipant.js'
+import LessonPlan, { publicLessonPlan } from '../models/LessonPlan.js'
 import Organization from '../models/Organization.js'
 import Student from '../models/Student.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { academicClassLabel, batchCategoryFilter, classKey } from '../utils/batchAccess.js'
+import { sendHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockOrganization, lockWorkspace, transaction } from '../utils/management.js'
-import { findPrivateRoom, invitationDetails, invitationIsOpen, newRoomPasscode, roomInvitationSlug } from '../utils/privateRooms.js'
+import { findPrivateRoom, invitationDetails, invitationIsOpen, newRoomPasscode, roomInvitationSlug, verifyRoomPasscode } from '../utils/privateRooms.js'
 import { objectId, parse } from '../utils/validation.js'
 
 const actionSchema = z.strictObject({ action: z.enum(['regenerate', 'reset-passcode', 'open', 'close', 'pause', 'activate']) })
@@ -81,15 +87,124 @@ export function batchAccessRoutes(workspace = false) {
   return router
 }
 
-export const roomEntryRoutes = Router()
-roomEntryRoutes.get('/:slug', async (req, res) => {
-  res.set('Cache-Control', 'no-store')
-  const { slug } = req.params
+async function openInvitation(slug, verifyPasscode = false) {
   if (!/^[A-Za-z0-9_-]{24}$/.test(slug)) throw new ApiError(404, 'Room invitation unavailable.')
-  const batch = await Batch.findOne({ batchType: 'private', 'privateRoom.invitationSlug': slug })
-    .select('status organizationId privateRoom.enrollmentStatus privateRoom.enrollmentExpiresAt privateRoom.roomExpiresAt')
-  if (!invitationIsOpen(batch) || !(await Organization.exists({ _id: batch.organizationId, status: 'ACTIVE' }))) {
+  const [batch] = await Batch.aggregate([
+    { $match: { batchType: 'private', 'privateRoom.invitationSlug': slug } },
+    { $limit: 1 },
+    { $lookup: {
+      from: Organization.collection.name,
+      localField: 'organizationId',
+      foreignField: '_id',
+      pipeline: [{ $match: { status: 'ACTIVE' } }, { $project: { _id: 1 } }],
+      as: 'activeOrganization',
+    } },
+    { $match: { 'activeOrganization.0': { $exists: true } } },
+    { $project: {
+      name: 1,
+      status: 1,
+      organizationId: 1,
+      'privateRoom.invitationVersion': 1,
+      'privateRoom.schoolName': 1,
+      'privateRoom.enrollmentStatus': 1,
+      'privateRoom.enrollmentExpiresAt': 1,
+      'privateRoom.roomExpiresAt': 1,
+      ...(verifyPasscode && { 'privateRoom.passcodeHash': 1 }),
+    } },
+  ])
+  if (!invitationIsOpen(batch)) {
     throw new ApiError(404, 'Room invitation unavailable.')
   }
-  res.json(new ApiResponse('School eligibility verification is pending.', { status: 'verification_required' }))
+  return batch
+}
+
+const passcodeAttempts = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_req, _res, next) => next(new ApiError(429, 'Too many attempts. Try again later.')),
 })
+const passcodeSchema = z.strictObject({ passcode: z.string().regex(/^[0-9]{4}$/) })
+
+export function roomEntryRoutes(env) {
+  const router = Router()
+  const cookieName = 'lms_room_guest'
+  const browserCookie = 'lms_room_browser'
+  const cookieOptions = { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' }
+  const lifetimeSeconds = 3600
+  const issuer = 'lms-room-invitations'
+
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    next()
+  })
+
+  router.get('/:slug', async (req, res) => {
+    const batch = await openInvitation(req.params.slug)
+    res.json(new ApiResponse('Room invitation retrieved', {
+      status: 'passcode_required', roomName: batch.name, schoolName: batch.privateRoom.schoolName,
+    }))
+  })
+
+  router.post('/:slug/verify', passcodeAttempts, async (req, res) => {
+    const { passcode } = parse(passcodeSchema, req.body)
+    const { slug } = req.params
+    const batch = await openInvitation(slug, true)
+    if (!verifyRoomPasscode(passcode, batch.privateRoom.passcodeHash)) {
+      throw new ApiError(403, 'Incorrect room passcode.')
+    }
+    const remembered = req.cookies[browserCookie]
+    const browserId = typeof remembered === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(remembered) ? remembered : randomUUID()
+    const participant = { organizationId: batch.organizationId, batchId: batch._id, browserId }
+    try {
+      await PrivateRoomParticipant.updateOne(participant, { $setOnInsert: participant }, { upsert: true })
+    } catch (error) {
+      if (error.code !== 11000) throw error
+    }
+    if (browserId !== remembered) {
+      res.cookie(browserCookie, browserId, { ...cookieOptions, path: req.baseUrl, maxAge: 365 * 24 * 3600 * 1000 })
+    }
+
+    const grant = jwt.sign({ version: batch.privateRoom.invitationVersion ?? 1 }, env.JWT_SECRET, {
+      algorithm: 'HS256', issuer, audience: slug, subject: String(batch._id), expiresIn: lifetimeSeconds,
+    })
+    res.cookie(cookieName, grant, {
+      ...cookieOptions, path: `${req.baseUrl}/${slug}`, maxAge: lifetimeSeconds * 1000,
+    })
+    res.json(new ApiResponse('Room passcode verified', { status: 'verified', expiresInMs: lifetimeSeconds * 1000 }))
+  })
+
+  async function requireGuest(req, _res, next) {
+    const { slug } = req.params
+    let grant
+    try {
+      grant = jwt.verify(req.cookies[cookieName], env.JWT_SECRET, { issuer, audience: slug, algorithms: ['HS256'] })
+    } catch {
+      throw new ApiError(401, 'Enter the room passcode again to continue.')
+    }
+    const batch = await openInvitation(slug)
+    if (grant.sub !== String(batch._id) || grant.version !== (batch.privateRoom.invitationVersion ?? 1)) {
+      throw new ApiError(401, 'Enter the room passcode again to continue.')
+    }
+    req.guestRoom = { organizationId: batch.organizationId, batchId: batch._id }
+    next()
+  }
+
+  router.get('/:slug/lessons', requireGuest, async (req, res) => {
+    const plans = await LessonPlan.find(req.guestRoom)
+      .select('date startTime title chapter topic discussion completedAt materials videos')
+      .sort({ date: -1, startTime: 1 }).lean()
+    res.json(new ApiResponse('Room lessons retrieved', plans.map(publicLessonPlan)))
+  })
+
+  router.get('/:slug/lessons/:id/materials/:fileId', requireGuest, async (req, res) => {
+    const id = parse(objectId, req.params.id)
+    const fileId = parse(objectId, req.params.fileId)
+    const plan = await LessonPlan.findOne({ ...req.guestRoom, _id: id }).select('materials')
+    const file = plan?.materials.id(fileId)
+    if (!file) throw new ApiError(404, 'Study material not found.')
+    await sendHomeworkFile(res, file, { lesson: true, previewText: req.query.preview === 'text' })
+  })
+  return router
+}

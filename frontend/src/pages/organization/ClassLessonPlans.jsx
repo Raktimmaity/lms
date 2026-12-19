@@ -615,9 +615,8 @@ function LessonTimeline({ items, batch, workspacePath, onChanged, onHomeworkPubl
   </>
 }
 
-export default function ClassLessonPlans({ batch, workspacePath, onChanged }) {
+export default function ClassLessonPlans({ batch, workspacePath, plans, onChanged }) {
   const path = `${workspacePath}/batches/${batch._id}/lesson-plans`
-  const plans = useResource(`${path}?includeSlots=true`)
   const [adding, setAdding] = useState(false)
   const sessions = plans.data?.availableSessions ?? []
   const canAdd = batch.status === 'ACTIVE' && sessions.length > 0

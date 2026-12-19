@@ -84,13 +84,13 @@ router.get('/lesson-plans', async (req, res) => {
 
 router.get('/batches/:batchId/lesson-plans', async (req, res) => {
   const filter = { organizationId: req.organizationId, batchId: parse(objectId, req.params.batchId) }
-  const batch = await Batch.findOne({ _id: filter.batchId, organizationId: filter.organizationId })
-    .select('status schedule batchType privateRoom.enrollmentStatus').lean()
-  if (!batch) {
-    throw new ApiError(404, 'Class not found.')
-  }
-  const plans = (await LessonPlan.find(filter).select(`${planDetails} ${lessonContentDetails}`)
-    .sort({ date: -1, startTime: -1 }).lean()).map((plan) => ({ ...publicLessonPlan(plan), allDay: batch.batchType === 'private' }))
+  const [batch, records] = await Promise.all([
+    Batch.findOne({ _id: filter.batchId, organizationId: filter.organizationId })
+      .select('status schedule batchType privateRoom.enrollmentStatus').lean(),
+    LessonPlan.find(filter).select(`${planDetails} ${lessonContentDetails}`).sort({ date: -1, startTime: -1 }).lean(),
+  ])
+  if (!batch) throw new ApiError(404, 'Class not found.')
+  const plans = records.map((plan) => ({ ...publicLessonPlan(plan), allDay: batch.batchType === 'private' }))
   const data = req.query.includeSlots === 'true'
     ? { plans, availableSessions: availableLessonSessions(batch, plans) }
     : plans

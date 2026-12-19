@@ -1,0 +1,17 @@
+.student-top.room-lessons-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem;
+  padding-right: max(.75rem, env(safe-area-inset-right));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .room-verified-icon {
+    animation: room-verified-enter 360ms cubic-bezier(.2, .8, .3, 1) both;
+  }
+}
+
+@keyframes room-verified-enter {
+  0% { opacity: 0; transform: scale(.55); }
+  65% { opacity: 1; transform: scale(1.12); }
+  100% { transform: scale(1); }
+}

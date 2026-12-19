@@ -9,7 +9,7 @@ const api = axios.create({
 
 const reads = new Map()
 const pendingReads = new Map()
-const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|grades|batches\/access-options))?)(?:\?|$)/i
+const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|grades|batches\/(?:access-options|[a-f\d]{24}(?:\/(?:lesson-plans|invitation))?)))?)(?:\?|$)/i
 const maxReads = 128
 const dailyWordPath = '/student/word-of-the-day'
 const fileReads = new Map()
@@ -56,6 +56,7 @@ function evictFileRead(key) {
 }
 
 export async function readPreviewFile(path, { previewText = false } = {}) {
+  const cacheable = !path.startsWith('/room-invitations/')
   const key = `${previewText ? 'text' : 'binary'}:${path}`
   const cached = fileReads.get(key)
   if (cached?.expiresAt > Date.now()) {
@@ -74,7 +75,7 @@ export async function readPreviewFile(path, { previewText = false } = {}) {
     const file = previewText ? { text: response.data.data.text }
       : { data: response.data, type: response.headers.get('content-type') }
     const size = previewText ? file.text.length * 2 : file.data.byteLength
-    if (session && started === generation && size <= maxFileCacheBytes) {
+    if (cacheable && session && started === generation && size <= maxFileCacheBytes) {
       while (fileReads.size >= 32 || fileCacheBytes + size > maxFileCacheBytes) {
         evictFileRead(fileReads.keys().next().value)
       }

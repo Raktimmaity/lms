@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import Batch from '../models/Batch.js'
 import ApiError from './ApiError.js'
 
@@ -23,6 +23,13 @@ export function newRoomPasscode(previous) {
     passcodeHash: `${salt}:${digest}`,
     passcodeEncrypted: Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url'),
   }
+}
+
+export function verifyRoomPasscode(passcode, storedHash) {
+  if (!/^[0-9a-f]{32}:[0-9a-f]{64}$/.test(storedHash ?? '')) return false
+  const [salt, digest] = storedHash.split(':')
+  const actual = createHmac('sha256', key('hash')).update(`${salt}:${passcode}`).digest()
+  return timingSafeEqual(actual, Buffer.from(digest, 'hex'))
 }
 
 function decryptPasscode(value) {

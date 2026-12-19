@@ -20,7 +20,7 @@ export default function apiRoutes(env) {
 
   router.get('/', (_req, res) => res.json(new ApiResponse('Welcome to the English Tuition LMS API')))
   router.use('/health', healthRoutes)
-  router.use('/room-invitations', roomEntryRoutes)
+  router.use('/room-invitations', roomEntryRoutes(env))
   router.use('/auth', authRoutes(session))
   router.use('/organizations', admin, organizationRoutes)
   router.use('/organization', session.authenticate, authorize('TEACHER'), requirePasswordChanged, requireCsrf, organizationWorkspaceRoutes)

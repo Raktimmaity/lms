@@ -19,7 +19,7 @@ import { initializeModels } from '../src/models/index.js'
 const uri = process.env.LEXORA_TEST_MONGODB_URI
 const env = { NODE_ENV: 'test', JWT_SECRET: randomBytes(32).toString('hex'), CLIENT_URL: 'http://localhost:5173' }
 
-test('authenticated batch routes enforce scope and room invitations cannot grant learning access', { skip: !uri }, async (t) => {
+test('batch routes enforce scope and verified guests can read only their room lessons', { skip: !uri }, async (t) => {
   process.env.PHONE_DATA_KEY = randomBytes(32).toString('hex')
   await mongoose.connect(uri, { dbName: `lexora_batch_test_${randomBytes(8).toString('hex')}`, serverSelectionTimeoutMS: 5000 })
   t.after(async () => {
@@ -116,7 +116,7 @@ test('authenticated batch routes enforce scope and room invitations cannot grant
   await request(`/organization/workspaces/${foreignOrg._id}/batches/${privateRoom._id}/invitation`, 403, teacherHeaders)
   await request(`/room-invitations/${invitation.body.slug}`, 404)
   await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'open' })
-  assert.deepEqual((await request(`/room-invitations/${invitation.body.slug}`, 200)).body, { status: 'verification_required' })
+  assert.deepEqual((await request(`/room-invitations/${invitation.body.slug}`, 200)).body, { status: 'passcode_required', roomName: 'School room', schoolName: 'Example School' })
   const closed = (await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'close' })).body
   assert.equal(closed.status, 'INACTIVE')
   await request(invitationPath, 409, teacherHeaders, 'PATCH', { action: 'activate' })
@@ -159,6 +159,24 @@ test('authenticated batch routes enforce scope and room invitations cannot grant
     chapter: 'One', topic: 'Grammar', discussion: 'Details',
   })
   await request(`/student/lesson-plans/${privateLesson._id}/materials/${privateLesson._id}`, 404, studentHeaders)
+
+  const guestPath = `/room-invitations/${reset.slug}`
+  await request(`${guestPath}/lessons`, 401)
+  await request(`${guestPath}/verify`, 403, undefined, 'POST', { passcode: rotated.passcode })
+  const verification = await request(`${guestPath}/verify`, 200, undefined, 'POST', { passcode: reset.passcode })
+  assert.deepEqual(verification.body, { status: 'verified', expiresInMs: 3_600_000 })
+  const guestCookie = { Cookie: verification.headers.getSetCookie().map((cookie) => cookie.split(';')[0]).join('; ') }
+  const privateDetailsPath = `${prefix}/${privateRoom._id}`
+  assert.equal((await request(privateDetailsPath, 200, teacherHeaders)).body.uniqueParticipantCount, 1)
+  await request(`${guestPath}/verify`, 200, guestCookie, 'POST', { passcode: reset.passcode })
+  assert.equal((await request(privateDetailsPath, 200, teacherHeaders)).body.uniqueParticipantCount, 1)
+  await request(`${guestPath}/verify`, 200, undefined, 'POST', { passcode: reset.passcode })
+  assert.equal((await request(privateDetailsPath, 200, teacherHeaders)).body.uniqueParticipantCount, 2)
+  const guestLessons = (await request(`${guestPath}/lessons`, 200, guestCookie)).body
+  assert.deepEqual(guestLessons.map(({ _id }) => _id), [String(privateLesson._id)])
+  await request(`${guestPath}/lessons/${privateLesson._id}/materials/${privateLesson._id}`, 404, guestCookie)
+  await request(invitationPath, 200, teacherHeaders, 'PATCH', { action: 'reset-passcode' })
+  await request(`${guestPath}/lessons`, 401, guestCookie)
 
   await enrollment.updateOne({ $set: { billingEndedBefore: '2026-12' } })
   await request(`/student/homework/${program._id}/practice`, 404, studentHeaders)
