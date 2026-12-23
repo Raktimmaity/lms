@@ -1,3 +1,4 @@
+import { lessonPractice } from './lessonPractice.js'
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
@@ -5,7 +6,7 @@ import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import PrivateRoomParticipant from '../models/PrivateRoomParticipant.js'
-import LessonPlan, { publicLessonPlan } from '../models/LessonPlan.js'
+import LessonPlan, { studentLessonSummary } from '../models/LessonPlan.js'
 import Organization from '../models/Organization.js'
 import Student from '../models/Student.js'
 import ApiError from '../utils/ApiError.js'
@@ -87,7 +88,7 @@ export function batchAccessRoutes(workspace = false) {
   return router
 }
 
-async function openInvitation(slug, verifyPasscode = false) {
+async function openInvitation(slug, { verifyPasscode = false, branding = false } = {}) {
   if (!/^[A-Za-z0-9_-]{24}$/.test(slug)) throw new ApiError(404, 'Room invitation unavailable.')
   const [batch] = await Batch.aggregate([
     { $match: { batchType: 'private', 'privateRoom.invitationSlug': slug } },
@@ -96,7 +97,9 @@ async function openInvitation(slug, verifyPasscode = false) {
       from: Organization.collection.name,
       localField: 'organizationId',
       foreignField: '_id',
-      pipeline: [{ $match: { status: 'ACTIVE' } }, { $project: { _id: 1 } }],
+      pipeline: [{ $match: { status: 'ACTIVE' } }, { $project: branding
+        ? { _id: 0, name: 1, logo: { $ifNull: ['$uploadedLogo', '$logo'] } }
+        : { _id: 1 } }],
       as: 'activeOrganization',
     } },
     { $match: { 'activeOrganization.0': { $exists: true } } },
@@ -104,6 +107,7 @@ async function openInvitation(slug, verifyPasscode = false) {
       name: 1,
       status: 1,
       organizationId: 1,
+      ...(branding && { organization: { $first: '$activeOrganization' } }),
       'privateRoom.invitationVersion': 1,
       'privateRoom.schoolName': 1,
       'privateRoom.enrollmentStatus': 1,
@@ -141,8 +145,9 @@ export function roomEntryRoutes(env) {
   })
 
   router.get('/:slug', async (req, res) => {
-    const batch = await openInvitation(req.params.slug)
+    const batch = await openInvitation(req.params.slug, { branding: true })
     res.json(new ApiResponse('Room invitation retrieved', {
+      organization: batch.organization,
       status: 'passcode_required', roomName: batch.name, schoolName: batch.privateRoom.schoolName,
     }))
   })
@@ -150,7 +155,7 @@ export function roomEntryRoutes(env) {
   router.post('/:slug/verify', passcodeAttempts, async (req, res) => {
     const { passcode } = parse(passcodeSchema, req.body)
     const { slug } = req.params
-    const batch = await openInvitation(slug, true)
+    const batch = await openInvitation(slug, { verifyPasscode: true })
     if (!verifyRoomPasscode(passcode, batch.privateRoom.passcodeHash)) {
       throw new ApiError(403, 'Incorrect room passcode.')
     }
@@ -193,10 +198,16 @@ export function roomEntryRoutes(env) {
 
   router.get('/:slug/lessons', requireGuest, async (req, res) => {
     const plans = await LessonPlan.find(req.guestRoom)
-      .select('date startTime title chapter topic discussion completedAt materials videos')
+      .select('date startTime title chapter topic discussion completedAt materials videos questions._id')
       .sort({ date: -1, startTime: 1 }).lean()
-    res.json(new ApiResponse('Room lessons retrieved', plans.map(publicLessonPlan)))
+    res.json(new ApiResponse('Room lessons retrieved', plans.map(studentLessonSummary)))
   })
+
+  const practice = lessonPractice((req, fields) => LessonPlan.findOne({
+    ...req.guestRoom, _id: parse(objectId, req.params.id),
+  }).select(fields))
+  router.get('/:slug/lessons/:id/practice', requireGuest, practice.get)
+  router.post('/:slug/lessons/:id/practice', requireGuest, practice.submit)
 
   router.get('/:slug/lessons/:id/materials/:fileId', requireGuest, async (req, res) => {
     const id = parse(objectId, req.params.id)

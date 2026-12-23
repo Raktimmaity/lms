@@ -23,7 +23,7 @@ export default function CalendarTimeline({ items, label, renderItem, getKey = (i
   }
 
   return <ul aria-label={label} className="space-y-3">
-    {[...byDate.keys()].sort().map((date) => <li key={date}
+    {[...byDate.keys()].sort((a, b) => b.localeCompare(a)).map((date) => <li key={date}
       className="relative flex items-center before:absolute before:-top-3 before:bottom-1/2 before:left-7 before:w-px before:bg-violet-300 first:before:hidden after:absolute after:top-1/2 after:bottom-0 after:left-7 after:w-px after:bg-violet-300 last:after:hidden">
       <DayBadge date={date} />
       <span aria-hidden="true" className="w-2 shrink-0 border-t border-violet-300" />

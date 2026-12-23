@@ -1,21 +1,36 @@
 import { ArrowRight, Check, CirclePlay, ClipboardList, Download, ExternalLink, Eye, FolderOpen, ListChecks } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Action } from '../admin/ui.jsx'
 import { HomeworkFileViewer } from './HomeworkFiles.jsx'
 import FileTypeIcon from './FileTypeIcon.jsx'
 import { readPreviewFile } from '../../services/api.js'
 
-function StudyMaterial({ file, endpoint, compact, showDownload }) {
+function StudyMaterial({ file, endpoint, compact, showDownload, preload }) {
   const [previewing, setPreviewing] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
   const path = `${endpoint}/${file._id}`
 
+  const prepared = useRef(null)
+  useEffect(() => {
+    if (!preload) return
+    const pending = readPreviewFile(path)
+    prepared.current = { path, pending }
+    pending.catch(() => {
+      if (prepared.current?.pending === pending) prepared.current = null
+    })
+    return () => { prepared.current = null }
+  }, [path, preload])
+
+  const loadFile = useCallback(() => {
+    return prepared.current?.path === path ? prepared.current.pending : readPreviewFile(path)
+  }, [path])
+
   async function download() {
     setDownloading(true)
     setError('')
     try {
-      const { data, type } = await readPreviewFile(path)
+      const { data, type } = await loadFile()
       const url = URL.createObjectURL(new Blob([data], { type }))
       const link = document.createElement('a')
       link.href = url
@@ -47,7 +62,7 @@ function StudyMaterial({ file, endpoint, compact, showDownload }) {
       </button>}
     </div>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    {previewing && <HomeworkFileViewer file={file} path={path} onClose={() => setPreviewing(false)} />}
+    {previewing && <HomeworkFileViewer file={file} path={path} loadFile={preload ? loadFile : undefined} onClose={() => setPreviewing(false)} />}
   </li>
 }
 
@@ -91,6 +106,10 @@ function ContentHeading({ icon: Icon, inline, compact, children }) {
 export default function LessonContent({ plan, materialEndpoint, practicePath, inline = false, showAnswers = false, compact = false, showDownload = true, sectionRefs }) {
   const { materials = [], videos = [], questions = [] } = plan
   const [expanded, setExpanded] = useState(false)
+  const firstPdf = (inline || expanded) && materials.find((file) => file.format === 'pdf')
+  useEffect(() => {
+    if (firstPdf) void import('./PdfHomeworkPreview.jsx').catch(() => {})
+  }, [firstPdf])
   const showPracticeAnswers = showAnswers && questions.length > 0
   const questionCount = plan.practiceQuestionCount ?? questions.length
   const canStartPractice = Boolean(practicePath && questionCount > 0)
@@ -113,7 +132,7 @@ export default function LessonContent({ plan, materialEndpoint, practicePath, in
           {materials.length} {materials.length === 1 ? 'file' : 'files'}
         </span>}
       </ContentHeading>
-      <ul className="space-y-2">{materials.map((file) => <StudyMaterial key={file._id} file={file} endpoint={materialEndpoint} compact={compact} showDownload={showDownload} />)}</ul>
+      <ul className="space-y-2">{materials.map((file) => <StudyMaterial preload={file === firstPdf} key={file._id} file={file} endpoint={materialEndpoint} compact={compact} showDownload={showDownload} />)}</ul>
     </section>}
     {videos.length > 0 && <section {...sectionProps('videos')}>
       <ContentHeading icon={CirclePlay} inline={inline} compact={compact}>Video lectures</ContentHeading>

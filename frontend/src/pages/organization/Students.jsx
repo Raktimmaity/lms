@@ -1,4 +1,4 @@
-import { Ban, BookOpen, ChevronRight, Ellipsis, KeyRound, ListFilter, MessageSquareText, Pencil, Phone, Plus, ReceiptText, Save, Search, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
+import { Ban, BookOpen, Check, ChevronRight, Ellipsis, KeyRound, ListFilter, MessageSquareText, Pencil, Phone, Plus, ReceiptText, Save, Search, Trash2, UserRound, UserRoundCheck, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useWatch } from 'react-hook-form'
@@ -32,7 +32,6 @@ const schema = z.object({
   name: z.string().trim().min(1, 'Enter the student name.').max(120),
   mobile: z.string().trim().regex(/^\d{10}$/, 'Enter a 10-digit phone number.'),
   className: z.string().min(1, 'Select a class.').max(80),
-  batchId: z.string(),
 })
 
 export function AddStudent({ path, grades, classes, onSaved, onGrades, onCreate, initialBatchId = '' }) {
@@ -54,92 +53,99 @@ function StudentEnrollmentForm({ path, grades, classes, rooms, initialRoom, onSa
   const setupLoading = grades.loading || classes.loading
   const setupError = grades.error ? grades : classes.error ? classes : null
   const { register, control, getValues, setValue, submit, formState: { errors, isSubmitting } } = useSaveForm({
-    defaults: { name: '', mobile: '', className: initialGrade, batchId: '' }, schema, path: `${path}/students`,
-    onSaved: (saved) => {
-      if (saved.credentials) setCredentials({ ...saved.credentials, restored: saved.restored })
-      else onSaved()
-    },
-    message: 'Student added.',
-    payload: ({ batchId, ...values }) => batchId ? { ...values, batchId } : values,
+    defaults: { name: '', mobile: '', className: initialGrade }, schema, path: `${path}/students`,
+    onSaved: (saved) => setCredentials({
+      studentName: getValues('name').trim(), loginId: getValues('mobile').trim(),
+      ...saved.credentials, className: getValues('className'),
+    }),
   })
   useEffect(() => {
     if (initialGrade && !getValues('className')) setValue('className', initialGrade)
   }, [initialGrade, getValues, setValue])
 
   const grade = useWatch({ control, name: 'className' })
-  const selectedRoomId = useWatch({ control, name: 'batchId' })
   const matchingRooms = grade ? rooms.filter((room) => room.className === grade) : []
-  const includedRooms = selectedRoomId ? matchingRooms.filter(({ _id }) => _id === selectedRoomId) : matchingRooms
+  const monthlyTotal = matchingRooms.reduce((total, room) => total + (room.monthlyFee ?? 0), 0)
 
   return <>
     <form onSubmit={submit} aria-labelledby="add-student-title" noValidate className="space-y-3 pb-20">
-      <Panel className="space-y-4">
-        <h2 className="flex items-center gap-2 text-base font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-primary-light text-primary-dark">
-            <UserRound size={18} aria-hidden="true" />
-          </span>
-          Student details
-        </h2>
-        <Field label="Student name" autoComplete="name" {...register('name')} error={errors.name?.message} required />
-        <Field label="Phone number" type="tel" inputMode="numeric" autoComplete="tel-national"
-          {...register('mobile')} error={errors.mobile?.message} required />
-      </Panel>
-      <Panel className="space-y-4">
-        <h2 className="flex items-center gap-2 text-base font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-primary-light text-primary-dark">
-            <BookOpen size={18} aria-hidden="true" />
-          </span>
-          Class assignment
-        </h2>
-        <Field label="Class" {...register('className', { onChange: () => setValue('batchId', '') })}
-          error={errors.className?.message} required
-          disabled={setupLoading || Boolean(setupError)}
-          options={[{ value: '', label: setupLoading ? 'Loading classes…' : 'Select a class' },
-            ...(grades.data ?? []).map((label) => ({ value: label, label }))]} />
-        {setupError && <Resource resource={setupError} />}
-        {!setupLoading && !setupError && grade && (matchingRooms.length ? <>
-          <Field label="Room" {...register('batchId')} value={selectedRoomId}
-            options={[{ value: '', label: 'All rooms in this class' }, ...matchingRooms.map(({ _id, name }) => ({ value: _id, label: name }))]} />
-          {includedRooms.length > 0 && <div className="space-y-2 rounded-xl bg-primary-light p-3 text-primary-dark">
-            <p className="text-sm font-semibold">{includedRooms.length === 1 ? 'Room included' : 'Rooms included'}</p>
-            <ul className="divide-y divide-border text-sm">
-              {includedRooms.map((room) => <li key={room._id} className="flex flex-wrap justify-between gap-x-2 py-1.5">
-                <span className="min-w-0 wrap-anywhere">{room.name}</span>
-                <span className="shrink-0 tabular-nums">{currency.format(room.monthlyFee ?? 0)} / month</span>
-              </li>)}
-            </ul>
-          </div>}
-        </> : <div className="space-y-2 rounded-xl bg-background p-3">
-          <p role="status" className="text-sm text-secondary">No active regular rooms for {grade}.</p>
-          <Action quiet onClick={onCreate}>Create room</Action>
-        </div>)}
-      </Panel>
-      {errors.root && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errors.root.message}</p>}
-      <footer className="org-form-footer">
-        <PrimaryButton type="submit" disabled={setupLoading || Boolean(setupError) || includedRooms.length === 0 || Boolean(credentials)}
-          loading={isSubmitting} loadingLabel="Saving…">
-          <Save size={16} aria-hidden="true" /> Save student
-        </PrimaryButton>
-      </footer>
+      <fieldset disabled={isSubmitting || Boolean(credentials)} className="min-w-0 space-y-3">
+        <Panel className="space-y-4">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <span className="grid size-9 place-items-center rounded-xl bg-primary-light text-primary-dark">
+              <UserRound size={18} aria-hidden="true" />
+            </span>
+            Student details
+          </h2>
+          <Field label="Student name" autoComplete="name" {...register('name')} error={errors.name?.message} required />
+          <Field label="Phone number" type="tel" inputMode="numeric" autoComplete="tel-national"
+            {...register('mobile')} error={errors.mobile?.message} required />
+        </Panel>
+        <Panel className="space-y-4">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <span className="grid size-9 place-items-center rounded-xl bg-primary-light text-primary-dark">
+              <BookOpen size={18} aria-hidden="true" />
+            </span>
+            Class assignment
+          </h2>
+          <Field label="Class" {...register('className')}
+            error={errors.className?.message} required
+            disabled={setupLoading || Boolean(setupError)}
+            options={[{ value: '', label: setupLoading ? 'Loading classes…' : 'Select a class' },
+              ...(grades.data ?? []).map((label) => ({ value: label, label }))]} />
+          {setupError && <Resource resource={setupError} />}
+          {!setupLoading && !setupError && grade && (matchingRooms.length ? (
+            <div className="flex flex-wrap justify-between gap-2 rounded-xl bg-primary-light p-3 text-sm text-primary-dark">
+              <span>Total monthly fee</span>
+              <strong className="tabular-nums">{currency.format(monthlyTotal)}</strong>
+            </div>
+          ) : <div className="space-y-2 rounded-xl bg-background p-3">
+            <p role="status" className="text-sm text-secondary">Enrollment is unavailable for {grade}.</p>
+            <Action quiet onClick={onCreate}>Create room</Action>
+          </div>)}
+        </Panel>
+        {errors.root && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errors.root.message}</p>}
+        <footer className="org-form-footer">
+          <PrimaryButton type="submit" disabled={setupLoading || Boolean(setupError) || matchingRooms.length === 0 || Boolean(credentials)}
+            loading={isSubmitting} loadingLabel="Saving…">
+            <Save size={16} aria-hidden="true" /> Save student
+          </PrimaryButton>
+        </footer>
+      </fieldset>
     </form>
     {credentials && <StudentLoginDialog credentials={credentials} onClose={onSaved} />}
   </>
 }
 
-function StudentLoginDialog({ credentials, onClose }) {
+export function StudentLoginDialog({ credentials, onClose, title, reset = false }) {
   const dialog = useRef(null)
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal()
   }, [])
-  return <dialog ref={dialog} className="org-sheet" aria-labelledby="student-login-title" onClose={onClose}>
-    <h2 id="student-login-title" className="mb-2 text-lg font-bold">{credentials.restored ? 'Student login restored' : 'Student login created'}</h2>
-    <p className="text-sm">{credentials.studentName}</p>
-    <dl className="my-3 space-y-2 rounded-xl bg-white p-3 text-sm">
-      <div><dt className="text-secondary">Login ID</dt><dd className="font-mono wrap-anywhere">{credentials.loginId}</dd></div>
-      <div><dt className="text-secondary">Temporary password</dt><dd className="font-mono wrap-anywhere">{credentials.temporaryPassword}</dd></div>
+  const { studentName, className, loginId, temporaryPassword } = credentials
+  return <dialog ref={dialog} aria-labelledby="student-login-title" onClose={onClose}
+    className="org-login-success fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-3xl bg-white p-6 text-center text-heading shadow-xl backdrop:bg-slate-950/50">
+    <span className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-green-600 text-white ring-8 ring-green-100">
+      <Check size={34} strokeWidth={3} aria-hidden="true" />
+    </span>
+    <h2 id="student-login-title" className="text-xl font-bold">{title ?? (className ? 'Student added successfully' : 'Student login created')}</h2>
+    <p className="mt-1 text-sm text-secondary wrap-anywhere">{studentName}{className && <> &middot; {className}</>}</p>
+    <dl className="my-4 divide-y divide-border rounded-2xl border border-border bg-background px-4 text-left">
+      <div className="py-3">
+        <dt className="text-xs font-medium text-secondary">User ID</dt>
+        <dd className="mt-1 select-all font-mono text-lg font-semibold wrap-anywhere">{loginId}</dd>
+      </div>
+      {temporaryPassword && <div className="py-3">
+        <dt className="text-xs font-medium text-secondary">Temporary password</dt>
+        <dd className="mt-1 select-all font-mono text-lg font-semibold wrap-anywhere">{temporaryPassword}</dd>
+      </div>}
     </dl>
-    <p className="mb-3 text-sm text-secondary">Share these details privately. The student changes the password at first sign-in.</p>
-    <form method="dialog"><Action type="submit">Done</Action></form>
+    <p className="mb-5 text-sm text-secondary">{reset
+      ? 'Share this temporary password privately before closing. The student will choose a new password at the next sign-in.'
+      : temporaryPassword
+      ? 'Share these details privately. The student will change the password at their next sign-in.'
+      : 'This student already has an account. Their password stays the same.'}</p>
+    <form method="dialog"><PrimaryButton type="submit">{reset ? 'Back to search' : 'Done'}</PrimaryButton></form>
   </dialog>
 }
 

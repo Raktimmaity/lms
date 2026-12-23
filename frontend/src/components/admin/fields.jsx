@@ -6,7 +6,7 @@ export function Field({ label, error, multiline, options, id, name, ...props }) 
   return (
     <div className="min-w-0">
       <label htmlFor={fieldId} className="mb-1.5 block text-sm font-semibold">{label}</label>
-      <Element {...props} id={fieldId} name={name} className={control} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId}-error` : undefined}>
+      <Element {...props} id={fieldId} name={name} className={control} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId}-error` : props['aria-describedby']}>
         {options?.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </Element>
       {error && <p id={`${fieldId}-error`} role="alert" className="mt-1 text-sm text-red-700">{error}</p>}

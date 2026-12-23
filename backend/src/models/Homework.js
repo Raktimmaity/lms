@@ -2,16 +2,22 @@ import mongoose from 'mongoose'
 import { homeworkFileDetails, homeworkFileSchema } from './HomeworkFile.js'
 import { questionSchema } from './LessonPlan.js'
 
-export const homeworkDetails = 'type batchId lessonPlanId lessonTitle chapter topic title instructions dueDate createdAt attachments startsAt durationMinutes'
+export const homeworkDetails = 'type batchId testClassName lessonPlanId lessonTitle chapter topic title instructions dueDate createdAt attachments startsAt durationMinutes'
+
+export function homeworkForBatches(ids) {
+  return { $or: [{ batchId: { $in: ids } }, { testBatchIds: { $in: ids } }] }
+}
 
 export function publicHomework(item) {
-  const { questions, attachments, ...details } = item.toJSON?.() ?? item
+  const { questions, attachments, testBatchIds, ...details } = item.toJSON?.() ?? item
   return { ...details, attachments: (attachments ?? []).map(homeworkFileDetails) }
 }
 
 const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },
   batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batch', required: true },
+  testClassName: String,
+  testBatchIds: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
   lessonPlanId: { type: mongoose.Schema.Types.ObjectId, ref: 'LessonPlan', required() { return this.type !== 'class-test' } },
   lessonTitle: { type: String, required() { return this.type !== 'class-test' } },
   chapter: { type: String, required() { return this.type !== 'class-test' } },
@@ -30,5 +36,7 @@ const schema = new mongoose.Schema({
 
 schema.index({ organizationId: 1, createdAt: -1 })
 schema.index({ organizationId: 1, batchId: 1, createdAt: -1 })
+
+schema.index({ organizationId: 1, testBatchIds: 1 })
 
 export default mongoose.model('Homework', schema)

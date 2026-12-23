@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, ClipboardCheck, CloudUpload, EllipsisVertical, FileText, ListChecks, Paperclip, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react'
+import { useSelector } from 'react-redux'
 import { useWatch } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { z } from 'zod'
@@ -13,6 +14,8 @@ import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useCatalog, useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
+import { clearTestDraft, readTestDraft, useTestDraft } from './classTestDraft.js'
+import ClassTestPreview from './ClassTestPreview.jsx'
 import ClassTestQuestions from './ClassTestQuestions.jsx'
 import FormSteps from './FormSteps.jsx'
 import PracticeQuestionFields from './PracticeQuestionFields.jsx'
@@ -20,7 +23,7 @@ import { classTestQuestionsSchema, practiceQuestionsSchema } from './practiceQue
 import TeacherHomeworkReview from './TeacherHomeworkReview.jsx'
 
 const schema = z.object({
-  batchId: z.string().min(1, 'Choose a room.'),
+  batchId: z.string().min(1, 'Choose a class.'),
   lessonPlanId: z.string().min(1, 'Choose a lesson plan.'),
   title: z.string().trim().min(1, 'Enter a homework title.').max(120),
   instructions: z.string().trim().min(1, 'Enter the homework instructions.').max(5000),
@@ -38,10 +41,13 @@ const createSchema = z.discriminatedUnion('type', [
     instructions: z.string().trim().max(5000),
     questions: practiceQuestionsSchema.min(1, 'Add at least one practice question.'),
   }),
-  schema.omit({ lessonPlanId: true, dueDate: true }).extend({
+  schema.omit({ batchId: true, lessonPlanId: true, dueDate: true }).extend({
     type: z.literal('class-test'),
+    className: z.string().min(1, 'Choose a class.'),
     instructions: z.string().trim().max(5000),
-    startsAt: testStart,
+    startsAt: testStart.refine((value) => Date.parse(value + ':00+05:30') > Date.now(), {
+      message: 'Choose a future test start time.',
+    }),
     durationMinutes: z.number().int().min(1).max(360),
     questions: classTestQuestionsSchema,
   }),
@@ -64,6 +70,19 @@ const homeworkSteps = [
   { title: 'Homework content', label: 'Content', Icon: Paperclip },
 ]
 
+
+const defaultTestInstructions = [
+  '1. Keep this window open. Do not refresh or close it during the test.',
+  '2. Stay connected to the internet and watch the timer.',
+  '3. Review your answers before submitting. When time runs out, the test automatically submits your answers.',
+].join('\n')
+
+const classTestSteps = [
+  { title: 'Choose a class', label: 'Class', Icon: BookOpen, fields: ['className'] },
+  { title: 'Test details', label: 'Details', Icon: CalendarDays, fields: ['title', 'instructions', 'startsAt', 'durationMinutes'] },
+  { title: 'Add questions', label: 'Questions', Icon: ListChecks, fields: ['questions'] },
+  { title: 'Preview class test', label: 'Preview', Icon: ClipboardCheck },
+]
 
 function homeworkRoomGroup(room) {
   const category = batchCategory(room)
@@ -178,14 +197,16 @@ function HomeworkAttachmentFields({ existing, removed, setRemoved, files, setFil
   </fieldset>
 }
 
-export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId, rooms, lesson, classTests = false, onSaved, onCancel, step: editorStep, onStep }) {
+export function HomeworkForm({ path, draftKey, draft, assignment, initialBatchId, initialGroupId, rooms, lesson, classTests = false, onSaved, onCancel, step: editorStep, onStep }) {
   const [selectedGroupId, setSelectedGroupId] = useState(initialGroupId ?? '')
   const firstStep = lesson ? 1 : 0
   const [localStep, setLocalStep] = useState(firstStep)
   const step = editorStep ?? localStep
   const heading = useRef(null)
   const availableGroups = groupHomeworkRooms((rooms?.data ?? []).filter(({ status }) => status === 'ACTIVE'))
+  const testGroups = availableGroups.filter(({ id }) => id.startsWith('class:'))
   const availableRooms = availableGroups.find(({ id }) => id === selectedGroupId)?.rooms ?? []
+  const [excelBusy, setExcelBusy] = useState(false)
   const [files, setFiles] = useState([])
   const [removed, setRemoved] = useState([])
   const existing = assignment?.attachments ?? []
@@ -214,12 +235,15 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
     return payload
   }
 
-  const { register, control, setValue, trigger, submit, formState: { errors, isSubmitting } } = useSaveForm({
+  const { register, control, setValue, getValues, subscribe, trigger, submit, formState: { errors, isSubmitting } } = useSaveForm({
     schema: editingTest ? editTestSchema : assignment ? editSchema : createSchema,
     defaults: {
+      className: testGroups.find(({ id }) => id === initialGroupId)?.label ?? '',
       batchId: assignment ? '' : initialBatchId ?? '', lessonPlanId: lesson?._id ?? '',
-      title: assignment?.title ?? '', instructions: assignment?.instructions ?? '', dueDate: assignment?.dueDate ?? '',
+      title: assignment?.title ?? '', dueDate: assignment?.dueDate ?? '',
+      instructions: assignment ? assignment.instructions ?? '' : classTests ? defaultTestInstructions : '',
       type: assignment?.type ?? (classTests ? 'class-test' : 'file'), questions: [], startsAt: savedStart, durationMinutes: 30,
+      ...draft?.values,
     },
     path: `${path}/homework${assignment ? `/${assignment._id}` : ''}`,
     method: assignment ? 'patch' : 'post', payload: homeworkPayload, timeout: 90000,
@@ -227,12 +251,17 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
     message: classTests ? assignment ? 'Class test updated.' : 'Class test scheduled.'
       : assignment ? 'Homework updated.' : 'Homework published.',
   })
+  useTestDraft(draftKey, step, getValues, subscribe)
   const [batchId, selectedPlanId, type, title, dueDate] = useWatch({ control, name: ['batchId', 'lessonPlanId', 'type', 'title', 'dueDate'] })
+  const [testClass, startsAt, durationMinutes] = useWatch({ control, name: ['className', 'startsAt', 'durationMinutes'] })
   const isClassTest = type === 'class-test'
   const hasQuestions = type !== 'file'
-  const plans = useResource(batchId && !lesson && !isClassTest ? `${path}/batches/${batchId}/lesson-plans` : null)
+  const choosingLesson = !assignment && !lesson && !isClassTest && availableRooms.length > 0
+  const plans = useResource(choosingLesson
+    ? `${path}/homework/lessons?batchIds=${availableRooms.map(({ _id }) => _id).join(',')}`
+    : null)
   const selected = assignment ?? lesson ?? plans.data?.find(({ _id }) => _id === selectedPlanId)
-  const canComplete = Boolean(isClassTest ? assignment || batchId : selected)
+  const canComplete = Boolean(isClassTest ? assignment || testGroups.some(({ label }) => label === testClass) : selected)
   const assignedHomework = useCatalog(!assignment && !isClassTest && batchId && selected
     ? `${path}/homework?batchId=${batchId}&lessonPlanId=${selected._id}`
     : null)
@@ -241,14 +270,17 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
     ...(plans.data ?? []).map((plan) => ({ value: plan._id, label: `${plan.title} · ${plan.date} ${plan.startTime}` })),
   ]
 
-  const useSteps = !assignment && !classTests
+  const useSteps = !assignment
+  const steps = classTests ? classTestSteps : homeworkSteps
+  const scheduling = classTests && !assignment
   const showPublishFooter = useSteps && !lesson
   const resource = assignment || lesson ? {} : rooms
-  const hasForm = Boolean(assignment || lesson || availableGroups.length)
-  const hasNext = useSteps && step < homeworkSteps.length - 1
-  const publish = <PrimaryButton type="submit" disabled={!canComplete || !hasForm || resource.loading || Boolean(resource.error)}
+  const hasForm = Boolean(assignment || lesson || (classTests ? testGroups.length : availableGroups.length))
+  const previewing = scheduling && step === steps.length - 1
+  const hasNext = useSteps && step < steps.length - 1
+  const publish = <PrimaryButton type="submit" disabled={excelBusy || !canComplete || !hasForm || resource.loading || Boolean(resource.error)}
     loading={isSubmitting} loadingLabel="Saving…">
-    {hasNext ? <>Next <ArrowRight size={18} aria-hidden="true" /></>
+    {hasNext ? <>{scheduling && step === 2 ? 'Preview test' : 'Next'} <ArrowRight size={18} aria-hidden="true" /></>
       : assignment ? 'Save changes' : isClassTest ? 'Schedule class test' : 'Publish homework'}
   </PrimaryButton>
 
@@ -269,11 +301,11 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
   async function submitStep(event) {
     if (!useSteps) return submit(event)
     event.preventDefault()
-    if (!canComplete || isSubmitting) return
+    if (!canComplete || isSubmitting || excelBusy) return
 
     if (hasNext) {
-      if (await trigger(homeworkSteps[step].fields, { shouldFocus: true })) showStep(step + 1)
-    } else if (await trigger(homeworkSteps[1].fields.concat('instructions'))) {
+      if (await trigger(steps[step].fields, { shouldFocus: true })) showStep(step + 1)
+    } else if (await trigger(scheduling ? steps[1].fields : steps[1].fields.concat('instructions'))) {
       await submit(event)
     } else {
       showStep(1)
@@ -283,32 +315,37 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
   return <form noValidate onSubmit={submitStep} className={`space-y-3 ${showPublishFooter ? 'pb-20' : ''}`}>
     <Resource resource={resource}>
       {hasForm ? <>
-        {useSteps && <FormSteps steps={homeworkSteps.slice(firstStep)} step={step - firstStep} heading={heading} label="Homework progress" />}
+        {useSteps && <FormSteps steps={steps.slice(firstStep)} step={step - firstStep} heading={heading}
+          label={scheduling ? 'Class test progress' : 'Homework progress'} />}
         <div hidden={useSteps && step !== 0}>
-          {(!assignment || !isClassTest) && <Panel className="space-y-3">
+          {scheduling && <Panel>
+            <Field label="Class" {...register('className')} disabled={isSubmitting} error={errors.className?.message}
+              options={[{ value: '', label: 'Select a class' }, ...testGroups.map(({ label }) => ({ value: label, label }))]} />
+          </Panel>}
+          {!isClassTest && <Panel className="space-y-3">
             <h2 className="flex items-center gap-2 text-base font-bold">
               <span className="grid size-9 place-items-center rounded-xl bg-primary-light text-primary-dark"><BookOpen size={18} aria-hidden="true" /></span>
-              {assignment || lesson ? 'Lesson information' : isClassTest ? 'Class and room' : 'Class, room and lesson'}
+              {assignment || lesson ? 'Lesson information' : 'Class and lesson'}
             </h2>
-            {!assignment && !lesson && <div className="grid gap-3 min-[420px]:grid-cols-2">
+            {!assignment && !lesson && <div>
               <Field id="homework-class" label="Class" value={selectedGroupId} disabled={isSubmitting}
                 onChange={(event) => {
                   setSelectedGroupId(event.target.value)
                   setValue('batchId', '')
                   setValue('lessonPlanId', '')
                 }}
-                options={[{ value: '', label: 'Select a class' }, ...availableGroups.map(({ id, label }) => ({ value: id, label }))]} />
-              <Field label="Room" {...register('batchId', { onChange: () => setValue('lessonPlanId', '') })} value={batchId}
-                disabled={!selectedGroupId || isSubmitting}
-                options={[{ value: '', label: 'Select a room' }, ...availableRooms.map(({ _id, name }) => ({ value: _id, label: name }))]}
-                error={errors.batchId?.message} />
+                options={[{ value: '', label: 'Select a class' }, ...availableGroups.map(({ id, label }) => ({
+                  value: id, label: id.startsWith('class:') ? label : id === 'special' ? 'Special classes' : 'Other classes',
+                }))]} />
             </div>}
-            {batchId && !lesson && !isClassTest && <div className="border-t border-border pt-3">
+            {choosingLesson && <div className="border-t border-border pt-3">
               {plans.loading ? <p role="status" className="text-sm text-secondary">Loading lessons…</p>
                 : <Resource resource={plans}>
-                  {plans.data?.length ? <Field label="Lesson plan" {...register('lessonPlanId')}
+                  {plans.data?.length ? <Field label="Lesson plan" {...register('lessonPlanId', {
+                    onChange: (event) => setValue('batchId', plans.data.find((plan) => plan._id === event.target.value)?.batchId ?? ''),
+                  })}
                     disabled={isSubmitting} options={planOptions} error={errors.lessonPlanId?.message} />
-                    : <p className="text-sm text-secondary">Add a lesson plan for this room before assigning homework.</p>}
+                    : <p className="text-sm text-secondary">Add a lesson plan for this class before assigning homework.</p>}
                 </Resource>}
             </div>}
             {selected && !isClassTest && <>
@@ -331,18 +368,24 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
               <span className="grid size-9 place-items-center rounded-xl bg-primary-light text-primary-dark"><ClipboardCheck size={18} aria-hidden="true" /></span>
               {isClassTest ? 'Test details' : 'Homework details'}
             </h2>}
-            <Field label={isClassTest ? 'Test title' : 'Homework title'} {...register('title')} error={errors.title?.message} />
-            <Field label={assignment || hasQuestions ? 'Instructions (optional)' : 'Instructions'} multiline rows={4} maxLength={5000}
+            <Field label={isClassTest ? 'Test title' : 'Homework title'}
+              placeholder={isClassTest ? 'e.g. English Grammar - Tenses' : undefined} {...register('title')} error={errors.title?.message} />
+            <Field label={assignment || hasQuestions ? 'Instructions (optional)' : 'Instructions'} multiline rows={isClassTest ? 7 : 4} maxLength={5000}
+              placeholder={isClassTest ? 'Add instructions for students before they start the test' : undefined}
               {...register('instructions')} error={errors.instructions?.message} />
             {isClassTest ? assignment && !canReschedule ? <p className="text-sm text-secondary">{testSchedule(assignment)}</p>
               : <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Scheduled start (IST)" type="datetime-local" {...register('startsAt')} error={errors.startsAt?.message} />
-                {!assignment && <Field label="Duration (minutes)" type="number" min={1} max={360}
+                <div className="min-w-0">
+                  <Field label="Scheduled start (IST)" type="datetime-local" aria-describedby="test-start-hint"
+                    {...register('startsAt')} error={errors.startsAt?.message} />
+                  <p id="test-start-hint" className="mt-1 text-xs text-secondary">Choose a future date and time in India Standard Time.</p>
+                </div>
+                {!assignment && <Field label="Duration (minutes)" type="number" placeholder="e.g. 30" min={1} max={360}
                   {...register('durationMinutes', { valueAsNumber: true })} error={errors.durationMinutes?.message} />}
               </div> : <Field label="Due date (optional)" type="date" {...register('dueDate')} error={errors.dueDate?.message} />}
           </Panel>}
         </div>
-        {canComplete && useSteps && <div hidden={step !== 2}>
+        {canComplete && useSteps && !scheduling && <div hidden={step !== 2}>
           <Panel className="space-y-3">
             <fieldset>
               <legend className="mb-2 text-sm font-semibold">Homework type</legend>
@@ -376,23 +419,29 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
             </details>}
           </Panel>
         </div>}
-        {canComplete && (useSteps || !hasQuestions || (!assignment && isClassTest)) &&
-          <div hidden={useSteps && step !== 3} className="space-y-3">
+        {canComplete && (useSteps || !hasQuestions) &&
+          <div hidden={useSteps && step < steps.length - (scheduling ? 2 : 1)} className="space-y-3">
             {useSteps && <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface p-4 shadow-sm">
               <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-light text-primary-dark">
-                {type === 'practice' ? <ListChecks size={21} aria-hidden="true" /> : <FileText size={21} aria-hidden="true" />}
+                {hasQuestions ? <ListChecks size={21} aria-hidden="true" /> : <FileText size={21} aria-hidden="true" />}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-bold wrap-anywhere">{title}</p>
-                <p className="mt-0.5 text-sm text-secondary wrap-anywhere">{selected.title}</p>
+                <p className="mt-0.5 text-sm text-secondary wrap-anywhere">{scheduling ? testClass : selected.title}</p>
+                {scheduling && step >= 2 && startsAt && <p className="mt-1 text-sm text-secondary">
+                  {testSchedule({ startsAt: startsAt + ':00+05:30', durationMinutes })}
+                </p>}
               </div>
               {dueDate && <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light px-2.5 py-1 text-xs font-semibold text-primary-dark">
                 <CalendarDays size={14} aria-hidden="true" /> Due <LessonDate value={dueDate} />
               </span>}
             </div>}
-            {!assignment && isClassTest && <Panel>
-              <ClassTestQuestions control={control} register={register} errors={errors} />
-            </Panel>}
+            {scheduling && <div hidden={previewing}>
+              <Panel>
+                <ClassTestQuestions control={control} setValue={setValue} register={register} errors={errors} busy={excelBusy} setBusy={setExcelBusy} />
+              </Panel>
+            </div>}
+            {previewing && <ClassTestPreview questions={getValues('questions')} instructions={getValues('instructions')} />}
             {!assignment && type === 'practice' && <PracticeQuestionFields control={control} register={register}
               errors={errors} lessonQuestions={selected.questions} />}
             {!hasQuestions && <HomeworkAttachmentFields existing={existing} removed={removed} setRemoved={setRemoved}
@@ -404,13 +453,13 @@ export function HomeworkForm({ path, assignment, initialBatchId, initialGroupId,
           {!assignment && cancel}
         </div>}
       </> : <Panel>
-        <p className="text-sm text-secondary">{classTests ? 'Create an active room before scheduling a test.'
-          : 'Create an active room and a lesson plan before adding homework.'}</p>
+        <p className="text-sm text-secondary">{classTests ? 'Create an active regular class before scheduling a test.'
+          : 'Create an active class and a lesson plan before adding homework.'}</p>
         {!showPublishFooter && <Action quiet onClick={onCancel}>{classTests ? 'Back to class tests' : 'Back to homework'}</Action>}
       </Panel>}
     </Resource>
-    {showPublishFooter && <footer className="org-form-footer grid-cols-[auto_1fr] gap-3">
-      {cancel}
+    {showPublishFooter && (hasForm || !scheduling) && <footer className={scheduling && !back ? 'org-form-footer' : 'org-form-footer grid-cols-[auto_1fr] gap-3'}>
+      {(!scheduling || back) && cancel}
       {publish}
     </footer>}
   </form>
@@ -481,8 +530,13 @@ function HomeworkDetails({ assignment, path }) {
 }
 
 export default function Homework({ path, onChanged, onBack, classTests = false, initiallyAdding = false, onCloseAdd, backToLabel = 'Back to home' }) {
-  const [editor, setEditor] = useState(() => initiallyAdding ? {} : null)
-  const [editorStep, setEditorStep] = useState(0)
+  const teacherId = useSelector(({ auth }) => auth.user?._id ?? auth.user?.id)
+  const draftKey = classTests && teacherId ? 'lms-class-test:' + teacherId + ':' + path : null
+  const [editor, setEditor] = useState(() => {
+    const draft = readTestDraft(draftKey)
+    return draft || initiallyAdding ? { draft } : null
+  })
+  const [editorStep, setEditorStep] = useState(() => editor?.draft?.step ?? 0)
   const [deleting, setDeleting] = useState(null)
   const [selectedClass, setSelectedClass] = useState(null)
   const [classroom, setClassroom] = useState(null)
@@ -500,7 +554,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
   const countLabel = classTests ? 'class test' : 'assignment'
   const heading = editor ? editor._id ? `Edit ${itemLabel}` : addLabel
     : selectedId ? classTests ? 'Class test details' : 'Homework details' : classroom?.name ?? selectedClass?.label ?? listLabel
-  const wizard = editor && !editor._id && !classTests
+  const wizard = editor && !editor._id
   const backLabel = wizard && editorStep > 0 ? 'Back to previous step' : editor && selectedId ? `Back to ${itemLabel} details`
     : selectedId ? 'Back to room assignments'
       : classroom ? 'Back to class rooms'
@@ -515,6 +569,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
   }
 
   function closeEditor() {
+    if (wizard) clearTestDraft(draftKey)
     setEditorStep(0)
     if (initiallyAdding && !classroom) onCloseAdd()
     else setEditor(null)
@@ -544,6 +599,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
   }
 
   function saveAssignment(assignment, batch) {
+    if (wizard) clearTestDraft(draftKey)
     if (!editor._id) {
       openRoom(batch ?? { _id: assignment.batchId, name: 'Class homework', status: 'ACTIVE' })
       rooms.retry()
@@ -584,6 +640,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
       </Action>}
     </header>
     {editor ? <HomeworkForm key={editor._id ?? 'new'} path={path} assignment={editor._id ? editor : undefined}
+      draftKey={wizard ? draftKey : null} draft={editor.draft}
       classTests={classTests} initialBatchId={classroom?._id} initialGroupId={selectedClass?.id} rooms={rooms}
       step={editorStep} onStep={setEditorStep} onCancel={closeEditor} onSaved={saveAssignment} /> : classroom ? <>
       <Resource resource={assignments}>

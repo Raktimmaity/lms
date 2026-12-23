@@ -1,23 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
 function PdfPage({ pdf, number }) {
   const canvas = useRef(null)
-  const [nearby, setNearby] = useState(false)
+  const [nearby, setNearby] = useState(number === 1)
   const [aspectRatio, setAspectRatio] = useState('1 / 1.414')
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (number === 1) return
     const target = canvas.current
     const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), {
       root: target.closest('[data-preview-viewport]'), rootMargin: '350px 0px',
     })
     observer.observe(target)
     return () => observer.disconnect()
-  }, [])
+  }, [number])
 
   useEffect(() => {
     if (!nearby) return

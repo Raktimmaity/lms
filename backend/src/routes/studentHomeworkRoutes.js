@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import Homework from '../models/Homework.js'
+import Homework, { homeworkForBatches } from '../models/Homework.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import ApiError from '../utils/ApiError.js'
@@ -17,7 +17,7 @@ const router = Router()
 async function assignmentAccess(req, id, session) {
   const { student, organizationId, classes } = await studentWorkspace(req.user._id, session, req.loginOrganization._id)
   const homework = await Homework.findOne({
-    _id: id, organizationId, deletedAt: null, batchId: { $in: classes.map(({ _id }) => _id) },
+    _id: id, organizationId, deletedAt: null, ...homeworkForBatches(classes.map(({ _id }) => _id)),
   }).session(session ?? null)
   if (!homework) throw new ApiError(404, 'Homework not found.')
   return { homework, organizationId, studentId: student._id }
@@ -61,8 +61,8 @@ router.get('/:id/practice', async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice homework retrieved', {
     title: homework.title,
     revision: id,
-    questions: timed ? homework.questions.map(({ _id, type, prompt, options, points }) => ({
-      _id, type, prompt, points, options: type === 'boolean' ? ['True', 'False'] : options,
+    questions: timed ? homework.questions.map(({ _id, type, prompt, options, points, sectionTitle, sectionInstructions }) => ({
+      _id, type, prompt, points, sectionTitle, sectionInstructions, options: type === 'boolean' ? ['True', 'False'] : options,
     })) : practiceQuestions(homework.questions),
     ...(timed && { endsAt: testEnd(homework), serverNow: now, instructions: homework.instructions }),
     result: submission?.result ? practiceResult(submission, homework) : null,

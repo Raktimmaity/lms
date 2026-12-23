@@ -1,3 +1,4 @@
+import { useBillingMonthChange } from '../../hooks/useBillingMonthChange.js'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
   Clock3, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -682,13 +683,14 @@ function FeesView({ fees }) {
     {fees && <section aria-labelledby="student-monthly-fees" className="space-y-2.5">
       <h2 id="student-monthly-fees" className="px-1 text-sm font-bold">Monthly fee status</h2>
       {fees.history?.length ? <ul className="space-y-2.5">
-        {fees.history.map(({ billingMonth, amount, status, enrollmentId }) => (
+        {fees.history.map(({ billingMonth, amount, status, enrollmentId, className }) => (
           <li key={`${enrollmentId}-${billingMonth}`}
             className="flex items-center gap-2.5 rounded-2xl border border-emerald-100 border-l-4 border-l-emerald-700 bg-white p-3 shadow-sm">
             <span className="grid size-10 shrink-0 place-items-center rounded-full bg-emerald-800 text-white">
               <CalendarDays size={19} aria-hidden="true" />
             </span>
             <div className="min-w-0 flex-1">
+              {className && <p className="text-xs text-secondary wrap-anywhere">{className}</p>}
               <h3 className="text-sm font-bold">{feeMonth.format(new Date(`${billingMonth}-01T00:00:00Z`))}</h3>
             </div>
             <div className="shrink-0 text-right">
@@ -945,6 +947,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const previousView = state?.previousStudentView
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
+  useBillingMonthChange(resource.retry, view === 'fees' || view === 'home')
   const doubts = useList(['more', 'ask-doubt', 'ask-doubt-form'].includes(view) ? doubtsPath : null)
   const doubtTopics = useResource(['ask-doubt', 'ask-doubt-form'].includes(view) ? `${doubtsPath}/lessons` : null)
   const syllabus = useResource(view === 'syllabus' ? '/student/syllabus' : null)
@@ -981,6 +984,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   }
 
   function navigate(next, nextCategory = '', replace = false, batchId) {
+    if (next === 'fees') resource.retry()
     if (next === 'notifications') void notifications.markRead()
     if (view === 'more' && notifications.unreadByView[next] > 0) {
       void notifications.markViewRead(next)

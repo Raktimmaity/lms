@@ -150,7 +150,7 @@ export function HomeworkAttachments({ files = [], endpoint, compact = false }) {
   </div>
 }
 
-export function HomeworkFileViewer({ file, path, onClose }) {
+export function HomeworkFileViewer({ file, path, onClose, loadFile }) {
   const dialog = useRef(null)
   const viewport = useRef(null)
   const titleId = useId()
@@ -166,7 +166,8 @@ export function HomeworkFileViewer({ file, path, onClose }) {
     let imageUrl
     const word = file.format === 'doc' || file.format === 'docx'
     const imageType = previewImageTypes[file.format]
-    readPreviewFile(path, { previewText: word }).then(({ data, text }) => {
+    const pending = loadFile ? loadFile() : readPreviewFile(path, { previewText: word })
+    pending.then(({ data, text }) => {
       if (!active) return
       if (imageType) imageUrl = URL.createObjectURL(new Blob([data], { type: imageType }))
       setState({ path, ...(word ? { text } : imageType ? { imageUrl } : { data }) })
@@ -177,7 +178,7 @@ export function HomeworkFileViewer({ file, path, onClose }) {
       active = false
       if (imageUrl) URL.revokeObjectURL(imageUrl)
     }
-  }, [path, file.format])
+  }, [path, file.format, loadFile])
 
   useEffect(() => {
     const surface = viewport.current

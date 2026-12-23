@@ -1,8 +1,10 @@
 import { Router } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
+import { batchCategoryFilter } from '../utils/batchAccess.js'
 import Batch from '../models/Batch.js'
-import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js'
+import Enrollment from '../models/Enrollment.js'
+import Homework, { homeworkDetails, homeworkForBatches, publicHomework } from '../models/Homework.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import LessonPlan from '../models/LessonPlan.js'
@@ -41,8 +43,9 @@ const practiceSchema = fileSchema.extend({
   questions: z.array(practiceQuestion).min(1).max(20),
 })
 const testStart = z.iso.datetime().transform((value) => new Date(value))
-const classTestSchema = practiceSchema.omit({ lessonPlanId: true, dueDate: true }).extend({
+const classTestSchema = practiceSchema.omit({ batchId: true, lessonPlanId: true, dueDate: true }).extend({
   type: z.literal('class-test'),
+  className: z.string().trim().min(1).max(80),
   startsAt: testStart,
   durationMinutes: z.number().int().min(1).max(360),
   questions: testQuestions,
@@ -95,8 +98,10 @@ router.get('/homework/classes', async (req, res) => {
   const organizationId = req.organizationId
   const results = await paginate(Batch, { organizationId, batchType: { $ne: 'private' } }, page, 'name className type batchType status')
   const counts = results.items.length ? await Homework.aggregate([
-    { $match: { organizationId, batchId: { $in: results.items.map(({ _id }) => _id) }, deletedAt: null, ...assignmentType(kind) } },
-    { $group: { _id: '$batchId', count: { $sum: 1 } } },
+    { $match: { organizationId, ...homeworkForBatches(results.items.map(({ _id }) => _id)), deletedAt: null, ...assignmentType(kind) } },
+    { $project: { targets: { $ifNull: ['$testBatchIds', ['$batchId']] } } },
+    { $unwind: '$targets' },
+    { $group: { _id: '$targets', count: { $sum: 1 } } },
   ]) : []
   const byClass = new Map(counts.map(({ _id, count }) => [String(_id), count]))
   res.json(new ApiResponse('Homework classes retrieved', {
@@ -106,6 +111,18 @@ router.get('/homework/classes', async (req, res) => {
   }))
 })
 
+router.get('/homework/lessons', async (req, res) => {
+  const { organizationId } = req
+  const ids = parse(z.array(objectId).min(1), String(req.query.batchIds ?? '').split(','))
+  const batches = await Batch.find({
+    organizationId, _id: { $in: ids }, status: 'ACTIVE', batchType: { $ne: 'private' },
+  }).distinct('_id')
+  const lessons = await LessonPlan.find({ organizationId, batchId: { $in: batches } })
+    .select('batchId title date startTime chapter topic questions')
+    .sort({ date: -1, startTime: -1, _id: 1 }).lean()
+  res.json(new ApiResponse('Class lessons retrieved', lessons))
+})
+
 router.get('/homework', async (req, res) => {
   const { batchId, lessonPlanId, kind, ...page } = parse(homeworkQuery, req.query)
   const organizationId = req.organizationId
@@ -113,7 +130,7 @@ router.get('/homework', async (req, res) => {
     organizationId,
     deletedAt: null,
     ...assignmentType(kind),
-    ...(batchId && { batchId }),
+    ...(batchId && homeworkForBatches([batchId])),
     ...(lessonPlanId && { lessonPlanId }),
   }, page, homeworkDetails)
   const [counts] = await Promise.all([
@@ -130,10 +147,24 @@ router.get('/homework', async (req, res) => {
   }))
 })
 
+async function assignmentStudents(assignment, session = null) {
+  const { organizationId, batchId, testBatchIds } = assignment
+  if (!testBatchIds?.length) return classStudentIds(organizationId, batchId, session)
+  const batches = await Batch.distinct('_id', {
+    organizationId, _id: { $in: testBatchIds }, status: 'ACTIVE', ...batchCategoryFilter('regular'),
+  }).session(session)
+  const enrolled = await Enrollment.distinct('studentId', {
+    organizationId, batchId: { $in: batches }, billingEndedBefore: null,
+  }).session(session)
+  return Student.distinct('_id', {
+    organizationId, _id: { $in: enrolled }, status: 'ACTIVE', userId: { $ne: null },
+  }).session(session)
+}
+
 router.post('/homework', readAssignment, async (req, res) => {
   const classTest = req.body?.type === 'class-test'
   const practice = req.body?.type === 'practice'
-  const { batchId, lessonPlanId, ...details } = parse(classTest ? classTestSchema : practice ? practiceSchema : fileSchema, req.body)
+  const { batchId, className, lessonPlanId, ...details } = parse(classTest ? classTestSchema : practice ? practiceSchema : fileSchema, req.body)
   if ((classTest || practice) && req.files?.length) throw new ApiError(400, 'Tests use questions instead of attachments.')
   validateDueDate(details.dueDate)
   if (req.files?.length) await findLesson(req.organizationId, batchId, lessonPlanId)
@@ -143,9 +174,11 @@ router.post('/homework', readAssignment, async (req, res) => {
     let lessonDetails
     if (classTest) {
       if (details.startsAt.getTime() <= Date.now()) throw new ApiError(400, 'Choose a future test start time.')
-      if (!(await Batch.exists({ _id: batchId, organizationId, status: 'ACTIVE' }).session(session))) {
-        throw new ApiError(404, 'Select an active class in this organization.')
-      }
+      const testBatchIds = await Batch.distinct('_id', {
+        organizationId, status: 'ACTIVE', className, ...batchCategoryFilter('regular'),
+      }).session(session)
+      if (!testBatchIds.length) throw new ApiError(404, 'Select an active class in this organization.')
+      lessonDetails = { batchId: testBatchIds[0], testBatchIds, testClassName: className }
     } else {
       const lesson = await findLesson(organizationId, batchId, lessonPlanId, session)
       lessonDetails = { lessonTitle: lesson.title, chapter: lesson.chapter, topic: lesson.topic }
@@ -157,7 +190,8 @@ router.post('/homework', readAssignment, async (req, res) => {
       ...lessonDetails,
     }], { session })
     await recordStudentNotification({
-      organizationId, batchId, title: classTest ? 'New class test' : 'New homework',
+      organizationId, ...(classTest ? { studentIds: await assignmentStudents(created, session) } : { batchId }),
+      title: classTest ? 'New class test' : 'New homework',
       detail: created.title, view: classTest ? 'home' : 'homework',
     }, session)
     return created
@@ -272,7 +306,7 @@ router.get('/homework/:id/submissions', async (req, res) => {
   const scope = { organizationId, homeworkId: homework._id }
   const [submittedIds, eligibleIds] = await Promise.all([
     HomeworkSubmission.distinct('studentId', scope),
-    classStudentIds(organizationId, homework.batchId),
+    assignmentStudents(homework),
   ])
   const submittedTotal = submittedIds.length
   const offset = (page - 1) * limit
@@ -321,16 +355,16 @@ async function findTestResult(req, session = null) {
 router.get('/homework/:id/submissions/:submissionId/grade', async (req, res) => {
   const { homework, submission } = await findTestResult(req)
   const written = new Set(homework.questions.filter(({ type }) => type === 'short' || type === 'long').map(({ _id }) => String(_id)))
-  const prompts = new Map(homework.questions.map(({ _id, prompt }) => [String(_id), prompt]))
+  const prompts = new Map(homework.questions.map(({ _id, prompt, answer }) => [String(_id), { prompt, modelAnswer: answer }]))
   const items = submission.result.review.filter(({ questionId, answer }) => written.has(questionId) && answer !== null)
-    .map(({ questionId, answer, points, earned }) => ({ questionId, prompt: prompts.get(questionId), answer, points, earned }))
+    .map(({ questionId, answer, points, earned }) => ({ questionId, ...prompts.get(questionId), answer, points, earned }))
   res.json(new ApiResponse('Written answers retrieved', items))
 })
 
 router.patch('/homework/:id/submissions/:submissionId/grade', async (req, res) => {
   const schema = z.strictObject({
     marks: z.record(objectId, z.number().int().min(0).max(100))
-      .refine((marks) => Object.keys(marks).length > 0 && Object.keys(marks).length <= 20),
+      .refine((marks) => Object.keys(marks).length > 0 && Object.keys(marks).length <= 100),
   })
   const { marks } = parse(schema, req.body)
   const result = await transaction(async (session) => {

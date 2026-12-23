@@ -8,19 +8,23 @@ const points = z.number().int().min(1).max(100)
 const option = z.number().int().min(0).max(3)
 const options = z.array(answer).length(4)
 const multiple = z.array(option).min(1).max(4).refine((indices) => new Set(indices).size === indices.length)
+const sectionFields = {
+  sectionTitle: z.string().trim().min(1, 'Enter a section title.').max(120).optional(),
+  sectionInstructions: z.string().trim().max(5000).optional(),
+}
 export const testQuestions = z.array(z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('mcq'), prompt, points, options, correctOption: option }),
-  z.strictObject({ type: z.literal('multiple'), prompt, points, options, correctOptions: multiple }),
-  z.strictObject({ type: z.literal('boolean'), prompt, points, correctOption: z.number().int().min(0).max(1) }),
-  z.strictObject({ type: z.literal('fill'), prompt, points, answer }),
-  z.strictObject({ type: z.literal('short'), prompt, points }),
-  z.strictObject({ type: z.literal('long'), prompt, points }),
-])).min(1).max(20)
+  z.strictObject({ ...sectionFields, type: z.literal('mcq'), prompt, points, options, correctOption: option }),
+  z.strictObject({ ...sectionFields, type: z.literal('multiple'), prompt, points, options, correctOptions: multiple }),
+  z.strictObject({ ...sectionFields, type: z.literal('boolean'), prompt, points, correctOption: z.number().int().min(0).max(1) }),
+  z.strictObject({ ...sectionFields, type: z.literal('fill'), prompt, points, answer }),
+  z.strictObject({ ...sectionFields, type: z.literal('short'), prompt, points, answer: z.string().trim().max(3000).optional() }),
+  z.strictObject({ ...sectionFields, type: z.literal('long'), prompt, points, answer: z.string().trim().max(3000).optional() }),
+])).min(1).max(100)
 
 export const testSubmission = z.strictObject({
   revision: objectId,
   answers: z.record(objectId, z.union([option, multiple, z.string().trim().min(1).max(3000)]))
-    .refine((answers) => Object.keys(answers).length <= 20),
+    .refine((answers) => Object.keys(answers).length <= 100),
   autoSubmitted: z.boolean().default(false),
 })
 

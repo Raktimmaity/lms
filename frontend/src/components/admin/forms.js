@@ -16,7 +16,7 @@ export function useSaveForm({ schema, defaults, path, method = 'post', payload =
   async function save(values) {
     try {
       const saved = await request(path, { method, data: payload(values), onUploadProgress, ...(timeout && { timeout }) })
-      toast.success(message)
+      if (message) toast.success(message)
       if (onSaved) onSaved(saved)
       else navigate(redirect(saved))
     } catch (error) {

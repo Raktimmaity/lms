@@ -3,8 +3,8 @@ import { z } from 'zod'
 import { cacheRead, cacheTtlHeader } from '../middleware/readCache.js'
 import Batch from '../models/Batch.js'
 import FeePayment from '../models/FeePayment.js'
-import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
-import Homework, { homeworkDetails, publicHomework } from '../models/Homework.js'
+import LessonPlan, { lessonContentDetails, studentLessonSummary } from '../models/LessonPlan.js'
+import Homework, { homeworkDetails, homeworkForBatches, publicHomework } from '../models/Homework.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import StudyResource from '../models/StudyResource.js'
@@ -17,7 +17,7 @@ import { sendHomeworkFile } from '../utils/homeworkStorage.js'
 import { planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
-import { gradePractice, practiceQuestions, practiceSubmission } from '../utils/practice.js'
+import { lessonPractice } from './lessonPractice.js'
 import { objectId, parse } from '../utils/validation.js'
 import { wordOfDay } from '../utils/wordOfDay.js'
 import studentHomeworkRoutes from './studentHomeworkRoutes.js'
@@ -65,11 +65,6 @@ async function findStudentLesson(req, fields) {
   }).select(fields)
 }
 
-function studentLessonSummary(plan) {
-  const { questions, ...summary } = publicLessonPlan(plan)
-  return { ...summary, practiceQuestionCount: questions?.length ?? 0 }
-}
-
 router.get('/lesson-plans/:id/materials/:fileId', async (req, res) => {
   const fileId = parse(objectId, req.params.fileId)
   const plan = await findStudentLesson(req, 'materials')
@@ -78,30 +73,9 @@ router.get('/lesson-plans/:id/materials/:fileId', async (req, res) => {
   await sendHomeworkFile(res, file, { lesson: true, previewText: req.query.preview === 'text' })
 })
 
-async function findPractice(req) {
-  const plan = await findStudentLesson(req, 'title questions updatedAt')
-  if (!plan?.questions?.length) throw new ApiError(404, 'Practice exam not found.')
-  return { plan, revision: plan.updatedAt?.toISOString() ?? '' }
-}
-
-router.get('/lesson-plans/:id/practice', async (req, res) => {
-  const { plan, revision } = await findPractice(req)
-  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice exam retrieved', {
-    title: plan.title,
-    revision,
-    questions: practiceQuestions(plan.questions),
-  }))
-})
-
-router.post('/lesson-plans/:id/practice', async (req, res) => {
-  const { revision, answers } = parse(practiceSubmission, req.body)
-  const practice = await findPractice(req)
-  if (revision !== practice.revision) {
-    throw new ApiError(409, 'This practice exam changed. Reopen it to get the latest questions.')
-  }
-  const result = gradePractice(practice.plan.questions, answers)
-  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice exam graded', result))
-})
+const practice = lessonPractice(findStudentLesson)
+router.get('/lesson-plans/:id/practice', practice.get)
+router.post('/lesson-plans/:id/practice', practice.submit)
 
 router.get('/syllabus', async (req, res) => {
   const { organizationId, classes } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
@@ -149,7 +123,7 @@ router.get('/portal', async (req, _res, next) => {
       }))],
     }).select(`${planDetails} ${lessonContentDetails}`).sort({ date: 1, startTime: 1 }).lean() : [],
     classes.length ? Homework.find({
-      organizationId, deletedAt: null, batchId: { $in: classIds },
+      organizationId, deletedAt: null, ...homeworkForBatches(classIds),
     }).select(homeworkDetails).sort({ createdAt: -1, _id: -1 }).lean() : [],
     feeEnrollments.length ? Batch.find({
       organizationId, _id: { $in: feeEnrollments.map(({ batchId }) => batchId) },
@@ -225,7 +199,7 @@ router.get('/portal', async (req, _res, next) => {
     upcoming: homeUpcoming, upcomingClasses: upcomingSlots, completedClasses, classes: visibleClasses,
     resources, fees: feeSummary,
     homework: homework.map((item) => ({
-      ...publicHomework(item), className: classNames.get(String(item.batchId)),
+      ...publicHomework(item), className: item.testClassName ?? classNames.get(String(item.batchId)),
       submission: byHomework.get(String(item._id)),
     })),
   }))

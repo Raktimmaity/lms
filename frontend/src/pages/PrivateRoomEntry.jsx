@@ -1,6 +1,6 @@
 import { ArrowLeft, BookOpenText, CalendarDays, Check, ChevronRight, LockKeyhole } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
 import CalendarTimeline from '../components/common/CalendarTimeline.jsx'
 import LessonContent from '../components/common/LessonContent.jsx'
 import { LessonCompletionBadge, LessonDate } from '../components/common/LessonSummary.jsx'
@@ -10,6 +10,44 @@ import { request } from '../services/api.js'
 import graduationCapArt from './student/art/graduation-cap.png'
 import './student/studentPortal.css'
 import './privateRoomEntry.css'
+
+const StudentPracticeExam = lazy(() => import('./student/StudentPracticeExam.jsx'))
+
+function RoomLogo({ logo }) {
+  const [failedLogo, setFailedLogo] = useState(null)
+  return logo && failedLogo !== logo
+    ? <img src={logo} alt="" referrerPolicy="no-referrer" onError={() => setFailedLogo(logo)}
+        className="size-12 shrink-0 rounded-full bg-white object-cover ring-1 ring-slate-200" />
+    : <LockKeyhole className="shrink-0 text-amber-700" aria-hidden="true" />
+}
+
+function RoomHeader({ room, verified = false, onBack }) {
+  const { name, logo } = room?.organization ?? {}
+  return <header className="room-header">
+    {onBack && <button type="button" className="student-icon-button student-back-button" aria-label="Back to room lessons" onClick={onBack}>
+      <ArrowLeft size={23} aria-hidden="true" />
+    </button>}
+    <RoomLogo logo={logo} />
+    <p className="min-w-0 flex-1 text-lg leading-snug font-bold wrap-anywhere">{name ?? 'Private room'}</p>
+    {verified && <span role="status" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 py-1 pr-2.5 pl-1 text-xs font-bold text-emerald-900">
+      <span className="room-verified-icon inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white ring-2 ring-white">
+        <Check size={14} strokeWidth={3} aria-hidden="true" />
+      </span>
+      Verified
+    </span>}
+  </header>
+}
+
+function RoomBanner({ room }) {
+  return <div className="student-summary-hero student-tone-blue min-h-28">
+    <img src={graduationCapArt} alt="" className="student-classes-hero-art" />
+    <span className="student-more-icon shrink-0"><BookOpenText size={24} aria-hidden="true" /></span>
+    <div className="relative min-w-0 space-y-1 wrap-anywhere">
+      <h1 id="guest-lessons-title" className="text-xl leading-snug font-bold">{room.roomName}</h1>
+      {room.schoolName && <p className="text-sm text-blue-50">{room.schoolName}</p>}
+    </div>
+  </div>
+}
 
 function InvitationPasscode({ path, onVerified }) {
   const [passcode, setPasscode] = useState('')
@@ -73,48 +111,48 @@ function InvitationPasscode({ path, onVerified }) {
   </div>
 }
 
-function GuestLessonDetails({ plan, roomName, endpoint, onBack }) {
-  return <div className="student-shell student-class-details-shell">
-    <header className="student-top student-page-top sticky top-0 z-10">
-      <button type="button" className="student-icon-button student-back-button" aria-label="Back to room lessons" onClick={onBack}>
-        <ArrowLeft size={23} aria-hidden="true" />
-      </button>
-      <h1 className="font-bold">Lesson details</h1>
-    </header>
-    <main className="space-y-3 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+function GuestLessonDetails({ plan, room, endpoint, onBack }) {
+  return <div className="student-shell private-room student-class-details-shell">
+    <RoomHeader room={room} onBack={onBack} />
+    <main className="room-details grid grid-cols-1 items-start gap-3 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <section className="student-summary-hero student-tone-blue student-class-detail-hero min-h-36">
         <img src={graduationCapArt} alt="" className="student-classes-hero-art" />
         <div className="relative min-w-0 space-y-2">
-          <h2 className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere">{plan.title}</h2>
-          <p className="text-sm font-medium text-blue-50 wrap-anywhere">{roomName}</p>
+          <h1 className="text-2xl leading-tight font-bold tracking-tight wrap-anywhere">{plan.title}</h1>
+          <p className="text-sm font-medium text-blue-50 wrap-anywhere">Lesson details</p>
           {plan.completedAt && <LessonCompletionBadge />}
         </div>
       </section>
-      <dl className="student-class-detail-stat text-xs">
-        <dt>
-          <span className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><CalendarDays size={15} aria-hidden="true" /></span>
-          Date
-        </dt>
-        <dd className="mt-2 font-bold"><LessonDate value={plan.date} /></dd>
-      </dl>
-      <section className="student-panel student-lesson-overview space-y-3">
-        <h2 className="flex items-center gap-2 text-sm font-bold">
-          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><BookOpenText size={17} aria-hidden="true" /></span>
-          Lesson overview
-        </h2>
-        <dl className="grid grid-cols-2 gap-2 text-xs">
-          <div className="min-w-0 rounded-lg bg-sky-50 p-2">
-            <dt className="text-sky-900">Chapter</dt>
-            <dd className="mt-0.5 font-semibold wrap-anywhere">{plan.chapter}</dd>
-          </div>
-          <div className="min-w-0 rounded-lg bg-indigo-50 p-2">
-            <dt className="text-indigo-900">Topic</dt>
-            <dd className="mt-0.5 font-semibold wrap-anywhere">{plan.topic}</dd>
-          </div>
+      <div className="min-w-0 space-y-3">
+        <dl className="student-class-detail-stat text-xs">
+          <dt>
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><CalendarDays size={15} aria-hidden="true" /></span>
+            Date
+          </dt>
+          <dd className="mt-2 font-bold"><LessonDate value={plan.date} /></dd>
         </dl>
-        {plan.discussion && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{plan.discussion}</p>}
-      </section>
-      <LessonContent plan={plan} materialEndpoint={`${endpoint}/${plan._id}/materials`} inline compact showDownload={false} />
+        <section className="student-panel student-lesson-overview space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-blue-800 text-white"><BookOpenText size={17} aria-hidden="true" /></span>
+            Lesson overview
+          </h2>
+          <dl className="grid grid-cols-2 gap-2 text-xs">
+            <div className="min-w-0 rounded-lg bg-sky-50 p-2">
+              <dt className="text-sky-900">Chapter</dt>
+              <dd className="mt-0.5 font-semibold wrap-anywhere">{plan.chapter}</dd>
+            </div>
+            <div className="min-w-0 rounded-lg bg-indigo-50 p-2">
+              <dt className="text-indigo-900">Topic</dt>
+              <dd className="mt-0.5 font-semibold wrap-anywhere">{plan.topic}</dd>
+            </div>
+          </dl>
+          {plan.discussion && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{plan.discussion}</p>}
+        </section>
+      </div>
+      <div className="room-resources min-w-0 space-y-3 empty:hidden">
+        <LessonContent plan={plan} materialEndpoint={`${endpoint}/${plan._id}/materials`}
+          practicePath={`?practice=${plan._id}`} inline compact />
+      </div>
     </main>
   </div>
 }
@@ -122,6 +160,7 @@ function GuestLessonDetails({ plan, roomName, endpoint, onBack }) {
 function GuestLessons({ path, room, onExpired }) {
   const endpoint = `${path}/lessons`
   const lessons = useResource(endpoint)
+  const [query] = useSearchParams()
   const [selected, setSelected] = useState(null)
   const listPosition = useRef(0)
 
@@ -139,29 +178,18 @@ function GuestLessons({ path, room, onExpired }) {
     })
   }
 
-  if (selected) return <GuestLessonDetails plan={selected} roomName={room.roomName} endpoint={endpoint} onBack={closeLesson} />
+  if (selected?.practiceQuestionCount && query.get('practice') === selected._id) {
+    return <Suspense fallback={<p role="status">Loading practice questions?</p>}>
+      <StudentPracticeExam roomEndpoint={`${endpoint}/${selected._id}/practice`} />
+    </Suspense>
+  }
+  if (selected) return <GuestLessonDetails plan={selected} room={room} endpoint={endpoint} onBack={closeLesson} />
 
-  return <div className="student-shell student-classes-shell">
-    <header className="student-top room-lessons-header">
-      <div className="min-w-0">
-        <h1 className="font-bold wrap-anywhere">{room.roomName}</h1>
-        {room.schoolName && <p className="text-xs text-secondary wrap-anywhere">{room.schoolName}</p>}
-      </div>
-      <span role="status" className="flex items-center gap-1.5 justify-self-end rounded-full bg-green-50 px-2 py-1 text-xs font-semibold text-green-800">
-        <span className="room-verified-icon grid size-5 place-items-center rounded-full bg-green-600 text-white"><Check size={13} strokeWidth={3} aria-hidden="true" /></span>
-        Verified
-      </span>
-    </header>
+  return <div className="student-shell private-room student-classes-shell">
+    <RoomHeader room={room} verified />
     <main className="student-main student-main-without-footer">
       <section aria-labelledby="guest-lessons-title" className="student-classes">
-        <div className="student-summary-hero student-tone-blue min-h-28">
-          <img src={graduationCapArt} alt="" className="student-classes-hero-art" />
-          <span className="student-more-icon shrink-0"><BookOpenText size={24} aria-hidden="true" /></span>
-          <div className="relative min-w-0">
-            <h2 id="guest-lessons-title" className="text-lg font-bold">Lessons by day</h2>
-            {lessons.data && <p className="text-sm text-blue-50">{lessons.data.length} {lessons.data.length === 1 ? 'lesson' : 'lessons'}</p>}
-          </div>
-        </div>
+        <RoomBanner room={room} />
         {lessons.error?.status === 401 ? <Panel className="space-y-3">
           <p role="alert" className="text-sm text-secondary">{lessons.error.message}</p>
           <Action onClick={onExpired}>Enter passcode</Action>
@@ -177,6 +205,7 @@ function GuestLessons({ path, room, onExpired }) {
                   {plan.topic && <span className="student-class-topic"><b>Topic</b> {plan.topic}</span>}
                   <span className="mt-1.5 flex flex-wrap items-center gap-1">
                     {plan.completedAt && <LessonCompletionBadge />}
+                    {Boolean(plan.practiceQuestionCount) && <span className="student-class-chapter">Practice available</span>}
                     {Boolean(plan.materials?.length) && <span className="student-class-chapter">Materials attached</span>}
                   </span>
                 </span>
@@ -219,12 +248,13 @@ function RoomInvitation({ path }) {
   if (expiresAt && room.data) return <GuestLessons path={path} room={room.data} onExpired={endGuestAccess} />
 
   return <main className="grid min-h-dvh place-items-center bg-background p-4">
-    <Panel className="w-full max-w-sm space-y-4">
-      <div className="flex flex-col items-center gap-1 text-center">
-        <LockKeyhole className="mb-1 text-amber-700" aria-hidden="true" />
-        <h1 className="w-full text-xl font-bold wrap-anywhere">{room.data?.roomName ?? 'Private room invitation'}</h1>
-        {room.data?.schoolName && <p className="w-full text-sm text-secondary wrap-anywhere">{room.data.schoolName}</p>}
-      </div>
+    <Panel className="w-full max-w-sm space-y-5 md:max-w-md md:space-y-6 md:p-8">
+      {room.data && <div className="flex flex-col items-center gap-2 border-b border-border pb-4 text-center wrap-anywhere">
+        <RoomLogo logo={room.data.organization?.logo} />
+        <p className="text-sm font-semibold text-primary-dark">{room.data.organization?.name}</p>
+        <h1 className="text-xl leading-tight font-bold md:text-2xl">{room.data.roomName}</h1>
+        {room.data.schoolName && <p className="text-sm text-secondary">{room.data.schoolName}</p>}
+      </div>}
       <Resource resource={room}>
         {expired && <p role="status" className="rounded-xl bg-primary-light p-3 text-sm text-primary-dark">
           Guest access ended. Enter the room passcode to join again.

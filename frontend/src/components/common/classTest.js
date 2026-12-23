@@ -23,3 +23,28 @@ export function testStartInput(startsAt) {
 export function testSchedule(test) {
   return `${scheduledTime.format(new Date(test.startsAt))} IST · ${test.durationMinutes} min`
 }
+
+function sectionLetter(index) {
+  let letters = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+    letters = String.fromCharCode(65 + ((n - 1) % 26)) + letters
+  }
+  return letters
+}
+
+// A heading on a question starts a section. Later questions share it until the next heading.
+export function sectionLayout(questions) {
+  if (!questions.some((question) => question?.sectionTitle != null)) return []
+  let section
+  let count = 0
+  return questions.map((question, index) => {
+    if (!index || question?.sectionTitle != null) {
+      section = {
+        letter: sectionLetter(count++), title: question?.sectionTitle || 'Questions',
+        instructions: question?.sectionInstructions, total: 0, length: 0,
+      }
+    }
+    section.total += Number(question?.points) || 0
+    return { section, number: ++section.length }
+  })
+}

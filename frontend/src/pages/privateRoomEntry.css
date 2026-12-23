@@ -1,7 +1,17 @@
-.student-top.room-lessons-header {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: .5rem;
-  padding-right: max(.75rem, env(safe-area-inset-right));
+.room-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: calc(.75rem + env(safe-area-inset-top)) max(.875rem, env(safe-area-inset-right)) .75rem max(.875rem, env(safe-area-inset-left));
+  background: var(--color-surface, white);
+  border-bottom: 1px solid var(--color-border);
+}
+
+@media (max-width: 380px) {
+  .room-header { gap: .5rem; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -14,4 +24,68 @@
   0% { opacity: 0; transform: scale(.55); }
   65% { opacity: 1; transform: scale(1.12); }
   100% { transform: scale(1); }
+}
+
+@media (min-width: 48rem) {
+  .student-shell.private-room {
+    --student-width: 72rem;
+    --room-gutter: clamp(1.5rem, 3vw, 2.5rem);
+  }
+
+  .private-room .room-header {
+    padding: 1rem var(--room-gutter);
+    gap: 1rem;
+  }
+
+  .private-room > main {
+    padding: 1.5rem var(--room-gutter) 3rem;
+  }
+
+  .private-room .student-classes,
+  .private-room .room-details { gap: 1.5rem; }
+
+  .private-room .student-summary-hero {
+    min-height: 10rem;
+    padding: 2rem 14rem 2rem 2rem;
+  }
+
+  .private-room .student-classes-hero-art {
+    max-width: 11rem;
+    right: 2rem;
+  }
+
+  .private-room .student-summary-hero h1 {
+    font-size: clamp(1.6rem, 2.5vw, 2rem);
+    line-height: 1.2;
+  }
+
+  .private-room .student-summary-hero p,
+  .private-room .student-class-card-head strong { font-size: 1.05rem; }
+
+  .private-room .student-class-card { padding: 1rem .75rem 1rem 1.25rem; }
+  .private-room .student-class-topic,
+  .room-details dl { font-size: .875rem; }
+  .private-room .student-class-chapter { font-size: .75rem; overflow-wrap: anywhere; }
+  .room-details .student-lesson-overview,
+  .room-details .student-class-detail-stat,
+  .room-resources > section { padding: 1.25rem; }
+}
+
+@media (min-width: 64rem) {
+  .private-room .student-class-timeline > ul:has(> li:nth-child(2)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1.25rem 2rem;
+  }
+
+  .private-room .student-class-timeline > ul > li { margin-block: 0; }
+  .private-room .student-class-timeline > ul > li::before,
+  .private-room .student-class-timeline > ul > li::after { display: none; }
+
+  .room-details:has(.room-resources:not(:empty)) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .room-details .student-summary-hero { grid-column: 1 / -1; }
 }

@@ -579,3 +579,15 @@ body:has(.org-app[data-theme="dark"]) { background: #100c19; }
     background: var(--color-primary-light);
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .org-login-success[open] { animation: org-delete-enter 260ms ease-out both; }
+  .org-login-success::backdrop { animation: org-delete-backdrop 220ms ease-out both; }
+  .org-login-success[open] > span { animation: org-login-check 340ms 80ms ease-out both; }
+}
+
+@keyframes org-login-check {
+  from { opacity: 0; transform: scale(.6); }
+  70% { opacity: 1; transform: scale(1.08); }
+  to { opacity: 1; transform: scale(1); }
+}

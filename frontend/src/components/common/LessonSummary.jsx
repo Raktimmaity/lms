@@ -9,7 +9,7 @@ export function LessonDate({ value }) {
 }
 
 export function LessonCompletionBadge() {
-  return <span className="inline-flex rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800">Completed</span>
+  return <span className="inline-flex rounded-full bg-green-600 px-2 py-0.5 text-xs font-semibold text-white">Completed</span>
 }
 
 function LessonDiscussion({ discussion }) {

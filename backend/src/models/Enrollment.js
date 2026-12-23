@@ -8,6 +8,7 @@ const schema = new mongoose.Schema({
   monthlyFee: { type: Number, min: 0, required: true, immutable: true },
   firstBillingMonth: { type: String, required: true, immutable: true },
   billingEndedBefore: String,
+  exitReason: { type: String, enum: ['promoted', 'left'] },
   billingGaps: [{
     _id: false,
     from: { type: String, required: true },

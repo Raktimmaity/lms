@@ -5,6 +5,8 @@ const videoSchema = new mongoose.Schema({ title: String, videoId: String })
 export const questionSchema = new mongoose.Schema({
   type: String,
   prompt: String,
+  sectionTitle: String,
+  sectionInstructions: String,
   options: { type: [String], default: undefined },
   correctOption: Number,
   correctOptions: { type: [Number], default: undefined },
@@ -17,6 +19,11 @@ export const lessonContentDetails = 'materials videos questions'
 export function publicLessonPlan(plan) {
   const { materials, ...details } = plan.toObject ? plan.toObject() : plan
   return { ...details, materials: (materials ?? []).map(homeworkFileDetails) }
+}
+
+export function studentLessonSummary(plan) {
+  const { questions, ...summary } = publicLessonPlan(plan)
+  return { ...summary, practiceQuestionCount: questions?.length ?? 0 }
 }
 
 const schema = new mongoose.Schema({

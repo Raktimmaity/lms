@@ -427,17 +427,17 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
   </div>
 }
 
-export default function StudentPracticeExam({ classTest = false }) {
+export default function StudentPracticeExam({ classTest = false, roomEndpoint }) {
   const { lessonId, homeworkId } = useParams()
   const [query] = useSearchParams()
   const fromHome = query.get('from') === 'home'
   const fromScores = classTest && query.get('from') === 'scores'
   const returnView = query.get('from') === 'learn' ? 'learn' : 'classes'
-  const backTo = fromScores ? '/student?view=scores' : classTest || fromHome
+  const backTo = roomEndpoint ? { search: '' } : fromScores ? '/student?view=scores' : classTest || fromHome
     ? '/student' : `/student?view=${homeworkId ? 'homework' : returnView}`
-  const backLabel = fromScores ? 'Back to exam scores' : classTest || fromHome
+  const backLabel = roomEndpoint ? 'Back to lesson' : fromScores ? 'Back to exam scores' : classTest || fromHome
     ? 'Back to dashboard' : homeworkId ? 'Back to homework' : 'Back to lessons'
-  const endpoint = homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`
+  const endpoint = roomEndpoint ?? (homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`)
   const exam = useResource(endpoint)
 
   return <div data-student-exam-page className="min-h-dvh bg-slate-100 text-slate-950 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:h-dvh [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
