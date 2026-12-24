@@ -3,6 +3,7 @@ import { fetchData, related, translate, wordList } from './vocabulary.js'
 
 const entriesByWord = new Map()
 const bengaliScript = /\p{Script=Bengali}/u
+const wiktionary = 'https://en.wiktionary.org'
 const partsOfSpeech = new Map([
   ['n', 'noun'], ['v', 'verb'], ['adj', 'adjective'], ['adv', 'adverb'], ['u', 'other'],
 ])
@@ -63,6 +64,24 @@ async function fetchDefinitions(word) {
   return { word, phonetic, meanings, synonyms, antonyms }
 }
 
+async function wiktionaryBengali(word) {
+  const params = new URLSearchParams({ action: 'parse', page: word, prop: 'wikitext', redirects: '1', format: 'json', formatversion: '2' })
+  const response = await fetch(`${wiktionary}/w/api.php?${params}`, {
+    signal: AbortSignal.timeout(2500), redirect: 'error',
+    headers: { 'User-Agent': 'LexoraLMS/1.0 (student dictionary lookup)' },
+  })
+  if (!response.ok) return []
+  const { parse } = await response.json()
+  const sections = typeof parse?.wikitext === 'string' ? parse.wikitext.split(/^== *([^=\n]+?) *==[ \t]*\r?$/m) : []
+  const englishIndex = sections.findIndex((heading, index) => index % 2 && heading.trim() === 'English')
+  if (englishIndex < 0) return []
+  const english = sections[englishIndex + 1]
+  const terms = [...english.matchAll(/\{\{(?:t\+?|tt\+?)\|bn\|([^|{}]+)[|}]/g)]
+    .map(([, term]) => term.trim())
+    .filter((term) => bengaliScript.test(term) && /^[\p{Script=Bengali}\p{M}\u200c\u200d -]+$/u.test(term))
+  return wordList(terms, 8)
+}
+
 async function enrichEntry({ word, phonetic, meanings, synonyms, antonyms }) {
   const definitions = meanings.flatMap((meaning) => meaning.definitions)
   // Translate common senses first. The translation service limits free usage and request size.
@@ -70,6 +89,7 @@ async function enrichEntry({ word, phonetic, meanings, synonyms, antonyms }) {
     ...meanings.map(({ definitions: [first] }) => first.definition),
     ...definitions.map(({ definition }) => definition),
   ])].filter((definition) => Buffer.byteLength(definition) <= 500).slice(0, 6)
+  const fallback = wiktionaryBengali(word).catch(() => [])
   const [similar, opposite, translations] = await Promise.all([
     synonyms.length ? synonyms : related(word, 'rel_syn'),
     antonyms.length ? antonyms : related(word, 'rel_ant'),
@@ -78,6 +98,7 @@ async function enrichEntry({ word, phonetic, meanings, synonyms, antonyms }) {
     ])),
   ])
   const bengaliByDefinition = new Map(translations)
+  const bengaliWords = translations.some(([, translation]) => translation) ? [] : await fallback
   return {
     word, phonetic,
     meanings: meanings.map((meaning) => ({
@@ -87,6 +108,7 @@ async function enrichEntry({ word, phonetic, meanings, synonyms, antonyms }) {
       })),
     })),
     synonyms: wordList(similar, 8), antonyms: wordList(opposite, 8),
+    ...(bengaliWords.length && { bengaliWords, bengaliSource: `${wiktionary}/wiki/${encodeURIComponent(word)}#English` }),
   }
 }
 
@@ -114,7 +136,7 @@ function dictionaryEntry(word, retryMissing) {
     entry.missingBengali = false
     entry.fullExpiresAt = Infinity
     entry.full = entry.definitions.then(enrichEntry).then((result) => {
-      const hasBengali = result.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
+      const hasBengali = result.bengaliWords?.length || result.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
       entry.missingBengali = !hasBengali
       entry.fullExpiresAt = Date.now() + (hasBengali ? 3_600_000 : 60_000)
       return result

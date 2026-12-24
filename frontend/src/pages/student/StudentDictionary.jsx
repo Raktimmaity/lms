@@ -43,7 +43,8 @@ function DictionarySearch({ historyKey }) {
     ? `/student/dictionary/suggestions/${encodeURIComponent(normalized)}` : null)
   const resource = useResource(word ? `/student/dictionary/${encodeURIComponent(word)}` : null)
   const entry = resource.data
-  const missingBengali = entry && !entry.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
+  const missingBengali = entry && !entry.bengaliWords?.length
+    && !entry.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
   const lookupSuggestions = normalized === word ? resource.error?.errors?.suggestions ?? [] : []
   const suggestions = [...new Set([...lookupSuggestions, ...suggestionResource.data ?? []])].slice(0, 5)
 
@@ -148,6 +149,11 @@ function DictionarySearch({ historyKey }) {
           <p role="status">Bengali meanings are currently unavailable.</p>
           <button type="button" onClick={resource.retry} className="min-h-11 font-semibold underline">Retry Bengali meanings</button>
         </div>}
+        {entry.bengaliWords?.length > 0 && <section className="space-y-1 rounded-xl bg-blue-50 p-3 text-blue-950">
+          <h3 className="text-sm font-semibold">Bengali word meanings</h3>
+          <p lang="bn" className="text-base leading-relaxed wrap-anywhere">{entry.bengaliWords.join(' · ')}</p>
+          <a href={entry.bengaliSource} target="_blank" rel="noreferrer" className="text-xs underline">Wiktionary</a>
+        </section>}
         {entry.meanings.map(({ partOfSpeech, definitions }, index) => <section key={index} className="border-t border-indigo-100 pt-3">
           <h3 className="inline-block rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-900">{partOfSpeech}</h3>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm marker:font-bold marker:text-indigo-700">
