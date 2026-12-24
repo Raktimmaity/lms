@@ -23,7 +23,10 @@ import { name, objectId, paginate, paging, parse } from '../utils/validation.js'
 const router = Router()
 const pageQuery = z.strictObject({ page: paging.page, limit: paging.limit })
 const assignmentPageQuery = pageQuery.extend({ kind: z.enum(['homework', 'class-test']).optional() })
-const homeworkQuery = assignmentPageQuery.extend({ batchId: objectId.optional(), lessonPlanId: objectId.optional() })
+const homeworkQuery = assignmentPageQuery.extend({
+  batchId: objectId.optional(), lessonPlanId: objectId.optional(),
+  className: z.string().trim().min(1).max(80).optional(),
+})
 const assignmentType = (kind) => kind ? { type: kind === 'class-test' ? 'class-test' : { $ne: 'class-test' } } : {}
 const maxAttachments = 5
 const multipart = multer({
@@ -124,13 +127,16 @@ router.get('/homework/lessons', async (req, res) => {
 })
 
 router.get('/homework', async (req, res) => {
-  const { batchId, lessonPlanId, kind, ...page } = parse(homeworkQuery, req.query)
+  const { batchId, className, lessonPlanId, kind, ...page } = parse(homeworkQuery, req.query)
   const organizationId = req.organizationId
+  const targets = kind === 'class-test' && className
+    ? await Batch.distinct('_id', { organizationId, className, ...batchCategoryFilter('regular') })
+    : batchId ? [batchId] : null
   const results = await paginate(Homework, {
     organizationId,
     deletedAt: null,
     ...assignmentType(kind),
-    ...(batchId && homeworkForBatches([batchId])),
+    ...(targets && homeworkForBatches(targets)),
     ...(lessonPlanId && { lessonPlanId }),
   }, page, homeworkDetails)
   const [counts] = await Promise.all([
@@ -355,9 +361,20 @@ async function findTestResult(req, session = null) {
 router.get('/homework/:id/submissions/:submissionId/grade', async (req, res) => {
   const { homework, submission } = await findTestResult(req)
   const written = new Set(homework.questions.filter(({ type }) => type === 'short' || type === 'long').map(({ _id }) => String(_id)))
-  const prompts = new Map(homework.questions.map(({ _id, prompt, answer }) => [String(_id), { prompt, modelAnswer: answer }]))
+  // Keep the shared passage available even if the first question was skipped or auto-graded.
+  let section
+  const prompts = new Map(homework.questions.map(({ _id, prompt, answer, sectionTitle, sectionInstructions }) => {
+    if (sectionTitle) section = { title: sectionTitle, instructions: sectionInstructions }
+    return [String(_id), { prompt, modelAnswer: answer, section }]
+  }))
+  let previousSection
   const items = submission.result.review.filter(({ questionId, answer }) => written.has(questionId) && answer !== null)
-    .map(({ questionId, answer, points, earned }) => ({ questionId, ...prompts.get(questionId), answer, points, earned }))
+    .map(({ questionId, answer, points, earned }) => {
+      const { prompt, modelAnswer, section } = prompts.get(questionId)
+      const heading = section !== previousSection ? section : undefined
+      previousSection = section
+      return { questionId, prompt, modelAnswer, heading, answer, points, earned }
+    })
   res.json(new ApiResponse('Written answers retrieved', items))
 })
 

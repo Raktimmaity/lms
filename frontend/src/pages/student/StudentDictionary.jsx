@@ -1,5 +1,6 @@
-import { BookA, Search } from 'lucide-react'
+import { BookA, History, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useSelector } from 'react-redux'
 import { Resource } from '../../components/admin/ui.jsx'
 import { useResource } from '../../hooks/useResource.js'
 
@@ -7,7 +8,25 @@ function normalizeWord(value) {
   return value.trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ')
 }
 
+const historyLimit = 10
+
+function readHistory(key) {
+  if (!key) return []
+  try {
+    const words = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(words) ? words.filter(word => typeof word === 'string' && word.length <= 64).slice(0, historyLimit) : []
+  } catch {
+    return []
+  }
+}
+
 export default function StudentDictionary() {
+  const userId = useSelector(state => state.auth.user?._id)
+  return <DictionarySearch key={userId} historyKey={userId && `lms:dictionary:${userId}`} />
+}
+
+function DictionarySearch({ historyKey }) {
+  const [recent, setRecent] = useState(() => readHistory(historyKey))
   const [query, setQuery] = useState('')
   const [word, setWord] = useState('')
   const [suggestionQuery, setSuggestionQuery] = useState('')
@@ -22,19 +41,33 @@ export default function StudentDictionary() {
 
   const suggestionResource = useResource(showSuggestions && canSuggest && normalized === suggestionQuery
     ? `/student/dictionary/suggestions/${encodeURIComponent(normalized)}` : null)
-  const resource = useResource(word ? `/student/dictionary/definitions/${encodeURIComponent(word)}` : null)
-  const foundWord = resource.data?.word
-  const details = useResource(foundWord ? `/student/dictionary/${encodeURIComponent(foundWord)}` : null)
-  const entry = details.data ?? resource.data
+  const resource = useResource(word ? `/student/dictionary/${encodeURIComponent(word)}` : null)
+  const entry = resource.data
+  const missingBengali = entry && !entry.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
   const lookupSuggestions = normalized === word ? resource.error?.errors?.suggestions ?? [] : []
   const suggestions = [...new Set([...lookupSuggestions, ...suggestionResource.data ?? []])].slice(0, 5)
 
-  function lookUp(next) {
+  function updateHistory(words) {
+    setRecent(words)
+    if (!historyKey) return
+    try {
+      if (words.length) localStorage.setItem(historyKey, JSON.stringify(words))
+      else localStorage.removeItem(historyKey)
+    } catch {
+      // WebViews without local storage can still keep history while this screen is open.
+    }
+  }
+
+  function lookUp(value) {
+    const next = normalizeWord(value)
     if (!next) return
+    if (next.length <= 64 && /^[a-z]+(?:[' -][a-z]+)*$/.test(next)) {
+      updateHistory([next, ...recent.filter(item => item !== next)].slice(0, historyLimit))
+    }
     setShowSuggestions(false)
     setQuery(next)
     setSuggestionQuery(next)
-    if (next === word && resource.error && resource.error.status !== 404) resource.retry()
+    if (next === word && (missingBengali || (resource.error && resource.error.status !== 404))) resource.retry()
     else setWord(next)
   }
 
@@ -64,6 +97,7 @@ export default function StudentDictionary() {
             <input id="student-dictionary-word" type="search" autoComplete="off" required maxLength={64}
               value={query} onFocus={() => setShowSuggestions(true)} onChange={(event) => {
                 setQuery(event.target.value)
+                if (!event.target.value.trim()) setWord('')
                 setShowSuggestions(true)
               }} placeholder="e.g. diligent"
               className="min-h-11 w-full appearance-none rounded-full border-0 bg-white pr-12 pl-4 text-sm text-slate-900 shadow-none outline-none focus:bg-indigo-50 focus:ring-0" />
@@ -85,6 +119,23 @@ export default function StudentDictionary() {
         </li>)}
       </ul>}
     </div>
+    {!normalized && recent.length > 0 && <section aria-labelledby="dictionary-history-title" className="student-panel">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="dictionary-history-title" className="flex items-center gap-2 text-sm font-bold">
+          <History size={16} aria-hidden="true" /> Recent searches
+        </h3>
+        <button type="button" onClick={() => updateHistory([])} aria-label="Clear dictionary search history"
+          className="min-h-10 text-xs font-semibold text-primary-dark hover:underline">Clear all</button>
+      </div>
+      <ul className="flex gap-2 overflow-x-auto overscroll-x-contain py-1">
+        {recent.map(item => <li key={item} className="shrink-0">
+          <button type="button" onClick={() => lookUp(item)}
+            className="min-h-10 rounded-full bg-primary-light px-3 text-sm font-medium text-primary-dark hover:underline">
+            {item}
+          </button>
+        </li>)}
+      </ul>
+    </section>}
     {resource.error?.status === 404 ? <p className="student-panel text-sm font-semibold" role="status">{resource.error.message}</p>
       : <Resource resource={resource}>
       {entry && <article className="student-panel space-y-4" aria-live="polite">
@@ -93,22 +144,20 @@ export default function StudentDictionary() {
           <h2 className="text-2xl font-bold wrap-anywhere">{entry.word}</h2>
           {entry.phonetic && <p className="text-sm text-secondary">{entry.phonetic}</p>}
         </div>
+        {missingBengali && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <p role="status">Bengali meanings are currently unavailable.</p>
+          <button type="button" onClick={resource.retry} className="min-h-11 font-semibold underline">Retry Bengali meanings</button>
+        </div>}
         {entry.meanings.map(({ partOfSpeech, definitions }, index) => <section key={index} className="border-t border-indigo-100 pt-3">
           <h3 className="inline-block rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-900">{partOfSpeech}</h3>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm marker:font-bold marker:text-indigo-700">
             {definitions.map(({ definition, example, bengali }, position) => <li key={position}>
               <p className="wrap-anywhere">{definition}</p>
-              {bengali && <p className="mt-1 rounded-lg bg-blue-50 px-2 py-1.5 text-blue-950 wrap-anywhere" lang="bn">{bengali}</p>}
+              {bengali && <p className="mt-1 rounded-lg bg-blue-50 px-2 py-1.5 text-base leading-relaxed text-blue-950 wrap-anywhere" lang="bn">{bengali}</p>}
               {example && <p className="mt-0.5 text-xs text-secondary italic wrap-anywhere">{example}</p>}
             </li>)}
           </ol>
         </section>)}
-        {details.loading && <p role="status" className="text-xs text-secondary">Loading Bengali meanings and related words…</p>}
-        {details.error && <button type="button" onClick={details.retry} className="text-xs font-semibold text-indigo-800 underline">
-          Retry Bengali meanings and related words
-        </button>}
-        {details.data && !entry.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
-          && <p className="text-xs text-secondary">Bengali meanings are unavailable for this entry.</p>}
         <dl className="grid grid-cols-2 gap-3 border-t border-indigo-100 pt-3">
           {[
             ['Synonyms', entry.synonyms, 'bg-emerald-800'],
@@ -118,7 +167,7 @@ export default function StudentDictionary() {
             <dd className="mt-1.5">
               {words?.length ? <ul className="flex flex-wrap gap-1.5">
                 {words.map((item) => <li key={item} className={`max-w-full rounded-full px-2.5 py-1 text-xs font-semibold text-white wrap-anywhere ${color}`}>{item}</li>)}
-              </ul> : !details.loading && <span className="text-xs text-secondary">{details.error ? 'Unavailable' : 'None listed'}</span>}
+              </ul> : <span className="text-xs text-secondary">None listed</span>}
             </dd>
           </div>)}
         </dl>

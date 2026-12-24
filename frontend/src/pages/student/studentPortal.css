@@ -219,6 +219,76 @@
   font-weight: 700;
 }
 
+.test-clock {
+  --face: clamp(1.9rem, 8.5vw, 2.8rem);
+  display: flex;
+  gap: .55rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.test-clock-unit { position: relative; }
+
+.test-clock-unit + .test-clock-unit::before {
+  content: ":";
+  position: absolute;
+  right: 100%;
+  width: .55rem;
+  line-height: var(--face);
+  font-weight: 800;
+}
+
+.test-clock-card {
+  position: relative;
+  min-width: var(--face);
+  padding-inline: .18em;
+  border-radius: .4rem;
+  color: #312e81;
+  background: linear-gradient(#eef2ff 50%, white 50%);
+  box-shadow: 0 2px 0 #c7d2fe, 0 4px 7px #17116440;
+  font-size: calc(var(--face) * .55);
+  font-weight: 800;
+  line-height: var(--face);
+}
+
+.test-clock-card::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  border-top: 1px solid #312e8128;
+}
+
+.test-clock-flip { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .test-clock-flip {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    perspective: 10rem;
+    animation: clock-clear .42s forwards;
+  }
+  .test-clock-flip > span {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: white;
+    clip-path: inset(50% 0 0);
+  }
+  .test-clock-flip .clock-old-top {
+    background: #eef2ff;
+    clip-path: inset(0 0 50%);
+    animation: clock-fold .2s ease-in forwards;
+  }
+  .test-clock-flip .clock-new-bottom {
+    animation: clock-unfold .22s .2s ease-out both;
+  }
+}
+
+@keyframes clock-fold { to { transform: rotateX(-90deg); filter: brightness(.72); } }
+@keyframes clock-unfold { from { transform: rotateX(90deg); filter: brightness(.72); } }
+@keyframes clock-clear { to { visibility: hidden; } }
+
 .student-upcoming-art {
   position: absolute;
   z-index: -1;

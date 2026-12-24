@@ -1,5 +1,6 @@
+import ClassDateTile from '../../components/common/ClassDateTile.jsx'
 import {
-  ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, ClipboardList, ClipboardPenLine,
+  ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, Clock3, ClipboardList, ClipboardPenLine,
   Ellipsis, GraduationCap, House, IndianRupee, Info, KeyRound, Layers3, LayoutGrid, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Trash2, UsersRound, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -9,7 +10,6 @@ import EmptyNotifications from '../../components/common/EmptyNotifications.jsx'
 import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
 import { Action, Panel, Resource, Rows } from '../../components/admin/ui.jsx'
-import { LessonDate } from '../../components/common/LessonSummary.jsx'
 import { formatTime } from '../../components/common/formatTime.js'
 import { profileInitials } from '../../components/common/profileInitials.js'
 import PortalNavButton from '../../components/common/PortalNavButton.jsx'
@@ -43,12 +43,12 @@ import '../student/studentPortal.css'
 import './organizationDashboard.css'
 
 const metrics = [
-  { label: 'Total Students', tone: 'blue', key: 'totalStudents', view: 'students' },
-  { label: 'Active Batches', tone: 'purple', key: 'activeBatches', view: 'active-batches' },
-  { label: 'Upcoming Classes', tone: 'cyan', key: 'upcomingCount', view: 'upcoming-classes' },
+  { label: 'Total Students', description: 'All registered students', tone: 'blue', key: 'totalStudents', view: 'students' },
+  { label: 'Active Batches', description: 'Batches currently running', tone: 'purple', key: 'activeBatches', view: 'active-batches' },
+  { label: 'Upcoming Classes', description: 'Scheduled for the next 7 days', tone: 'cyan', key: 'upcomingCount', view: 'upcoming-classes' },
   { label: 'Homework', tone: 'orange', key: 'totalHomework', view: 'homework' },
-  { label: 'Monthly Collection', tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
-  { label: 'Pending Fees', tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
+  { label: 'Monthly Collection', description: 'Fees received this month', tone: 'green', key: 'monthlyCollection', view: 'monthly-collection', money: true },
+  { label: 'Pending Fees', description: 'Unpaid fees from past months', tone: 'pink', key: 'pendingFees', view: 'pending-fees', money: true },
 ]
 const metricIconPaths = {
   totalStudents: 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm8.5 1a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM3 20a6 6 0 1 1 12 0v1H3v-1Zm13.5 1v-1a7.5 7.5 0 0 0-2-5.1A4.7 4.7 0 0 1 22 19v2h-5.5Z',
@@ -94,13 +94,20 @@ function restoredClassParams(key) {
 }
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 
-function formatSlot(slot) {
-  return `${pretty(slot.weekday).slice(0, 3)}, ${formatTime(slot.startTime)}`
+function homeworkDescription(data) {
+  if (data?.totalHomework === 0) return 'No homework assigned'
+  if (!data?.homeworkProgress) return 'Total assignments'
+  const { pending, completed, unassigned } = data.homeworkProgress
+  return [
+    pending && `${pending} pending`,
+    completed && `${completed} completed`,
+    unassigned && `${unassigned} with no students`,
+  ].filter(Boolean).join(' · ')
 }
 
 function Stats({ data, onOpen }) {
   return <dl className="relative grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
-    {metrics.map(({ label, tone, key, money, view }) => (
+    {metrics.map(({ label, description, tone, key, money, view }) => (
       <div key={label} className={`org-stat org-tone-${tone}`}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="size-6 shrink-0">
           <path fillRule="evenodd" d={metricIconPaths[key]} />
@@ -108,10 +115,13 @@ function Stats({ data, onOpen }) {
         <div className="min-w-0">
           <dt className="text-[.69rem] leading-tight font-semibold min-[390px]:text-xs">
             <button type="button" aria-describedby={`dashboard-stat-${key}`} onClick={() => onOpen(view)}
-              className="cursor-pointer text-left after:absolute after:inset-0 hover:underline">{label}</button>
+              className="cursor-pointer text-center after:absolute after:inset-0 hover:underline">{label}</button>
           </dt>
           <dd id={`dashboard-stat-${key}`} className={money ? 'org-stat-value org-stat-money' : 'org-stat-value'}>
             {money && Number.isFinite(data?.[key]) ? rupees.format(data[key]) : data?.[key] ?? '—'}
+            <p className="mt-1.5 text-[11px] leading-snug font-normal text-balance text-white sm:text-xs">
+              {key === 'totalHomework' ? homeworkDescription(data) : description}
+            </p>
           </dd>
         </div>
       </div>
@@ -119,39 +129,42 @@ function Stats({ data, onOpen }) {
   </dl>
 }
 
-function UpcomingClasses({ slots, onClasses, onOpen, subject }) {
-  return <section className="space-y-2" aria-labelledby={onClasses ? 'upcoming-title' : 'upcoming-classes-title'}>
+function UpcomingClasses({ today, slots, onClasses, onOpen, subject }) {
+  return <section className="space-y-2" aria-labelledby={onClasses ? 'upcoming-title' : undefined} aria-label={onClasses ? undefined : 'Upcoming Classes'}>
     {onClasses && <div className="flex items-center justify-between gap-2">
       <h2 id="upcoming-title" className="text-lg font-bold tracking-tight min-[390px]:text-xl">Upcoming Classes</h2>
       <button type="button" onClick={onClasses}
-        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-primary-dark hover:bg-primary-light focus-visible:outline-2">
+        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-transparent px-2 text-sm font-semibold text-primary-dark hover:underline focus-visible:outline-2">
         View all <ArrowRight size={14} aria-hidden="true" />
       </button>
     </div>}
     {slots.length ? <ul className="space-y-2">
       {slots.map((slot) => {
         const special = slot.type === 'GRAMMAR_SPECIAL'
-        const Icon = special ? Star : BookOpen
+        const isToday = slot.date === today
+        const detail = slot.lessonPlan?.title || slot.className || classTypeLabel(slot, subject)
         return <li key={`${slot.batchId}-${slot.weekday}-${slot.startTime}`}
           className="org-class-list border border-border">
           <button type="button" onClick={() => onOpen(slot.batchId)}
-            className="block w-full p-3 text-left enabled:cursor-pointer hover:bg-primary-light focus-visible:outline-2 focus-visible:-outline-offset-2">
-            <span className="flex items-start gap-3">
-              <span className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${special ? 'bg-rose-600' : 'bg-violet-600'}`}><Icon size={18} aria-hidden="true" /></span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-sm font-bold wrap-anywhere">{slot.name}</span>
-                  {special && <span className="rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">Special class</span>}
+            className="group flex w-full cursor-pointer items-center gap-3 p-3 text-left transition-colors hover:bg-primary-light focus-visible:outline-2 focus-visible:-outline-offset-2 sm:gap-4 sm:p-4">
+            <ClassDateTile slot={slot} special={special} />
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
+                {isToday && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-900">Today</span>}
+                <span className="inline-flex items-center gap-1 text-primary-dark">
+                  <Clock3 size={14} aria-hidden="true" />
+                  {formatTime(slot.startTime)}{slot.endTime && <> &ndash; {formatTime(slot.endTime)}</>}
                 </span>
-                <span className="mt-1 block text-xs text-secondary wrap-anywhere">{slot.lessonPlan?.title || slot.className || classTypeLabel(slot, subject)}</span>
+              </span>
+              <span className="mt-1 block text-[15px] leading-snug font-bold wrap-anywhere sm:text-base">{slot.name}</span>
+              <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
+                {special && <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 font-semibold text-white">
+                  <Star size={12} aria-hidden="true" /> Special
+                </span>}
+                {detail && detail !== slot.name && <span className="min-w-0 wrap-anywhere">{detail}</span>}
               </span>
             </span>
-            <span className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-2 text-xs font-medium text-secondary">
-              <CalendarDays size={15} aria-hidden="true" />
-              <LessonDate value={slot.date} />
-              {slot.date && <span aria-hidden="true">·</span>}
-              <span>{formatSlot(slot)}</span>
-            </span>
+            <ChevronRight size={18} className="shrink-0 text-secondary motion-safe:transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </button>
         </li>
       })}
@@ -412,7 +425,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   }
   if (view === 'monthly-collection') return <MonthlyCollection path={path} />
   if (view === 'upcoming-classes') return <Resource resource={dashboard}>
-    <UpcomingClasses onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
+    <UpcomingClasses today={dashboard.data?.today} onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
   </Resource>
   if (view === 'grades') {
     return <Classes workspacePath={path} onSaved={(grades) => onView(grades.length ? 'create' : 'classes')} />
@@ -482,7 +495,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
     </section>
     <Resource resource={dashboard}>
       <Stats data={dashboard.data} onOpen={openStat} />
-      <UpcomingClasses onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
+      <UpcomingClasses today={dashboard.data?.today} onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
     </Resource>
   </div>
 }

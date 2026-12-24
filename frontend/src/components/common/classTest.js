@@ -20,8 +20,8 @@ export function testStartInput(startsAt) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`
 }
 
-export function testSchedule(test) {
-  return `${scheduledTime.format(new Date(test.startsAt))} IST · ${test.durationMinutes} min`
+export function testSchedule(test, { showZone = true } = {}) {
+  return `${scheduledTime.format(new Date(test.startsAt))}${showZone ? ' IST' : ''} · ${test.durationMinutes} min`
 }
 
 function sectionLetter(index) {

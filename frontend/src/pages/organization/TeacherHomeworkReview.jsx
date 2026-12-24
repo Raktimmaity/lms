@@ -97,8 +97,12 @@ function MarksDialog({ path, onClose, onReviewed }) {
     </div>
     <Resource resource={resource}>
       {resource.data?.length ? <form onSubmit={save} className="space-y-3">
-        {resource.data.map(({ questionId, prompt, modelAnswer, answer, points, earned }) => <div key={questionId}
+        {resource.data.map(({ questionId, prompt, modelAnswer, heading, answer, points, earned }) => <div key={questionId}
           className="space-y-2 rounded-xl border border-border p-3 text-sm">
+          {heading && <div className="rounded-lg bg-indigo-50 p-3 text-indigo-950 wrap-anywhere">
+            <h4 className="font-bold">{heading.title}</h4>
+            {heading.instructions && <p className="text-sm whitespace-pre-wrap">{heading.instructions}</p>}
+          </div>}
           <p className="font-bold whitespace-pre-wrap wrap-anywhere">{prompt}</p>
           {modelAnswer && <p className="rounded-lg bg-primary-light p-2 text-sm whitespace-pre-wrap wrap-anywhere">
             <strong>Model answer: </strong>{modelAnswer}

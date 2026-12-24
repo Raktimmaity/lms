@@ -2,7 +2,8 @@ import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, CircleDot, Clipboar
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Action, Resource } from '../../components/admin/ui.jsx'
-import { questionLabels } from '../../components/common/classTest.js'
+import TestSectionHeading from '../../components/common/TestSectionHeading.jsx'
+import { questionLabels, sectionLayout } from '../../components/common/classTest.js'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
 import { useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
@@ -209,6 +210,8 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
   const isPracticeHomework = isHomework && !exam.endsAt
   const usesSubmitDialog = isClassTest || isPracticeHomework
   const assessment = isClassTest ? 'class test' : isPracticeHomework ? 'practice test' : 'exam'
+  const layout = sectionLayout(exam.questions)
+  const entry = layout[current]
   const question = exam.questions[current]
   const validAnswers = Object.fromEntries(Object.entries(answers).filter(([, answer]) => {
     if (Array.isArray(answer)) return answer.length > 0
@@ -327,10 +330,11 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
       <p className="mt-1 text-sm whitespace-pre-wrap wrap-anywhere">{exam.instructions}</p>
     </section>}
     <div className={`grid items-start ${isPracticeHomework ? 'gap-3 lg:grid-cols-[minmax(0,1fr)_15rem]' : 'gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]'}`}>
-      <section aria-labelledby="practice-question-title" className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${isPracticeHomework ? 'p-3 sm:p-4' : 'p-4 sm:p-6'}`}>
+      <section ref={questionHeading} tabIndex={-1} aria-labelledby="practice-question-title" className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${isPracticeHomework ? 'p-3 sm:p-4' : 'p-4 sm:p-6'}`}>
+        {entry && <TestSectionHeading section={entry.section} />}
         <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 ${isPracticeHomework ? 'pb-2' : 'pb-3'}`}>
-          <h3 ref={questionHeading} id="practice-question-title" tabIndex={-1} className="font-bold text-blue-900">
-            Question {current + 1} of {total}
+          <h3 id="practice-question-title" className="font-bold text-blue-900">
+            Question {entry?.number ?? current + 1} of {entry?.section.length ?? total}
           </h3>
           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
             {questionLabels[question.type]}{question.points !== undefined && ` · ${question.points} pts`}
@@ -384,13 +388,14 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
           ? 'flex gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 pt-0.5 pb-2'
           : 'grid grid-cols-5 gap-1.5 sm:gap-2'}>
           {exam.questions.map((item, index) => {
+            const label = layout[index] ? layout[index].section.letter + layout[index].number : index + 1
             const filled = Object.hasOwn(validAnswers, item._id)
             return <button key={item._id} type="button" disabled={submitting} aria-current={index === current ? 'step' : undefined}
-              aria-label={`Question ${index + 1}, ${filled ? 'answered' : 'unanswered'}`} onClick={() => goToQuestion(index)}
+              aria-label={`Question ${label}, ${filled ? 'answered' : 'unanswered'}`} onClick={() => goToQuestion(index)}
               className={`grid min-h-11 place-items-center rounded-lg border text-sm font-bold tabular-nums ${isPracticeHomework ? 'min-w-11 shrink-0 px-2' : ''} ${filled
                 ? 'border-emerald-200 bg-emerald-100 text-emerald-900' : 'border-slate-200 bg-slate-50 text-slate-700'} ${index === current
                 ? 'ring-2 ring-blue-700 ring-inset' : ''}`}>
-              {index + 1}
+              {label}
             </button>
           })}
         </nav>

@@ -108,13 +108,14 @@ function cachedEntry(word) {
   return pending
 }
 
-function dictionaryEntry(word, definitionsOnly) {
+function dictionaryEntry(word, retryMissing) {
   const entry = cachedEntry(word)
-  if (definitionsOnly) return entry.definitions
-  if (!entry.full || entry.fullExpiresAt <= Date.now()) {
+  if (!entry.full || entry.fullExpiresAt <= Date.now() || (retryMissing && entry.missingBengali)) {
+    entry.missingBengali = false
     entry.fullExpiresAt = Infinity
     entry.full = entry.definitions.then(enrichEntry).then((result) => {
       const hasBengali = result.meanings.some(({ definitions }) => definitions.some(({ bengali }) => bengali))
+      entry.missingBengali = !hasBengali
       entry.fullExpiresAt = Date.now() + (hasBengali ? 3_600_000 : 60_000)
       return result
     }).catch((error) => {
@@ -133,16 +134,16 @@ export async function dictionarySuggestions(word) {
     : []
 }
 
-export async function lookupDictionary(word, { definitionsOnly = false } = {}) {
+export async function lookupDictionary(word, { retryMissing = false } = {}) {
   try {
-    return await dictionaryEntry(word, definitionsOnly)
+    return await dictionaryEntry(word, retryMissing)
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 404) throw error
   }
 
   if (/([a-z])\1$/.test(word)) {
     try {
-      return await dictionaryEntry(word.slice(0, -1), definitionsOnly)
+      return await dictionaryEntry(word.slice(0, -1), retryMissing)
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 404) throw error
     }

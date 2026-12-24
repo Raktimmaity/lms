@@ -16,15 +16,15 @@ export default function ClassTestQuestions({ control, setValue, register, errors
   const picker = useRef(null)
   const [notice, setNotice] = useState(null)
 
-  async function downloadDemo(sectioned) {
+  async function downloadDemo() {
     setBusy(true)
     setNotice(null)
     try {
       const { demoWorkbook } = await import('./classTestExcel.js')
-      const blob = new Blob([await demoWorkbook(sectioned)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const blob = new Blob([await demoWorkbook(true)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
-      link.download = sectioned ? 'English-paper-A-F.xlsx' : 'Class-test-demo.xlsx'
+      link.download = 'English-paper-A-F.xlsx'
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 10000)
     } catch {
@@ -81,16 +81,13 @@ export default function ClassTestQuestions({ control, setValue, register, errors
     <legend className="sr-only">Test questions</legend>
     <div className="space-y-3 rounded-2xl border border-border bg-background p-3">
       <h3 className="flex items-center gap-2 font-bold"><FileSpreadsheet className="text-green-600" size={20} /> Import from Excel</h3>
-      <p className="text-sm text-secondary">Use the demo for all six question types. Upload adds to your questions, up to 100 in total (.xlsx, 2 MB).</p>
+      <p className="text-sm text-secondary">Download the 90-mark sample paper with sections A–F and answer keys. Uploads add to your existing questions, up to 100 in total (.xlsx, 2 MB).</p>
       <div className="grid gap-2 min-[410px]:grid-cols-2">
-        <Action quiet onClick={() => downloadDemo(false)}><Download size={16} /> Download demo Excel</Action>
+        <Action quiet onClick={downloadDemo}><Download size={16} /> Download demo Excel</Action>
         <Action onClick={() => picker.current.click()} disabled={questions.fields.length >= 100}>
           <Upload size={16} /> Upload Excel
         </Action>
       </div>
-      <button type="button" onClick={() => downloadDemo(true)} className="flex min-h-11 items-center gap-2 text-left text-sm font-semibold text-primary-dark hover:underline">
-        <Download size={16} /> Download sample paper A-F (90 marks)
-      </button>
       <input hidden ref={picker} type="file" accept=".xlsx" aria-label="Upload Excel questions" onChange={upload} />
       {busy && <p role="status" className="text-sm text-secondary">Processing workbook...</p>}
       {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-sm text-red-700' : 'text-sm text-green-800'}>{notice.text}</p>}

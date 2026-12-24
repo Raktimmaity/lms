@@ -7,6 +7,8 @@ import Organization from '../models/Organization.js'
 import Membership from '../models/OrganizationMembership.js'
 import Student from '../models/Student.js'
 import Homework from '../models/Homework.js'
+import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import { homeworkProgress } from '../utils/homeworkProgress.js'
 import Enrollment from '../models/Enrollment.js'
 import FeePayment from '../models/FeePayment.js'
 import StudyResource from '../models/StudyResource.js'
@@ -18,7 +20,7 @@ import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
 import { billingMonth } from '../utils/feeCalendar.js'
-import { attachBatchParticipantCounts, batchCategories, batchCategoryFilter, batchStatusFilter, effectiveBatchStatus } from '../utils/batchAccess.js'
+import { attachBatchParticipantCounts, batchAccessFields, batchCategories, batchCategoryFilter, batchStatusFilter, effectiveBatchStatus } from '../utils/batchAccess.js'
 import { batchAccessRoutes } from './batchAccessRoutes.js'
 import { batchCounts, createWorkspaceBatch, saveBatch, updateWorkspaceBatch } from './batchRoutes.js'
 import workspaceStudentRoutes from './workspaceStudentRoutes.js'
@@ -81,15 +83,24 @@ router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (r
   const { batchStatus, allUpcoming, batchType, includeRosterCounts, summaryOnly, ...page } = parse(dashboardQuery, req.query)
   const summary = summaryOnly && !includeRosterCounts
   const filter = { organizationId: req.organizationId }
-  const [batches, active, totalStudents, fees, totalHomework, counts] = await Promise.all([
+  const [batches, active, totalStudents, fees, assignments, counts] = await Promise.all([
     summary ? undefined : paginate(Batch, { ...filter, ...batchStatusFilter(batchStatus), ...(batchType && batchCategoryFilter(batchType)) }, page,
       dashboardBatchFields),
-    Batch.find({ ...filter, status: 'ACTIVE', batchType: { $ne: 'private' } }).select('name type batchType className classTypeName schedule').lean(),
+    Batch.find({ ...filter, status: 'ACTIVE', batchType: { $ne: 'private' } }).select(batchAccessFields).lean(),
     Student.countDocuments({ ...filter, status: { $ne: 'DELETED' } }),
     organizationFeeTotals(req.organizationId),
-    Homework.countDocuments({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }),
+    Homework.find({ ...filter, deletedAt: null, type: { $ne: 'class-test' } }).select('batchId').lean(),
     summary ? undefined : batchCounts({ ...filter, ...batchStatusFilter(batchStatus) }),
   ])
+  const roster = new Map(assignments.map(({ batchId }) => [String(batchId), new Set()]))
+  const [, submissions] = await Promise.all([
+    attachBatchParticipantCounts(active.filter(batch => roster.has(String(batch._id))), (batchId, studentId) => {
+      roster.get(String(batchId)).add(String(studentId))
+    }),
+    assignments.length ? HomeworkSubmission.find({ ...filter, homeworkId: { $in: assignments.map(item => item._id) } })
+      .select('homeworkId studentId -_id').lean() : [],
+  ])
+  const progress = homeworkProgress(assignments, roster, submissions)
   if (batches) for (const item of batches.items) item.status = effectiveBatchStatus(item)
   if (includeRosterCounts) await attachBatchParticipantCounts(batches.items)
   const upcoming = await attachUpcomingPlans(req.organizationId, summarizeUpcomingClasses(active, new Date(), Infinity))
@@ -98,7 +109,7 @@ router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (r
   upcoming.upcomingSpecial = upcomingClasses.find(({ type }) => type === 'GRAMMAR_SPECIAL') ?? null
   upcoming.upcomingClasses = allUpcoming ? upcomingClasses : upcomingClasses.slice(0, 3)
   res.json(new ApiResponse('Organization dashboard retrieved', {
-    batches, counts, activeBatches: active.length, totalStudents, totalHomework, ...fees, ...upcoming,
+    batches, counts, activeBatches: active.length, totalStudents, totalHomework: assignments.length, homeworkProgress: progress, ...fees, ...upcoming,
   }))
 })
 

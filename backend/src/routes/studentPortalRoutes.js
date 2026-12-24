@@ -43,13 +43,10 @@ router.get('/dictionary/suggestions/:word', cacheRead, async (req, res) => {
     throw new ApiError(503, 'Dictionary suggestions are temporarily unavailable.')
   }
 })
-router.get('/dictionary/definitions/:word', cacheRead, async (req, res) => {
+router.get(['/dictionary/definitions/:word', '/dictionary/:word'], cacheRead, async (req, res) => {
   const word = parse(dictionaryWord, req.params.word)
-  res.json(new ApiResponse('Dictionary definitions retrieved', await lookupDictionary(word, { definitionsOnly: true })))
-})
-router.get('/dictionary/:word', cacheRead, async (req, res) => {
-  const word = parse(dictionaryWord, req.params.word)
-  res.json(new ApiResponse('Dictionary entry retrieved', await lookupDictionary(word)))
+  const retryMissing = req.get('Cache-Control')?.includes('no-cache')
+  res.json(new ApiResponse('Dictionary entry retrieved', await lookupDictionary(word, { retryMissing })))
 })
 router.get('/word-of-the-day', async (_req, res) => {
   const { word, expiresAt } = await wordOfDay()

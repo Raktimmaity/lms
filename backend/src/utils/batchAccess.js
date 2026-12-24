@@ -112,7 +112,7 @@ export async function classStudents(batch, session = null, fields = '_id') {
   ))
 }
 
-export async function attachBatchParticipantCounts(batches) {
+export async function attachBatchParticipantCounts(batches, onParticipant) {
   const byOrganization = new Map()
   for (const batch of batches) {
     const id = String(batch.organizationId?._id ?? batch.organizationId)
@@ -151,7 +151,10 @@ export async function attachBatchParticipantCounts(batches) {
     for (const { _id } of students) {
       const actor = registeredBatchActor(organizationId, _id, byStudent.get(String(_id)) ?? [], sourceBatches)
       targets.forEach((batch, index) => {
-        if (canAccessBatch(actor, batch)) counted[index].participantCount++
+        if (canAccessBatch(actor, batch)) {
+          counted[index].participantCount++
+          onParticipant?.(batch._id, _id)
+        }
       })
     }
   }))

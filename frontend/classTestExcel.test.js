@@ -1,3 +1,4 @@
+import { sectionLayout } from './src/components/common/classTest.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import ExcelJS from 'exceljs'
@@ -57,4 +58,16 @@ test('explains empty, non-Excel, encrypted or legacy files separately', async ()
   await assert.rejects(readQuestions(new Uint8Array()), /empty/)
   await assert.rejects(readQuestions(new TextEncoder().encode('Type,Question,Points')), /not an Excel workbook/)
   await assert.rejects(readQuestions(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])), /older Excel format or is encrypted/)
+})
+
+test('sectioned paper preserves instructions, marks, local numbering and answer keys', async () => {
+  const questions = await readQuestions(await demoWorkbook(true))
+  const layout = sectionLayout(questions)
+  const sections = layout.filter(item => item.number === 1).map(item => item.section)
+  assert.deepEqual(sections.map(s => s.letter), [...'ABCDEF'])
+  assert.deepEqual(sections.map(s => s.total), [15, 15, 15, 15, 20, 10])
+  assert.deepEqual(sections.map(s => s.length), [5, 5, 5, 9, 4, 1])
+  assert.ok(sections[2].instructions)
+  assert.ok(questions.every(q => q.correctOption != null || q.answer))
+  assert.deepEqual(sectionLayout([{ points: 2 }]), [])
 })

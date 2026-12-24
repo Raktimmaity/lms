@@ -1,3 +1,4 @@
+import ClassDateTile from '../../components/common/ClassDateTile.jsx'
 import { useBillingMonthChange } from '../../hooks/useBillingMonthChange.js'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
   Clock3, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
@@ -5,7 +6,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import BatchTypeBadge from '../../components/batches/BatchTypeBadge.jsx'
 import { Panel, Resource } from '../../components/admin/ui.jsx'
 import CalendarTimeline from '../../components/common/CalendarTimeline.jsx'
 import { testSchedule } from '../../components/common/classTest.js'
@@ -324,6 +324,77 @@ function useAvailableClassTests(assignments) {
   return tests
 }
 
+function countdownUnits(start, now) {
+  const seconds = Math.max(0, Math.ceil((start - now) / 1000))
+  return {
+    days: Math.floor(seconds / 86400),
+    clock: [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, '0')),
+  }
+}
+
+function TestCountdown({ start }) {
+  const [{ clock: current, days, previous }, setTime] = useState(() => countdownUnits(start, Date.now()))
+  useEffect(() => {
+    const tick = () => {
+      const next = countdownUnits(start, Date.now())
+      setTime(last => ({ ...next, previous: last.clock }))
+    }
+    const interval = window.setInterval(tick, 1000)
+    return () => window.clearInterval(interval)
+  }, [start])
+
+  return <div role="timer" aria-label="Time until test starts" className="text-center">
+    <span className="sr-only">{days > 0 && `${days} ${days === 1 ? 'day' : 'days'} `}{current[0]} hours {current[1]} minutes {current[2]} seconds</span>
+    <div className="test-clock" aria-hidden="true">
+      {['Hrs', 'Min', 'Sec'].map((label, index) => (
+        <div key={label} className="test-clock-unit">
+          <div className="test-clock-card">
+            {current[index]}
+            {previous && previous[index] !== current[index] && (
+              <span key={current[index]} className="test-clock-flip">
+                <span className="clock-old-bottom">{previous[index]}</span>
+                <span className="clock-old-top">{previous[index]}</span>
+                <span className="clock-new-bottom">{current[index]}</span>
+              </span>
+            )}
+          </div>
+          <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide text-blue-100">{label}</span>
+        </div>
+      ))}
+    </div>
+    {days > 0 && <p aria-hidden="true" className="mt-1 text-xs font-semibold text-blue-50">
+      Starts in {days} {days === 1 ? 'day' : 'days'}
+    </p>}
+  </div>
+}
+
+function FeaturedClassTest({ entry }) {
+  const { test, start, open } = entry
+  return <section className="student-upcoming" aria-labelledby="featured-test-status featured-test-title">
+    <div className="flex items-center justify-between gap-2 pt-1 pb-2 sm:gap-4 sm:px-2">
+      <div className="min-w-0">
+        <span id="featured-test-status" className="student-upcoming-badge">
+          <ClipboardPenLine size={13} aria-hidden="true" /> {open ? 'Test open now' : 'Test scheduled'}
+        </span>
+        <h2 id="featured-test-title" className="mt-2 text-xl leading-tight font-bold tracking-tight wrap-anywhere sm:text-2xl">
+          {test.title}
+        </h2>
+        <p className="mt-2 flex items-center gap-1.5 text-xs leading-relaxed text-blue-50 sm:text-sm">
+          <CalendarDays size={14} className="shrink-0" aria-hidden="true" />
+          <time dateTime={test.startsAt}>{testSchedule(test, { showZone: false })}</time>
+        </p>
+      </div>
+      <div className="shrink-0">
+        {open ? <Link to={`/student/class-tests/${test._id}`} aria-label={`Start now: ${test.title}`}
+          className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white px-3 text-xs font-bold text-indigo-800 shadow-sm hover:bg-indigo-50 sm:px-4 sm:text-sm">
+          Start now <ArrowRight size={15} aria-hidden="true" />
+        </Link> : <TestCountdown key={test._id} start={start} />}
+      </div>
+    </div>
+  </section>
+}
+
 function DashboardClassTests({ tests }) {
   if (!tests.length) return null
 
@@ -367,23 +438,64 @@ function StatIcon({ type, className = 'student-stat-icon' }) {
   </svg>
 }
 
-function StudentBatchSection({ id, title, batches, onOpen }) {
-  return <section aria-labelledby={id} className="space-y-2">
-    <h2 id={id} className="px-1 text-base font-bold">{title}</h2>
-    {batches.length ? <ul className="space-y-2">
-      {batches.map((batch) => <li key={batch._id}>
-        <button type="button" onClick={() => onOpen(batch._id)} className="student-panel flex w-full items-center gap-2 text-left">
-          <BookOpenText size={20} className="shrink-0 text-blue-800" aria-hidden="true" />
-          <strong className="min-w-0 flex-1 text-sm wrap-anywhere">{batch.name}</strong>
-          <BatchTypeBadge batch={batch} />
-          <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
-        </button>
-      </li>)}
-    </ul> : <p className="student-panel text-sm text-secondary">No batches to show.</p>}
+function StudentBatchSection({ id, title, batches, slots, completed, today, special = false }) {
+  const Icon = special ? Star : BookOpenText
+  const tone = special ? 'bg-violet-600 text-white' : 'bg-blue-600 text-white'
+  return <section aria-labelledby={id} className="space-y-2 pt-1">
+    <h2 id={id} className="flex items-center gap-2 px-1 text-lg font-bold tracking-tight">
+      {title}
+      <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${tone}`}>{batches.length}</span>
+    </h2>
+    {batches.length ? <ul className="grid gap-2">
+      {batches.map((batch) => {
+        const next = slots.find(slot => slot.batchId === batch._id && !slot.lessonPlan?.completedAt)
+        const latest = completed.find(slot => slot.batchId === batch._id)
+        const target = latest ?? next
+        const Card = target ? Link : 'div'
+        const linkProps = target ? {
+          to: '?' + new URLSearchParams({ view: 'class-details', slot: classSlotKey(target) }),
+          state: { previousStudentView: 'home' },
+        } : {}
+        const remaining = (batch.schedule ?? []).filter(slot =>
+          slot.weekday !== next?.weekday || slot.startTime !== next?.startTime)
+        return <li key={batch._id}>
+          <Card {...linkProps}
+            className="student-panel group flex w-full items-center gap-3 text-left transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+            {next ? <ClassDateTile slot={next} special={special} whiteBackground={!special} /> : (
+              <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${tone}`}>
+                <Icon size={21} aria-hidden="true" />
+              </span>
+            )}
+            <span className="min-w-0 flex-1">
+              {next && (special || next.date === today) && <span className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                {next.date === today && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-900">Today</span>}
+                {special && <span className="inline-flex items-center gap-1 text-primary-dark">
+                  <Clock3 size={14} aria-hidden="true" /> {classHours(next)}
+                </span>}
+              </span>}
+              <strong className="block text-[15px] leading-snug wrap-anywhere sm:text-base">{batch.name}</strong>
+              {special && <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-xs font-semibold text-white">
+                <Star size={12} aria-hidden="true" /> Special
+              </span>}
+              {target?.lessonPlan?.title && <span className="mt-1 block text-xs text-secondary wrap-anywhere">
+                {latest && 'Last lesson: '}{target.lessonPlan.title}
+              </span>}
+              {remaining.map(slot => <span key={slot.weekday + slot.startTime} className="mt-1 block text-xs text-secondary">
+                {formatSlot(slot)}
+              </span>)}
+              {!next && !remaining.length && <span className="mt-1 block text-xs text-secondary">Schedule to be announced</span>}
+            </span>
+            {target && <ChevronRight size={18} className="shrink-0 text-secondary motion-safe:transition-transform group-hover:translate-x-0.5" aria-hidden="true" />}
+          </Card>
+        </li>
+      })}
+    </ul> : <p className="student-panel text-sm text-secondary">{special ? 'No special programs yet.' : 'No regular batches yet.'}</p>}
   </section>
 }
 
-function Home({ data, groups, onNavigate, onLearn, onBatch, subject }) {
+function Home({ data, upcomingSlots, groups, onNavigate, onLearn, subject }) {
+  const completed = [...(data.completedClasses ?? [])].sort((a, b) =>
+    b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime))
   const assignments = data.homework ?? []
   const today = homeworkToday()
   const homeworkCount = assignments.filter((assignment) => assignment.type !== 'class-test'
@@ -394,8 +506,8 @@ function Home({ data, groups, onNavigate, onLearn, onBatch, subject }) {
   const [recentTest] = submittedExams(assignments)
   const score = recentTest?.submission.result
   return <div className="space-y-3">
-    <Greeting student={data.student} subject={subject} hasUpcoming={Boolean(data.upcoming)} />
-    {data.upcoming && <Upcoming slot={data.upcoming} />}
+    <Greeting student={data.student} subject={subject} hasUpcoming={Boolean(tests.length || data.upcoming)} />
+    {tests.length ? <FeaturedClassTest entry={tests[0]} /> : data.upcoming && <Upcoming slot={data.upcoming} />}
     <div className="student-stats">
       <button type="button" onClick={() => onNavigate('homework', 'Pending')} className="student-quick-tile student-tone-pink">
         <StatIcon type="homework" />
@@ -425,12 +537,12 @@ function Home({ data, groups, onNavigate, onLearn, onBatch, subject }) {
         {openTests > 0 && <span>{openTests} open now</span>}
       </div>
     </div>
-    <StudentBatchSection id="student-regular-batches" title="My Regular Batches"
-      batches={data.classes.filter(({ batchType }) => batchType === 'regular')} onOpen={onBatch} />
-    <StudentBatchSection id="student-special-batches" title="Special Learning Programs"
-      batches={data.classes.filter(({ batchType }) => batchType === 'special')} onOpen={onBatch} />
+    <StudentBatchSection slots={upcomingSlots} today={today} id="student-regular-batches" title="My Regular Batches"
+      batches={data.classes.filter(({ batchType }) => batchType === 'regular')} completed={completed} />
+    <StudentBatchSection slots={upcomingSlots} today={today} id="student-special-batches" title="Special Learning Programs" special
+      batches={data.classes.filter(({ batchType }) => batchType === 'special')} completed={completed} />
     <WordOfDay />
-    <DashboardClassTests tests={tests} />
+    <DashboardClassTests tests={tests.slice(1)} />
     {groups.length > 0 && <Explore groups={groups} onOpen={onLearn} subject={subject} />}
   </div>
 }
@@ -1106,8 +1218,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         : view === 'home' && resource.loading ? <StudentDashboardSkeleton />
         : <Resource resource={resource}>
         {data && <>
-          {view === 'home' && <Home data={data} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)}
-            onBatch={(id) => navigate('learn', '', false, id)} />}
+          {view === 'home' && <Home data={data} upcomingSlots={upcomingSlots} groups={groups} subject={subject} onNavigate={navigate} onLearn={(id) => navigate('learn', id)} />}
           {view === 'learn' && (learningBatchId && !learningBatch
             ? <p className="student-panel text-sm text-secondary">This batch is unavailable.</p>
             : <LearningView

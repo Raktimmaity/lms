@@ -544,9 +544,10 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
   const [selectedId, setSelectedId] = useState(null)
   const kind = classTests ? 'class-test' : 'homework'
   const rooms = useCatalog(`${path}/homework/classes?kind=${kind}`, { revalidate: true })
-  const groups = groupHomeworkRooms(rooms.data ?? [])
+  const groups = groupHomeworkRooms(rooms.data ?? []).filter(group => !classTests || group.id.startsWith('class:'))
   const classRooms = groups.find(({ id }) => id === selectedClass?.id)?.rooms ?? []
-  const assignments = useResource(classroom ? assignmentPath(classroom._id, page) : null, { revalidate: true })
+  const listing = classTests ? selectedClass : classroom
+  const assignments = useResource(listing ? assignmentPath(classTests ? listing.label : listing._id, page) : null, { revalidate: true })
   const selected = assignments.data?.items.find(({ _id }) => _id === selectedId)
   const itemLabel = classTests ? 'class test' : 'homework'
   const listLabel = classTests ? 'Class Tests' : 'Homework'
@@ -556,12 +557,14 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
     : selectedId ? classTests ? 'Class test details' : 'Homework details' : classroom?.name ?? selectedClass?.label ?? listLabel
   const wizard = editor && !editor._id
   const backLabel = wizard && editorStep > 0 ? 'Back to previous step' : editor && selectedId ? `Back to ${itemLabel} details`
-    : selectedId ? 'Back to room assignments'
+    : selectedId ? classTests ? 'Back to class tests' : 'Back to room assignments'
+      : classTests && selectedClass && !editor ? 'Back to classes'
       : classroom ? 'Back to class rooms'
       : selectedClass || editor ? `Back to ${listLabel.toLowerCase()}` : backToLabel
 
-  function assignmentPath(batchId, pageNumber = 1) {
-    return `${path}/homework?kind=${kind}&batchId=${batchId}&page=${pageNumber}`
+  function assignmentPath(target, pageNumber = 1) {
+    const filter = classTests ? 'className' : 'batchId'
+    return `${path}/homework?kind=${kind}&${filter}=${encodeURIComponent(target)}&page=${pageNumber}`
   }
 
   function preload(url) {
@@ -571,7 +574,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
   function closeEditor() {
     if (wizard) clearTestDraft(draftKey)
     setEditorStep(0)
-    if (initiallyAdding && !classroom) onCloseAdd()
+    if (initiallyAdding && !listing) onCloseAdd()
     else setEditor(null)
   }
 
@@ -601,7 +604,11 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
   function saveAssignment(assignment, batch) {
     if (wizard) clearTestDraft(draftKey)
     if (!editor._id) {
-      openRoom(batch ?? { _id: assignment.batchId, name: 'Class homework', status: 'ACTIVE' })
+      if (classTests) {
+        const label = assignment.testClassName ?? batch?.className
+        setSelectedClass({ id: `class:${label}`, label })
+        setPage(1)
+      } else openRoom(batch ?? { _id: assignment.batchId, name: 'Class homework', status: 'ACTIVE' })
       rooms.retry()
     }
     openAssignment(assignment._id)
@@ -642,7 +649,7 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
     {editor ? <HomeworkForm key={editor._id ?? 'new'} path={path} assignment={editor._id ? editor : undefined}
       draftKey={wizard ? draftKey : null} draft={editor.draft}
       classTests={classTests} initialBatchId={classroom?._id} initialGroupId={selectedClass?.id} rooms={rooms}
-      step={editorStep} onStep={setEditorStep} onCancel={closeEditor} onSaved={saveAssignment} /> : classroom ? <>
+      step={editorStep} onStep={setEditorStep} onCancel={closeEditor} onSaved={saveAssignment} /> : listing ? <>
       <Resource resource={assignments}>
         {selectedId ? selected ? <HomeworkDetails assignment={selected} path={`${path}/homework/${selected._id}`} />
           : <Panel><p className="text-sm text-secondary">This {itemLabel} is no longer available.</p></Panel>
@@ -705,12 +712,12 @@ export default function Homework({ path, onChanged, onBack, classTests = false, 
       </ul> : <Panel><p className="text-sm text-secondary">No rooms are available for this class.</p></Panel>
       : groups.length ? <ul aria-label="Classes" className="space-y-2">
         {groups.map((group) => <li key={group.id} className="rounded-2xl border border-border bg-surface shadow-sm">
-          <button type="button" onClick={() => { setSelectedClass(group); window.scrollTo(0, 0) }}
+          <button type="button" onClick={() => { setSelectedClass(group); setPage(1); window.scrollTo(0, 0) }}
             className="flex min-h-16 w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left hover:bg-primary-light/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-light text-primary-dark"><BookOpen size={18} aria-hidden="true" /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-bold wrap-anywhere">{group.label}</span>
-              <span className="mt-0.5 block text-xs text-secondary">{group.rooms.length} {group.rooms.length === 1 ? 'room' : 'rooms'}</span>
+              <span className="mt-0.5 block text-xs text-secondary">{classTests ? 'View class tests' : `${group.rooms.length} ${group.rooms.length === 1 ? 'room' : 'rooms'}`}</span>
             </span>
             <ChevronRight size={18} className="shrink-0 text-secondary" aria-hidden="true" />
           </button>
