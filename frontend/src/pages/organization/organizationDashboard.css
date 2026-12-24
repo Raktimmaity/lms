@@ -554,11 +554,6 @@ body:has(.org-app[data-theme="dark"]) { background: #100c19; }
   }
 }
 
-.org-app[data-theme="dark"] [aria-labelledby="notifications-title"] .bg-blue-100 {
-  background-color: #1b3557;
-  color: #bfdbfe;
-}
-
 .org-app[data-theme="dark"] .org-profile-avatar {
   color: var(--color-primary-dark);
   background: var(--color-primary-light);

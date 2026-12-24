@@ -1,12 +1,12 @@
 import ClassDateTile from '../../components/common/ClassDateTile.jsx'
 import {
   ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, Clock3, ClipboardList, ClipboardPenLine,
-  Ellipsis, GraduationCap, House, IndianRupee, Info, KeyRound, Layers3, LayoutGrid, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Trash2, UsersRound, X,
+  Ellipsis, GraduationCap, House, IndianRupee, Info, KeyRound, Layers3, LayoutGrid, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Target, Trash2, UsersRound, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import EmptyNotifications from '../../components/common/EmptyNotifications.jsx'
+import { NotificationInbox } from '../student/StudentNotifications.jsx'
 import toast from 'react-hot-toast'
 import { Field } from '../../components/admin/fields.jsx'
 import { Action, Panel, Resource, Rows } from '../../components/admin/ui.jsx'
@@ -16,6 +16,7 @@ import PortalNavButton from '../../components/common/PortalNavButton.jsx'
 import LessonDoubts from '../../components/common/LessonDoubts.jsx'
 import { classTypeLabel, pretty, recordsFor } from '../../components/admin/options.js'
 import { useCatalog, useList, useResource } from '../../hooks/useResource.js'
+import { useTeacherNotifications } from '../../hooks/useTeacherNotifications.js'
 import { request } from '../../services/api.js'
 import BatchList, { RoomBadges } from './BatchList.jsx'
 import { groupSchedule } from '../../components/batches/weeklySchedule.js'
@@ -34,6 +35,7 @@ import ResetStudentPassword from './ResetStudentPassword.jsx'
 import PromoteStudents from './PromoteStudents.jsx'
 import ClassFees from './ClassFees.jsx'
 import ClassFeedback from './ClassFeedback.jsx'
+import StudentProgress from './StudentProgress.jsx'
 import SubjectSettings from './SubjectSettings.jsx'
 import TeacherProfile, { EditTeacherProfile } from './TeacherProfile.jsx'
 import { ChangePasswordForm } from '../auth/ChangePassword.jsx'
@@ -64,6 +66,7 @@ const moreItems = [
   { view: 'fees', label: 'Fees', Icon: IndianRupee, tone: 'green' },
   { view: 'student-doubts', label: 'Student Doubts', Icon: MessageCircle, tone: 'green' },
   { view: 'feedback', label: 'Feedback', Icon: MessageSquareText, tone: 'pink' },
+  { view: 'student-progress', label: 'Student Progress', Icon: Target, tone: 'orange' },
   { view: 'homework', label: 'Homework', Icon: ClipboardPenLine, tone: 'purple' },
   { view: 'class-tests', label: 'Class Tests', Icon: ClipboardList, tone: 'blue' },
   { view: 'learning', label: 'Learning content', Icon: BookOpen, tone: 'green' },
@@ -81,7 +84,7 @@ const dashboardDataViews = new Set(['home', 'classes', 'active-batches', 'upcomi
 const batchViews = new Set(['class-details', 'edit-class', 'room-settings'])
 const batchListViews = new Set(['classes', 'active-batches', 'upcoming-classes'])
 const classViews = new Set(['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'grades', 'create'])
-const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'fees', 'promotions', 'reset-password', 'profile', 'edit-profile', 'change-password', ...metrics.map(({ view }) => view)])
+const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'student-progress', 'fees', 'promotions', 'reset-password', 'profile', 'edit-profile', 'change-password', ...metrics.map(({ view }) => view)])
 
 function restoredClassParams(key) {
   try {
@@ -412,6 +415,7 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   if (view === 'promotions') return <PromoteStudents path={path} onCreate={() => onView('create')} />
   if (view === 'fees') return <ClassFees path={path} onChanged={dashboard.retry} />
   if (view === 'feedback') return <ClassFeedback path={path} />
+  if (view === 'student-progress') return <StudentProgress path={path} />
 
   if (view === 'lesson-plans' || view === 'add-lesson-plan') {
     return <LessonPlansMenu path={path} onChanged={dashboard.retry} onBack={() => onView('more')} backLabel="Back to More"
@@ -517,6 +521,7 @@ function TeacherMenuTile({ label, Icon, tone, onClick }) {
 
 function TeacherMore({ organization, onView }) {
   useResource(organization ? `/organization/workspaces/${organization._id}/study-feedback/classes` : null)
+  useResource(organization ? `/organization/workspaces/${organization._id}/student-progress/classes` : null)
   useCatalog(organization ? `/organization/workspaces/${organization._id}/homework/classes?kind=homework` : null)
 
   return <nav aria-labelledby="more-title" className="grid grid-cols-2 gap-3 pt-2">
@@ -678,6 +683,8 @@ export default function OrganizationDashboard() {
   const [studentActions, setStudentActions] = useState(null)
   const organization = workspaces.data?.find(({ _id }) => _id === selected) ?? workspaces.data?.[0]
   const loginOrganizationId = useSelector((state) => state.auth.organizationId)
+  const csrfToken = useSelector((state) => state.auth.csrfToken)
+  const notifications = useTeacherNotifications(loginOrganizationId, csrfToken)
   const doubtsWorkspaceId = view === 'more' ? organization?._id : null
   useEffect(() => {
     if (!doubtsWorkspaceId) return
@@ -726,12 +733,16 @@ export default function OrganizationDashboard() {
   const editClassView = view === 'edit-class'
   const classDetailsView = view === 'class-details'
   const roomSettingsView = view === 'room-settings'
-  const hideFooter = view === 'profile' || view === 'edit-profile' || view === 'change-password' || view === 'add-student' || view === 'student-profile' || view === 'student-doubts' || view === 'feedback' || view === 'fees' || view === 'promotions' || view === 'reset-password' || homeworkViews.includes(view) || classTypesView || createClassView || editClassView || classDetailsView || roomSettingsView
+  const hideFooter = ['profile', 'edit-profile', 'change-password', 'add-student', 'student-profile', 'student-doubts',
+    'feedback', 'student-progress', 'fees', 'promotions', 'reset-password', 'notifications'].includes(view)
+    || homeworkViews.includes(view) || classTypesView || createClassView || editClassView || classDetailsView || roomSettingsView
   const classRoster = view === 'students' && Boolean(searchParams.get('studentBatch'))
   const studentPageTitles = { students: classRoster ? 'Enrolled students' : 'Students', 'pending-fees': 'Pending Fees', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
   const feeRoster = view === 'fees' && Boolean(searchParams.get('feeClass'))
-  const reportBackView = feeRoster ? 'fees' : view === 'change-password' || view === 'edit-profile' ? 'profile' : ['student-doubts', 'feedback', 'fees', 'promotions', 'reset-password'].includes(view) ? 'more' : 'home'
-  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', fees: 'Fees', promotions: 'Promote Students', 'reset-password': 'Reset Password', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
+  const progressClass = view === 'student-progress' && searchParams.get('progressClass')
+  const progressStudent = progressClass && searchParams.get('progressStudent')
+  const reportBackView = feeRoster ? 'fees' : view === 'change-password' || view === 'edit-profile' ? 'profile' : ['student-doubts', 'feedback', 'student-progress', 'fees', 'promotions', 'reset-password'].includes(view) ? 'more' : 'home'
+  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', 'student-progress': progressStudent ? 'Weak Areas' : progressClass ? 'Students' : 'Student Progress', fees: 'Fees', promotions: 'Promote Students', 'reset-password': 'Reset Password', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
   const backView = editClassView || roomSettingsView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView || roomSettingsView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 
@@ -757,6 +768,8 @@ export default function OrganizationDashboard() {
     setViewOverride(next === routeView ? null : next)
     const nextParams = new URLSearchParams(searchParams)
     nextParams.delete('feeClass')
+    nextParams.delete('progressClass')
+    nextParams.delete('progressStudent')
     if (routeView !== 'home') {
       nextParams.set('view', routeView)
       if (organization?._id) nextParams.set('workspace', organization._id)
@@ -784,6 +797,22 @@ export default function OrganizationDashboard() {
     window.scrollTo(0, 0)
   }
 
+  function backFromReport() {
+    if (!progressClass) {
+      showView(reportBackView)
+      return
+    }
+    if (location.state?.fromProgressList) {
+      navigate(-1)
+      window.scrollTo(0, 0)
+      return
+    }
+    const next = new URLSearchParams(searchParams)
+    next.delete(progressStudent ? 'progressStudent' : 'progressClass')
+    setSearchParams(next, { replace: true })
+    window.scrollTo(0, 0)
+  }
+
   return <div className={`org-app${view === 'home' ? ' org-home' : classesView || view === studentListView ? ' org-list-page' : ''}`} data-theme={darkMode ? 'dark' : 'light'}>
     {[...homeworkViews, 'lesson-plans', 'add-lesson-plan', 'learning'].includes(view) ? null : classesView ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => showView('home')} className="org-icon-button org-back-button" aria-label="Back to home">
@@ -794,8 +823,8 @@ export default function OrganizationDashboard() {
       </h1>
       {organization && <ClassCreateMenu onNavigate={showView} />}
     </header> : reportTitle ? <header className="org-top-bar org-page-bar">
-      <button type="button" onClick={() => showView(reportBackView)} className="org-icon-button org-back-button"
-        aria-label={feeRoster ? 'Back to fee classes' : reportBackView === 'profile' ? 'Back to profile' : reportBackView === 'more' ? 'Back to More' : 'Back to home'}>
+      <button type="button" onClick={backFromReport} className="org-icon-button org-back-button"
+        aria-label={progressStudent ? 'Back to students' : progressClass ? 'Back to classes' : feeRoster ? 'Back to fee classes' : reportBackView === 'profile' ? 'Back to profile' : reportBackView === 'more' ? 'Back to More' : 'Back to home'}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <h1 id={view === 'profile' ? 'teacher-profile-title' : `${view}-title`} className="text-base font-bold min-[390px]:text-lg">{reportTitle}</h1>
@@ -833,7 +862,15 @@ export default function OrganizationDashboard() {
         <Moon className="student-theme-moon" size={21} fill="currentColor" aria-hidden="true" />
         <Sun className="student-theme-sun" size={22} fill="currentColor" aria-hidden="true" />
       </button>
-      <button type="button" onClick={() => showView('notifications')} aria-label="Notifications" className="org-icon-button"><Bell size={22} aria-hidden="true" /></button>
+      <button type="button" onClick={() => showView('notifications')}
+        aria-label={notifications.unread ? `Notifications, ${notifications.unread} unread` : 'Notifications'}
+        className="org-icon-button relative">
+        <Bell size={22} aria-hidden="true" />
+        {notifications.unread > 0 && <span aria-hidden="true"
+          className="absolute top-0 right-0 rounded-full bg-red-700 px-1.5 text-xs font-bold text-white">
+          {notifications.unread > 99 ? '99+' : notifications.unread}
+        </span>}
+      </button>
       <button type="button" aria-label="Open profile" className="org-icon-button" onClick={() => showView('profile')}>
         <span className="org-profile-avatar grid size-8.5 place-items-center rounded-full text-xs font-bold" aria-hidden="true">
           {initials || <CircleUserRound size={21} />}
@@ -853,7 +890,8 @@ export default function OrganizationDashboard() {
           }} /> : <p className="text-sm text-secondary">No active organization is assigned to this account.</p>}
       </Resource> : view === 'change-password' ? <Panel>
         <ChangePasswordForm onSaved={() => showView('profile')} />
-      </Panel> : view === 'notifications' ? <section aria-labelledby="notifications-title" className="pt-2"><EmptyNotifications /></section>
+      </Panel> : view === 'notifications' && notifications.pushEndpoint ? <NotificationInbox
+        notifications={notifications} onOpen={showView} heading="notifications-title" pushEndpoint={notifications.pushEndpoint} />
         : <Resource resource={workspaces}>
         {workspaces.data?.length > 1 && <div className="mb-3">
           <Field id="workspace" label="Organization" options={recordsFor(workspaces.data)} value={organization._id}

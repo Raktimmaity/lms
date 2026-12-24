@@ -9,7 +9,7 @@ const api = axios.create({
 
 const reads = new Map()
 const pendingReads = new Map()
-const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|class-options|grades|students|doubts|study-feedback(?:\/classes)?|homework(?:\/(?:classes|[a-f\d]{24}\/submissions))?|batches\/(?:access-options|[a-f\d]{24}(?:\/(?:lesson-plans|invitation|study-feedback))?)))?)(?:\?|$)/i
+const sharedReadPath = /^\/(?:super-admin\/dashboard|batches(?:\/[a-f\d]{24}|\/access-options)?|organization\/workspaces(?:\/[^/]+\/(?:dashboard|class-types|class-options|grades|students|doubts|study-feedback(?:\/classes)?|student-progress(?:\/(?:classes|[a-f\d]{24}))?|homework(?:\/(?:classes|[a-f\d]{24}\/submissions))?|batches\/(?:access-options|[a-f\d]{24}(?:\/(?:lesson-plans|invitation|study-feedback))?)))?)(?:\?|$)/i
 const maxReads = 128
 const dailyWordPath = '/student/word-of-the-day'
 const fileReads = new Map()
@@ -184,7 +184,7 @@ export function signIn(values) {
 
 export async function signOut() {
   let pushEndpoint
-  if (store.getState().auth.user?.role === 'STUDENT' && navigator.serviceWorker) {
+  if (['STUDENT', 'TEACHER'].includes(store.getState().auth.user?.role) && navigator.serviceWorker) {
     try {
       const registration = await navigator.serviceWorker.getRegistration()
       const subscription = await registration?.pushManager?.getSubscription()

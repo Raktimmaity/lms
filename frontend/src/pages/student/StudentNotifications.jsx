@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, MessageCircle, MessageSquareText, Trophy } from 'lucide-react'
+import { Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, IndianRupee, MessageCircle, MessageSquareText, Trophy } from 'lucide-react'
 import { Action, Pagination, Resource } from '../../components/admin/ui.jsx'
 import EmptyNotifications from '../../components/common/EmptyNotifications.jsx'
 import BrowserPushControls from './BrowserPushControls.jsx'
@@ -14,6 +14,9 @@ const activityStyles = {
   classes: [CalendarDays, 'bg-blue-700'],
   homework: [ClipboardPenLine, 'bg-violet-700'],
   learn: [BookOpen, 'bg-teal-700'],
+  fees: [IndianRupee, 'bg-emerald-700'],
+  'pending-fees': [IndianRupee, 'bg-emerald-700'],
+  'student-doubts': [MessageCircle, 'bg-violet-700'],
   'ask-doubt': [MessageCircle, 'bg-violet-700'],
   'study-feedback': [MessageSquareText, 'bg-emerald-700'],
   scores: [Trophy, 'bg-amber-700'],
@@ -34,30 +37,27 @@ function NotificationRow({ item, now, onClick }) {
   const [Icon, color] = activityStyles[item.view] ?? [Bell, 'bg-blue-700']
   return <li>
     <button type="button" onClick={onClick}
-      className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-primary sm:px-3 ${item.readAt ? '' : 'bg-blue-50'}`}>
-      <span className={`grid size-11 place-items-center rounded-full text-white sm:size-12 ${color}`}>
-        <Icon size={20} aria-hidden="true" />
+      className={`grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-primary-light/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${item.readAt ? '' : 'bg-primary-light/35'}`}>
+      <span className={`grid size-8 place-items-center rounded-lg text-white ${color}`}>
+        <Icon size={16} aria-hidden="true" />
       </span>
       <span className="min-w-0">
         <span className="block text-sm leading-snug font-semibold wrap-anywhere">{item.title}</span>
-        {item.detail && <span className="mt-0.5 block text-sm leading-snug text-secondary wrap-anywhere">{item.detail}</span>}
+        {item.detail && <span className="block text-xs leading-snug text-secondary wrap-anywhere">{item.detail}</span>}
         <time dateTime={item.createdAt} title={date.format(new Date(item.createdAt))}
-          className={`mt-1 block text-xs ${item.readAt ? 'text-secondary' : 'font-bold text-primary-dark'}`}>
+          className={`mt-0.5 block text-xs ${item.readAt ? 'text-secondary' : 'font-medium text-primary-dark'}`}>
           {notificationTime(item.createdAt, now)}
         </time>
       </span>
       <span className="flex items-center gap-1.5">
         {!item.readAt && <span className="size-2 rounded-full bg-blue-700" role="img" aria-label="Unread" />}
-        <span className="grid size-7 place-items-center rounded-full bg-background text-secondary">
-          <ChevronRight size={17} aria-hidden="true" />
-        </span>
+        <ChevronRight size={15} className="text-secondary" aria-hidden="true" />
       </span>
     </button>
   </li>
 }
 
-export default function StudentNotifications({ onOpen }) {
-  const notifications = useStudentNotifications()
+export function NotificationInbox({ notifications, onOpen, pushEndpoint, heading = 'student-notifications-title' }) {
   const [marking, setMarking] = useState(false)
   const [now, setNow] = useState(Date.now)
   const today = new Date(now).toDateString()
@@ -77,17 +77,18 @@ export default function StudentNotifications({ onOpen }) {
     setMarking(false)
   }
 
-  return <section aria-labelledby="student-notifications-title" className="space-y-3 pt-2">
-    <BrowserPushControls />
+  return <section aria-labelledby={heading} className="mx-auto w-full max-w-lg space-y-2.5 pt-2">
+    <BrowserPushControls key={pushEndpoint} endpoint={pushEndpoint} />
     {notifications.unread > 0 && <div className="flex justify-end">
-      <Action quiet disabled={marking} onClick={markAll}>{marking ? 'Marking as read…' : 'Mark all as read'}</Action>
+      <Action quiet className="min-h-10 rounded-lg px-2 text-xs font-semibold text-primary-dark hover:bg-primary-light disabled:opacity-50"
+        disabled={marking} onClick={markAll}>{marking ? 'Marking as read…' : 'Mark all as read'}</Action>
     </div>}
     <Resource resource={notifications}>
-      {notifications.data?.items.length ? <div className="divide-y divide-border rounded-2xl border border-border bg-white shadow-sm">
+      {notifications.data?.items.length ? <div className="space-y-3">
         {Object.entries(groups).filter(([, items]) => items.length).map(([label, items]) => <section key={label}
-          aria-label={label} className="px-1.5 py-2.5 sm:px-2">
-          <h2 className="px-2.5 pb-1 text-base font-bold sm:px-3">{label}</h2>
-          <ul className="space-y-0.5">
+          aria-label={label}>
+          <h2 className="mb-1 px-1 text-xs font-semibold text-secondary">{label}</h2>
+          <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
             {items.map((item) => <NotificationRow key={item._id} item={item} now={now} onClick={() => {
               if (!item.readAt) void notifications.markRead(item._id)
               onOpen(item.view)
@@ -98,4 +99,9 @@ export default function StudentNotifications({ onOpen }) {
       <Pagination list={notifications} />
     </Resource>
   </section>
+}
+
+export default function StudentNotifications({ onOpen }) {
+  const notifications = useStudentNotifications()
+  return <NotificationInbox notifications={notifications} onOpen={onOpen} />
 }

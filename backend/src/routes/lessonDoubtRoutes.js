@@ -7,7 +7,7 @@ import Student from '../models/Student.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { lockOrganization, lockWorkspace, transaction } from '../utils/management.js'
-import { recordStudentNotification } from '../utils/studentNotifications.js'
+import { recordStudentNotification, recordTeacherNotification } from '../utils/studentNotifications.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
 import { objectId, paginate, paging, parse } from '../utils/validation.js'
 
@@ -65,6 +65,10 @@ studentDoubtRoutes.post('/doubts', async (req, res) => {
       organizationId, studentId: student._id, teacherId: batch.teacherId ?? plan.createdBy, lessonPlanId: plan._id,
       studentName: student.name, className: batch.name, lessonTitle: plan.title, topic: plan.topic, lessonDate: plan.date, question,
     }], { session })
+    await recordTeacherNotification({
+      organizationId, teacherId: created.teacherId, title: 'New student doubt',
+      detail: `${student.name} · ${plan.title}`, view: 'student-doubts',
+    }, session)
     return created
   })
   res.status(201).json(new ApiResponse('Doubt sent', { _id: doubt._id }))

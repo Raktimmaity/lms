@@ -15,6 +15,7 @@ import { lockWorkspace, transaction } from '../utils/management.js'
 import { billingMonth, enrollmentFees, isEnrollmentMonth, toPaise } from '../utils/feeCalendar.js'
 import { accountUsername, decryptPhone, phoneHash, protectMobile, protectUsername } from '../utils/phoneProtection.js'
 import { recordStudentNotification } from '../utils/studentNotifications.js'
+import { studentWeakAreas } from '../utils/weakAreas.js'
 import { batchAccessFields, batchCategoryFilter, classStudents } from '../utils/batchAccess.js'
 import { literalSearch, mobile, name, objectId, paginate, paging, parse } from '../utils/validation.js'
 
@@ -458,11 +459,11 @@ router.post('/promotions', async (req, res) => {
   res.json(new ApiResponse('Class enrollment updated', { count }))
 })
 
-async function academicFeedbackRoster(organizationId, className, session = null, fields = '_id') {
+async function academicClassRoster(organizationId, className, session = null, fields = '_id', studentId) {
   const roomIds = await Batch.distinct('_id', { ...activeRegularBatches(organizationId), className }).session(session)
   if (!roomIds.length) throw new ApiError(404, 'Choose a class with an active regular room.')
   const studentIds = await Enrollment.distinct('studentId', {
-    organizationId, batchId: { $in: roomIds }, billingEndedBefore: null,
+    organizationId, batchId: { $in: roomIds }, billingEndedBefore: null, ...(studentId && { studentId }),
   }).session(session)
   return Student.find({ organizationId, _id: { $in: studentIds }, status: 'ACTIVE', userId: { $ne: null } })
     .select(fields).sort({ name: 1, _id: 1 }).session(session).lean()
@@ -501,7 +502,7 @@ async function saveStudyFeedback(organizationId, entries, session) {
   return { items: saved, notified: notified.length }
 }
 
-router.get(['/study-feedback/classes', '/fees/classes'], async (req, res) => {
+router.get(['/study-feedback/classes', '/fees/classes', '/student-progress/classes'], async (req, res) => {
   const classes = await Batch.distinct('className', {
     ...activeRegularBatches(req.organizationId), className: { $type: 'string', $ne: '' },
   })
@@ -509,9 +510,24 @@ router.get(['/study-feedback/classes', '/fees/classes'], async (req, res) => {
   res.json(new ApiResponse('Regular classes retrieved', classes))
 })
 
+router.get('/student-progress', async (req, res) => {
+  const { className } = parse(feedbackClassQuery, req.query)
+  const students = await academicClassRoster(req.organizationId, className, null, 'name')
+  res.json(new ApiResponse('Class roster retrieved', { className, students }))
+})
+
+router.get('/student-progress/:studentId', async (req, res) => {
+  const { className } = parse(feedbackClassQuery, req.query)
+  const studentId = parse(objectId, req.params.studentId)
+  const [student] = await academicClassRoster(req.organizationId, className, null, 'name', studentId)
+  if (!student) throw new ApiError(404, 'This student is not enrolled in the selected class.')
+  const areas = await studentWeakAreas(req.organizationId, student._id)
+  res.json(new ApiResponse('Student progress retrieved', { student, ...areas }))
+})
+
 router.get('/study-feedback', async (req, res) => {
   const { className } = parse(feedbackClassQuery, req.query)
-  const students = await academicFeedbackRoster(req.organizationId, className, null, 'name studyFeedback')
+  const students = await academicClassRoster(req.organizationId, className, null, 'name studyFeedback')
   res.json(new ApiResponse('Class feedback retrieved', { className, students }))
 })
 
@@ -528,7 +544,7 @@ router.patch('/study-feedback', async (req, res) => {
   const { entries } = parse(classFeedbackSchema, req.body)
   const result = await transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
-    const students = await academicFeedbackRoster(organizationId, className, session)
+    const students = await academicClassRoster(organizationId, className, session)
     return saveRosterFeedback(organizationId, students, entries, session)
   })
   res.json(new ApiResponse('Class feedback saved', result))

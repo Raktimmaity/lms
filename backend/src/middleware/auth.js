@@ -97,8 +97,8 @@ export function sessionTools(env) {
         const organization = record.organizationId && await Organization.findOne({
           _id: record.organizationId, status: 'ACTIVE',
         }).select(user.role === 'TEACHER'
-          ? 'organizationCode teacherAccountId hiddenBuiltInClassTypes builtInLabels'
-          : 'organizationCode teacherAccountId')
+          ? 'name organizationCode teacherAccountId hiddenBuiltInClassTypes builtInLabels'
+          : 'name organizationCode teacherAccountId')
         if (!(await canSignInToOrganization(user, organization))) {
           throw unavailable('Your organization session is unavailable. Sign in again using its login link.')
         }

@@ -5,7 +5,7 @@ import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import { classStudentIds } from './studentWorkspace.js'
 import { webPushConfig } from './webPushConfig.js'
 
-export async function recordStudentNotification({ organizationId, batchId, studentId, studentIds, ...notification }, session) {
+export async function recordStudentNotification({ organizationId, batchId, studentId, studentIds, reminderKey, ...notification }, session) {
   let recipients
   if (studentIds) recipients = studentIds
   else if (studentId) recipients = [studentId]
@@ -16,15 +16,43 @@ export async function recordStudentNotification({ organizationId, batchId, stude
       organizationId, batchId: { $in: classes }, billingEndedBefore: null,
     }).session(session)
   }
-  if (recipients.length) {
-    const pushRecipients = webPushConfig() ? await StudentPushSubscription.distinct('studentId', {
-      organizationId, studentId: { $in: recipients },
+  return recordNotifications({ organizationId, ...(batchId && { batchId }), reminderKey, ...notification }, 'studentId', recipients, session)
+}
+
+export function recordTeacherNotification({ teacherId, reminderKey, ...notification }, session) {
+  return recordNotifications({
+    ...notification,
+    ...(reminderKey && { reminderKey: `${reminderKey}/${teacherId}` }),
+  }, 'teacherId', [teacherId], session)
+}
+
+async function recordNotifications({ organizationId, reminderKey, ...notification }, recipientField, recipients, session) {
+  if (reminderKey && recipients.length) {
+    const notified = new Set((await StudentNotification.distinct(recipientField, {
+      organizationId, reminderKey,
+    }).session(session ?? null)).map(String))
+    recipients = recipients.filter((recipient) => !notified.has(String(recipient)))
+  }
+  if (recipients.length && (!notification.reminderEndsAt || notification.reminderEndsAt > new Date())) {
+    const pushRecipients = webPushConfig() ? await StudentPushSubscription.distinct(recipientField, {
+      organizationId, [recipientField]: { $in: recipients },
     }).session(session) : []
     const subscribed = new Set(pushRecipients.map(String))
     const pushNextAt = new Date()
-    await StudentNotification.insertMany(recipients.map((recipient) => ({
-      ...notification, organizationId, studentId: recipient, ...(batchId && { batchId }),
+    const documents = recipients.map((recipient) => ({
+      ...notification, organizationId, [recipientField]: recipient,
       ...(subscribed.has(String(recipient)) && { pushNextAt }),
-    })), { session, ordered: true })
+    }))
+    if (!reminderKey) {
+      await StudentNotification.insertMany(documents, { session, ordered: true })
+      return
+    }
+    await StudentNotification.bulkWrite(documents.map((document) => ({
+      updateOne: {
+        filter: { organizationId, [recipientField]: document[recipientField], reminderKey },
+        update: { $setOnInsert: { ...document, reminderKey, createdAt: pushNextAt, updatedAt: pushNextAt } },
+        upsert: true, timestamps: false,
+      },
+    })), { session, ordered: false })
   }
 }

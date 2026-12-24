@@ -38,5 +38,7 @@ schema.index({ organizationId: 1, createdAt: -1 })
 schema.index({ organizationId: 1, batchId: 1, createdAt: -1 })
 
 schema.index({ organizationId: 1, testBatchIds: 1 })
+schema.index({ deletedAt: 1, type: 1, startsAt: 1 })
+schema.index({ deletedAt: 1, dueDate: 1 })
 
 export default mongoose.model('Homework', schema)

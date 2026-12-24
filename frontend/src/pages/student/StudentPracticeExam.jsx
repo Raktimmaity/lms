@@ -154,10 +154,12 @@ function ExamResult({ result, questions, backTo, backLabel, showReview, onRetry 
       <CheckCircle2 size={36} className="mx-auto text-emerald-700" aria-hidden="true" />
       <div>
         <h2 ref={heading} tabIndex={-1} className="text-xl font-bold">
-          {result.autoSubmitted ? 'Auto submitted' : 'Exam submitted'}
+          {result.absent ? 'Absent' : result.autoSubmitted ? 'Auto submitted' : 'Exam submitted'}
         </h2>
         <p className="mt-2 text-sm font-semibold text-slate-600">{result.pendingGrading ? 'Score so far' : 'Your score'}</p>
         <p className="mt-1 text-4xl font-bold tabular-nums text-blue-900">{result.score} / {result.total}</p>
+        {result.absent && <p className="mt-1 text-sm text-slate-600">You did not start this test.</p>}
+        {result.answersNotReceived && <p className="mt-1 text-sm text-slate-600">The server did not receive an answer submission before the deadline.</p>}
         {result.pendingGrading > 0 && <p className="mt-1 text-sm text-slate-600">Written answers are awaiting marks.</p>}
       </div>
       <dl className="mx-auto grid max-w-md grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm">
@@ -238,31 +240,52 @@ function ClassTestStart({ headerSlot, exam, endpoint, backTo, backLabel, onReloa
   const [paper, setPaper] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const opening = useRef(null)
   const blocked = exam.started && !attempt
+  useEffect(() => {
+    function freezeOpening() {
+      if (!opening.current) return
+      opening.current.pending = true
+      saveClassTestDraft(storageKey, opening.current)
+    }
+    function onVisibility() {
+      if (document.hidden) freezeOpening()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', freezeOpening)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', freezeOpening)
+    }
+  }, [storageKey])
 
   async function start() {
-    if (busy || blocked) return
+    if (opening.current || blocked) return
     setBusy(true)
     setError('')
     try {
-      const session = attempt ?? {
+      const session = attempt ? { ...attempt } : {
         key: Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, '0')).join(''),
-        answers: {}, expiresAt: Date.now() + 360 * 60_000,
+        answers: {}, expiresAt: exam.endsAt + 5000,
       }
-      setAttempt(session)
-      try { sessionStorage.setItem(storageKey, JSON.stringify(session)) } catch { /* In-memory attempt only. */ }
+      opening.current = session
+      setAttempt({ ...session })
+      saveClassTestDraft(storageKey, session)
       const data = await request(endpoint + '/start', { method: 'post', data: { attemptKey: session.key } })
+      setAttempt({ ...session })
       setPaper(data)
       window.scrollTo(0, 0)
     } catch (reason) {
+      if (opening.current) setAttempt({ ...opening.current })
       setError(reason.message)
     } finally {
+      opening.current = null
       setBusy(false)
     }
   }
 
   if (paper) return <ExamAttempt headerSlot={headerSlot} exam={paper} endpoint={endpoint} backTo={backTo} backLabel={backLabel}
-    isHomework isClassTest onReload={onReload} storageKey={storageKey} savedAnswers={attempt.answers} savedVisits={attempt.visited} />
+    isHomework isClassTest onReload={onReload} storageKey={storageKey} draft={attempt} />
   const startsAt = exam.endsAt - exam.durationMinutes * 60_000
   return <section className="test-start mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4">
     <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-6 md:pt-4">
@@ -292,7 +315,7 @@ function ClassTestStart({ headerSlot, exam, endpoint, backTo, backLabel, onReloa
           <div>
             <strong>One attempt only</strong>
             <p className="mt-0.5">{blocked ? 'You already started this test. Continue in the original tab.'
-              : 'Starting late won’t extend the end time. You can’t change your answers after submitting.'}</p>
+              : 'Switching tabs, minimizing the window, closing the tab, or running out of time submits your saved answers. Starting late won’t extend the test.'}</p>
           </div>
         </div>
       </div>
@@ -306,32 +329,47 @@ function ClassTestStart({ headerSlot, exam, endpoint, backTo, backLabel, onReloa
           <ArrowLeft size={16} className="hidden sm:block" aria-hidden="true" /> {backLabel}
         </Link>
         {!blocked && <PrimaryButton loading={busy} loadingLabel="Opening…" onClick={start}>
-          {exam.started ? 'Continue attempt' : 'Start test'} <ArrowRight size={18} className="hidden sm:block" aria-hidden="true" />
+          {exam.started ? attempt?.pending ? 'Retry submission' : 'Continue attempt' : 'Start test'} <ArrowRight size={18} className="hidden sm:block" aria-hidden="true" />
         </PrimaryButton>}
       </div>
     </footer>
   </section>
 }
 
-function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework, isClassTest, onReload, storageKey, savedAnswers, savedVisits }) {
+function saveClassTestDraft(key, draft) {
+  try {
+    if (draft) sessionStorage.setItem(key, JSON.stringify(draft))
+    else sessionStorage.removeItem(key)
+  } catch { /* Keep the in-memory attempt usable when device storage is unavailable. */ }
+}
+
+function answeredQuestions(answers) {
+  return Object.fromEntries(Object.entries(answers).filter(([, answer]) => {
+    if (Array.isArray(answer)) return answer.length > 0
+    return typeof answer !== 'string' || answer.trim()
+  }))
+}
+
+function deadlinePassed(deadline) {
+  return deadline !== null && Date.now() >= deadline
+}
+
+function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework, isClassTest, onReload, storageKey, draft }) {
   const [current, setCurrent] = useState(0)
-  const [visited, setVisited] = useState(() => ({ ...savedVisits, 0: true }))
-  const [answers, setAnswers] = useState(savedAnswers ?? {})
+  const [visited, setVisited] = useState(() => ({ ...draft?.visited, 0: true }))
+  const [answers, setAnswers] = useState(draft?.answers ?? {})
+  const latestAnswers = useRef(answers)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(exam.result ?? null)
   useEffect(() => {
-    if (!storageKey) return
-    try {
-      if (result) sessionStorage.removeItem(storageKey)
-      else sessionStorage.setItem(storageKey, JSON.stringify({ key: exam.revision, answers, visited, expiresAt: exam.endsAt }))
-    } catch { /* Keep the active attempt usable if storage is unavailable. */ }
-  }, [storageKey, result, exam.revision, exam.endsAt, answers, visited])
-  const [autoSubmitting, setAutoSubmitting] = useState(false)
+    if (storageKey && result) saveClassTestDraft(storageKey, null)
+  }, [storageKey, result])
+  const [autoSubmitting, setAutoSubmitting] = useState(Boolean(draft?.pending))
   const [deadline] = useState(() => exam.endsAt ? Date.now() + exam.endsAt - exam.serverNow : null)
   const [seconds, setSeconds] = useState(() => deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null)
   const inFlight = useRef(false)
-  const automaticAttempt = useRef(null)
+  const automaticAttempt = useRef(draft?.pending ? answeredQuestions(draft.answers ?? {}) : null)
   const questionHeading = useRef(null)
   const previousQuestion = useRef(current)
   useLayoutEffect(() => {
@@ -378,32 +416,43 @@ function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework
   const layout = sectionLayout(exam.questions)
   const entry = layout[current]
   const question = exam.questions[current]
-  const validAnswers = Object.fromEntries(Object.entries(answers).filter(([, answer]) => {
-    if (Array.isArray(answer)) return answer.length > 0
-    return typeof answer !== 'string' || answer.trim()
-  }))
+  const validAnswers = answeredQuestions(answers)
   const answered = Object.keys(validAnswers).length
   const total = exam.questions.length
   const remaining = total - answered
   const unanswered = `${remaining} unanswered ${remaining === 1 ? 'question' : 'questions'}`
 
   function goToQuestion(index) {
-    if (isClassTest) setVisited(prev => prev[index] ? prev : { ...prev, [index]: true })
+    if (isClassTest && !visited[index]) {
+      const nextVisits = { ...visited, [index]: true }
+      setVisited(nextVisits)
+      saveDraft(nextVisits)
+    }
     setCurrent(index)
     if (!isClassTest) questionHeading.current?.focus()
   }
 
+  function saveDraft(visits = visited) {
+    if (storageKey) saveClassTestDraft(storageKey, {
+      key: exam.revision, answers: latestAnswers.current, visited: visits,
+      expiresAt: exam.endsAt + 5000, pending: Boolean(automaticAttempt.current),
+    })
+  }
+
   function chooseAnswer(answer) {
-    setAnswers((currentAnswers) => ({ ...currentAnswers, [question._id]: answer }))
+    if (automaticAttempt.current || inFlight.current || deadlinePassed(deadline)) return
+    latestAnswers.current = { ...latestAnswers.current, [question._id]: answer }
+    saveDraft()
+    setAnswers(latestAnswers.current)
   }
 
   async function submit(automatic = false) {
-    if (inFlight.current || result) return
-    submitDialog.current?.close()
-    const expired = deadline !== null && Date.now() >= deadline
+    if (result) return
+    const expired = deadlinePassed(deadline)
     const autoSubmitted = isHomework && (automatic || expired || Boolean(automaticAttempt.current))
     if (autoSubmitted) {
-      automaticAttempt.current ??= validAnswers
+      automaticAttempt.current ??= answeredQuestions(latestAnswers.current)
+      saveDraft()
       setAutoSubmitting(true)
     } else if (!usesSubmitDialog && !automatic) {
       const confirmation = remaining === 0 ? `Submit your ${assessment}?`
@@ -411,18 +460,22 @@ function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework
       if (!window.confirm(confirmation)) return
     }
 
+    if (inFlight.current) return
+    submitDialog.current?.close()
+    const data = {
+      answers: automaticAttempt.current ?? answeredQuestions(latestAnswers.current),
+      revision: exam.revision,
+      ...(isHomework && { autoSubmitted }),
+    }
+    const keepalive = (isClassTest || autoSubmitted) && new Blob([JSON.stringify(data)]).size < 60 * 1024
     inFlight.current = true
     setSubmitting(true)
     setError(null)
     try {
       setResult(await request(endpoint, {
         method: 'post',
-        ...(autoSubmitted && !deadline && { adapter: 'fetch', fetchOptions: { keepalive: true } }),
-        data: {
-          answers: automaticAttempt.current ?? validAnswers,
-          revision: exam.revision,
-          ...(isHomework && { autoSubmitted }),
-        },
+        ...(keepalive && { adapter: 'fetch', fetchOptions: { keepalive: true } }),
+        data,
       }))
       window.scrollTo(0, 0)
     } catch (reason) {
@@ -436,13 +489,25 @@ function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework
   const onVisibilityChange = useEffectEvent(() => {
     if (document.hidden || automaticAttempt.current) void submit(true)
   })
-  useEffect(() => {
-    if (!isHomework || deadline || result) return
-    const handleVisibilityChange = () => onVisibilityChange()
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [isHomework, deadline, result])
   const submitTimed = useEffectEvent(() => { void submit(true) })
+  useEffect(() => {
+    if (!isHomework || result) return
+    const handleVisibilityChange = () => onVisibilityChange()
+    const onPageExit = () => submitTimed()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    if (isClassTest) {
+      window.addEventListener('pagehide', onPageExit)
+      window.addEventListener('popstate', onPageExit, true)
+      window.addEventListener('online', handleVisibilityChange)
+      handleVisibilityChange()
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('pagehide', onPageExit)
+      window.removeEventListener('popstate', onPageExit, true)
+      window.removeEventListener('online', handleVisibilityChange)
+    }
+  }, [isHomework, isClassTest, result])
   useEffect(() => {
     if (!deadline || result) return
     const timer = window.setInterval(() => {
@@ -584,7 +649,7 @@ function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework
               </button>
             })}
           </nav>
-          {isClassTest ? <span role="status" className="text-xs font-semibold text-violet-800 tabular-nums">{answered}/{total} answered</span> : <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-slate-600">
+          {isClassTest ? <span role="status" className="text-xs font-semibold text-violet-800 tabular-nums">{answered}/{total} answered · Saved on this device</span> : <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-slate-600">
             <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-3 rounded-sm border border-emerald-200 bg-emerald-100" /> Answered</span>
             <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-3 rounded-sm border border-slate-200 bg-slate-50" /> Unanswered</span>
           </div>}

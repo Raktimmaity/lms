@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { io } from 'socket.io-client'
+import { useNotificationUpdates } from '../../hooks/useNotificationUpdates.js'
 import { request } from '../../services/api.js'
 import { StudentNotificationContext } from './StudentNotificationContext.js'
 
@@ -63,44 +63,7 @@ export default function StudentNotificationLayout() {
     return () => controller.abort()
   }, [page, revision, csrfToken])
 
-  useEffect(() => {
-    const api = new URL(import.meta.env.VITE_API_URL?.trim() || '/api', window.location.href)
-    const socket = io(api.origin, {
-      path: `${api.pathname.replace(/\/$/, '')}/socket.io`,
-      transports: ['websocket', 'polling'],
-      tryAllTransports: true,
-      withCredentials: true,
-    })
-    let refreshTimer
-    function scheduleRefresh() {
-      clearTimeout(refreshTimer)
-      refreshTimer = setTimeout(retry, 120)
-    }
-    function refreshWhenVisible() {
-      if (document.visibilityState !== 'visible') return
-      if (!socket.active) socket.connect()
-      scheduleRefresh()
-    }
-    socket.on('notifications:ready', scheduleRefresh)
-    socket.on('notifications:changed', (isNew) => {
-      scheduleRefresh()
-      if (isNew && document.visibilityState === 'visible') toast('New notification', { id: 'student-notification', icon: '🔔' })
-    })
-    document.addEventListener('visibilitychange', refreshWhenVisible)
-    window.addEventListener('focus', refreshWhenVisible)
-    window.addEventListener('pageshow', refreshWhenVisible)
-    window.addEventListener('online', refreshWhenVisible)
-    const fallback = setInterval(refreshWhenVisible, 60_000)
-    return () => {
-      clearTimeout(refreshTimer)
-      clearInterval(fallback)
-      document.removeEventListener('visibilitychange', refreshWhenVisible)
-      window.removeEventListener('focus', refreshWhenVisible)
-      window.removeEventListener('pageshow', refreshWhenVisible)
-      window.removeEventListener('online', refreshWhenVisible)
-      socket.disconnect()
-    }
-  }, [csrfToken])
+  useNotificationUpdates(csrfToken, retry)
 
   async function markRead(id, view) {
     const all = !id && !view

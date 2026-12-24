@@ -1,3 +1,16 @@
+import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import PracticeProgress from '../models/PracticeProgress.js'
+
+export async function studentWeakAreas(organizationId, studentId) {
+  const scope = { organizationId, studentId }
+  const [submissions, progress] = await Promise.all([
+    HomeworkSubmission.find(scope).select('homeworkId gradePercent result.score result.total result.pendingGrading')
+      .populate({ path: 'homeworkId', match: { organizationId, deletedAt: null }, select: 'type title chapter topic' }).lean(),
+    PracticeProgress.find(scope).select('source scores').lean(),
+  ])
+  return summarizeAreas(submissions, progress)
+}
+
 const keyFor = ({ chapter, topic, title }) => JSON.stringify(
   [chapter, topic, !chapter && !topic ? title : ''].map(value => (value || '').trim().toLowerCase().replace(/\s+/g, ' ')),
 )

@@ -6,7 +6,8 @@ const schema = new mongoose.Schema({
   homeworkId: { type: mongoose.Schema.Types.ObjectId, required: true },
   studentId: { type: mongoose.Schema.Types.ObjectId, required: true },
   attemptKey: { type: String, required: true },
-  expiresAt: { type: Date, required: true, expires: 0 },
+  // Only legacy claims have an expiry. New claims retain attendance after the test ends.
+  expiresAt: { type: Date, expires: 0 },
 })
 
 schema.index({ organizationId: 1, homeworkId: 1, studentId: 1 }, { unique: true })

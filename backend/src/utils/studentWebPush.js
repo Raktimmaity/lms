@@ -3,6 +3,10 @@ import Organization from '../models/Organization.js'
 import Student from '../models/Student.js'
 import StudentNotification from '../models/StudentNotification.js'
 import StudentPushSubscription from '../models/StudentPushSubscription.js'
+import User from '../models/User.js'
+import { canSignInToOrganization } from '../middleware/auth.js'
+import { hasUnpaidFees } from './feeReminders.js'
+import { canSendReminder } from './studentReminders.js'
 import { studentWorkspace } from './studentWorkspace.js'
 import { isPushEndpoint, webPushConfig } from './webPushConfig.js'
 
@@ -10,32 +14,42 @@ const maxAge = 24 * 60 * 60 * 1000
 
 export function sendBrowserNotification({ endpoint, keys }, payload, options) {
   return sendNotification({ endpoint, keys }, JSON.stringify(payload), {
-    ...options, urgency: 'normal', timeout: 8000,
+    ...options, urgency: 'high', timeout: 8000,
   })
 }
 
 async function deliver(notification, vapidDetails) {
-  const { _id, organizationId, studentId, title, createdAt, readAt } = notification
-  const age = Date.now() - createdAt.getTime()
-  if (readAt || age >= maxAge) return false
-  const scope = { organizationId, studentId }
-  const [organization, student, subscriptions] = await Promise.all([
-    Organization.exists({ _id: organizationId, status: 'ACTIVE' }),
-    Student.findOne({ _id: studentId, organizationId, status: 'ACTIVE', userId: { $ne: null } }).select('userId').lean(),
+  const { _id, organizationId, studentId, teacherId, title, createdAt, readAt } = notification
+  const expiresAt = Math.min(createdAt.getTime() + maxAge, notification.reminderEndsAt?.getTime() ?? Infinity)
+  if (readAt || expiresAt <= Date.now()) return false
+  const scope = { organizationId, ...(teacherId ? { teacherId } : { studentId }) }
+  const [organization, recipient, subscriptions] = await Promise.all([
+    Organization.findOne({ _id: organizationId, status: 'ACTIVE' }).select('name teacherAccountId').lean(),
+    teacherId ? User.findOne({ _id: teacherId, role: 'TEACHER', status: 'ACTIVE' }).select('role status').lean()
+      : Student.findOne({ _id: studentId, organizationId, status: 'ACTIVE', userId: { $ne: null } }).select('userId').lean(),
     StudentPushSubscription.find({ ...scope, enabledAt: { $lte: createdAt } }).select('endpoint keys enabledAt').lean(),
   ])
-  if (!organization || !student || !subscriptions.length) return false
-  if (notification.batchId) {
-    const { classes } = await studentWorkspace(student.userId, null, organizationId)
-    if (!classes.some(({ _id }) => _id.equals(notification.batchId))) return false
+  if (!organization || !recipient || !subscriptions.length) return false
+  if (teacherId && !(await canSignInToOrganization(recipient, organization))) return false
+  if (notification.reminderKey?.startsWith('fees/')) {
+    if (!(await hasUnpaidFees(organizationId, studentId))) return false
+  } else if (!teacherId && (notification.batchId || notification.reminderKey)) {
+    const { classes } = await studentWorkspace(recipient.userId, null, organizationId)
+    if (notification.batchId && !classes.some(({ _id }) => _id.equals(notification.batchId))) return false
+    if (notification.reminderKey && !(await canSendReminder(notification, classes))) return false
   }
 
-  const payload = { id: String(_id), title }
+  const payload = {
+    id: String(_id), title, organizationId: String(organizationId), organizationName: organization.name,
+    ...(teacherId && { audience: 'teacher' }),
+    ...(notification.reminderKey && notification.detail && { detail: notification.detail.slice(0, 180) }),
+  }
   const results = await Promise.all(subscriptions.map(async ({ _id: subscriptionId, endpoint, keys, enabledAt }) => {
-    if (!isPushEndpoint(endpoint)) return false
+    const remaining = expiresAt - Date.now()
+    if (!isPushEndpoint(endpoint) || remaining <= 0) return false
     try {
       await sendBrowserNotification({ endpoint, keys }, payload, {
-        vapidDetails, TTL: Math.max(1, Math.ceil((maxAge - age) / 1000)),
+        vapidDetails, TTL: Math.max(1, Math.ceil(remaining / 1000)),
         topic: String(_id),
       })
       return false

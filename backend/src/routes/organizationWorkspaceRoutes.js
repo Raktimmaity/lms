@@ -29,6 +29,7 @@ import workspaceLessonPlanRoutes from './workspaceLessonPlanRoutes.js'
 import workspaceHomeworkRoutes from './workspaceHomeworkRoutes.js'
 import workspaceClassTypeRoutes from './workspaceClassTypeRoutes.js'
 import { teacherDoubtRoutes } from './lessonDoubtRoutes.js'
+import teacherNotificationRoutes from './teacherNotificationRoutes.js'
 import { lockWorkspace, lockWorkspaceOrganization, transaction } from '../utils/management.js'
 import { logoDataUrl, readLogoUpload } from '../utils/organizationLogo.js'
 import { clearLoginBranding } from '../utils/loginBranding.js'
@@ -113,7 +114,14 @@ router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (r
   }))
 })
 
+router.use('/workspaces/:organizationId', teacherNotificationRoutes)
+
 router.use('/workspaces/:organizationId', (req, res, next) => {
+  if (/^\/student-progress(?:\/|$)/.test(req.path)) {
+    res.set('Cache-Control', 'private, no-store')
+    const cache = /^\/student-progress(?:\/classes)?\/?$/.test(req.path) ? cacheDashboardRead : cacheRead
+    return cache(req, res, next)
+  }
   const cachedWorkspaceRead = /^\/(batches|class-types|grades)(\/|$)/.test(req.path)
     || /^\/(students|class-options|doubts|study-feedback(?:\/classes)?|homework(?:\/(?:classes|[a-f\d]{24}\/submissions))?)\/?$/i.test(req.path)
   const cache = cachedWorkspaceRead ? cacheDashboardRead : cacheRead

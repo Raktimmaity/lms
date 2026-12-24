@@ -1,7 +1,4 @@
 import { Router } from 'express'
-import Homework, { homeworkForBatches } from '../models/Homework.js'
-import HomeworkSubmission from '../models/HomeworkSubmission.js'
-import LessonPlan from '../models/LessonPlan.js'
 import PracticeProgress from '../models/PracticeProgress.js'
 import { weeklyScores } from '../utils/weakAreas.js'
 import ApiError from '../utils/ApiError.js'
@@ -9,7 +6,7 @@ import ApiResponse from '../utils/ApiResponse.js'
 import { gradeClassTest, testSubmission } from '../utils/classTest.js'
 import { practiceQuestions } from '../utils/practice.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
-import { sundayDate, sundayPaper } from '../utils/sundayPractice.js'
+import { loadSundayPaper, sundayDate } from '../utils/sundayPractice.js'
 import { parse } from '../utils/validation.js'
 
 const router = Router()
@@ -18,27 +15,9 @@ async function loadPaper(req) {
   const now = Date.now()
   const date = sundayDate(now)
   if (!date) return null
-  const { student, classes, organizationId } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
-  const ids = classes.map(batch => batch._id)
-  if (!ids.length) return null
-  const [lessons, assignments] = await Promise.all([
-    LessonPlan.find({
-      organizationId, batchId: { $in: ids }, 'questions.0': { $exists: true },
-      $or: [{ date: { $lt: date } }, { date, completedAt: { $ne: null } }],
-    }).select('title chapter topic questions').lean(),
-    HomeworkSubmission.distinct('homeworkId', { organizationId, studentId: student._id }).then(submitted =>
-      Homework.find({
-        organizationId, deletedAt: null, ...homeworkForBatches(ids),
-        $and: [{ $or: [
-          { type: 'practice', _id: { $in: submitted } },
-          { type: 'class-test', startsAt: { $lt: new Date(now) } },
-        ] }],
-      }).select('title chapter topic type startsAt durationMinutes questions').lean()),
-  ])
-  const paper = sundayPaper({ now, studentId: student._id, lessons, assignments })
-  return paper && sundayDate(Date.now()) === date
-    ? { ...paper, scope: { organizationId, studentId: student._id, source: 'weekly', setKey: date } }
-    : null
+  const workspace = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  const paper = await loadSundayPaper({ ...workspace, now })
+  return sundayDate(Date.now()) === date ? paper : null
 }
 
 const unavailable = () => new ApiError(404, 'Sunday practice is not available right now.')

@@ -2,7 +2,7 @@ import ClassDateTile from '../../components/common/ClassDateTile.jsx'
 import { useBillingMonthChange } from '../../hooks/useBillingMonthChange.js'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
   Clock3, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -565,6 +565,7 @@ function Home({ data, upcomingSlots, groups, onNavigate, onLearn, subject }) {
         <StatIcon type="score" />
         <span className="text-xs font-semibold">Recent Exam Score</span>
         <strong>{score.score} / {score.total}</strong>
+        {recentTest.submission.absent && <span>Absent</span>}
         {score.pendingGrading > 0 && <span>Awaiting written marks</span>}
       </Link> : <div className="student-quick-tile student-tone-purple">
         <StatIcon type="score" />
@@ -959,11 +960,11 @@ function ExamScores({ assignments }) {
       <StatIcon type="score" className="student-summary-art" />
       <span className="student-more-icon"><StatIcon type="score" /></span>
       <div className="relative min-w-0">
-        <h2 id="student-scores-summary" className="text-sm font-semibold text-violet-100">Attended Exams</h2>
+        <h2 id="student-scores-summary" className="text-sm font-semibold text-violet-100">Exam Results</h2>
         <p className="text-3xl leading-tight font-bold tabular-nums">{scores.length}</p>
       </div>
     </div>
-    {scores.length ? <ul aria-label="Attended exam scores" className="space-y-2.5">
+    {scores.length ? <ul aria-label="Exam scores" className="space-y-2.5">
       {scores.map(({ _id, title, submission }) => <li key={_id}>
         <Link to={`/student/class-tests/${_id}?from=scores`}
           className="block rounded-2xl border border-violet-100 border-l-4 border-l-violet-700 bg-white p-3 shadow-sm transition-colors hover:border-violet-300 hover:border-l-violet-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700">
@@ -974,7 +975,7 @@ function ExamScores({ assignments }) {
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-bold wrap-anywhere">{title}</h3>
               <p className="mt-0.5 text-xs text-secondary wrap-anywhere">
-                {date.format(new Date(submission.createdAt))}
+                {submission.absent ? 'Absent · ' : ''}{date.format(new Date(submission.createdAt))}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -1101,6 +1102,15 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const page = searchParams.get('view')
   const view = studentViews.has(page) ? page : 'home'
   useBillingMonthChange(resource.retry, view === 'fees' || view === 'home')
+  const nextResult = Math.min(...((resource.data ?? resource.previousData)?.homework ?? [])
+    .filter(({ type, submission, resultAt }) => type === 'class-test' && !submission && Number.isFinite(resultAt))
+    .map(({ resultAt }) => resultAt))
+  const refreshScores = useEffectEvent(() => resource.retry())
+  useEffect(() => {
+    if (!Number.isFinite(nextResult) || !['home', 'scores'].includes(view)) return
+    const timeout = window.setTimeout(() => refreshScores(), Math.max(0, Math.min(nextResult - Date.now() + 250, 2_147_483_647)))
+    return () => window.clearTimeout(timeout)
+  }, [nextResult, view])
   const doubts = useList(['more', 'ask-doubt', 'ask-doubt-form'].includes(view) ? doubtsPath : null)
   const doubtTopics = useResource(['ask-doubt', 'ask-doubt-form'].includes(view) ? `${doubtsPath}/lessons` : null)
   const syllabus = useResource(view === 'syllabus' ? '/student/syllabus' : null)
@@ -1184,7 +1194,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const openedFromHome = view === 'profile' && searchParams.get('from') === 'home'
   const backView = askingDoubt ? 'ask-doubt' : morePage && !openedFromHome ? 'more' : 'home'
   const backLabel = previousView && previousView !== backView ? 'Back' : askingDoubt ? 'Back to My doubts' : backView === 'more' ? 'Back to More' : 'Back to home'
-  const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form'].includes(view)
+  const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form', 'notifications'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
     {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
       <button className="student-icon-button student-back-button" type="button" aria-label={backLabel} onClick={() => goBack(backView)}>
@@ -1274,7 +1284,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
         </>}
       </Resource>}
     </main>
-    {!hideFooter && <StudentNavigation activeView={view === 'notifications' ? 'home' : morePage ? 'more' : view}
+    {!hideFooter && <StudentNavigation activeView={morePage ? 'more' : view}
       onNavigate={navigate} unread={notifications.unread} />}
   </div>
 }

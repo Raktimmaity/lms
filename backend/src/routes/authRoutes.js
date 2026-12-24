@@ -90,10 +90,14 @@ export default function authRoutes(session) {
 
   router.post('/logout', async (req, res) => {
     const endpoint = req.body?.pushEndpoint
-    if (req.user.role === 'STUDENT' && typeof endpoint === 'string' && endpoint.length <= 2048) {
+    if (req.loginOrganization && typeof endpoint === 'string' && endpoint.length <= 2048) {
       const organizationId = req.loginOrganization._id
-      const student = await Student.findOne({ organizationId, userId: req.user._id }).select('_id').lean()
-      if (student) await StudentPushSubscription.deleteOne({ organizationId, studentId: student._id, endpoint })
+      if (req.user.role === 'STUDENT') {
+        const student = await Student.findOne({ organizationId, userId: req.user._id }).select('_id').lean()
+        if (student) await StudentPushSubscription.deleteOne({ organizationId, studentId: student._id, endpoint })
+      } else if (req.user.role === 'TEACHER') {
+        await StudentPushSubscription.deleteOne({ organizationId, teacherId: req.user._id, endpoint })
+      }
     }
     await session.revoke(req, res)
     res.json(new ApiResponse('Signed out'))

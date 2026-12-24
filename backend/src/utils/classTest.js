@@ -30,6 +30,15 @@ export const testSubmission = z.strictObject({
 
 export const testEnd = (test) => new Date(test.startsAt).getTime() + test.durationMinutes * 60_000
 export const testEntryEnd = (test) => new Date(test.startsAt).getTime() + Math.min(test.durationMinutes, 30) * 60_000
+export const testResultAt = (test) => testEnd(test) + 5000
+
+export function closedTestResult(test, started) {
+  return {
+    score: 0, total: test.questions.reduce((total, { points }) => total + points, 0),
+    answered: 0, pendingGrading: 0, questionCount: test.questions.length,
+    absent: !started, autoSubmitted: started, answersNotReceived: started,
+  }
+}
 export function checkTestEntry(test, now, entry, attemptKey) {
   if (now < test.startsAt.getTime()) throw new ApiError(409, 'This class test has not opened yet.')
   if (now >= testEnd(test)) throw new ApiError(409, 'This class test has ended.')

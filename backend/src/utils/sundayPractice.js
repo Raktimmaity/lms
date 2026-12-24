@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import Homework, { homeworkForBatches } from '../models/Homework.js'
+import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import LessonPlan from '../models/LessonPlan.js'
 import { testEnd } from './classTest.js'
 
 export function sundayDate(now) {
@@ -44,4 +47,28 @@ export function sundayPaper({ now, studentId, lessons, assignments }) {
   if (questions.length < 3) return null
   const revision = digest(JSON.stringify([date, studentId, questions])).slice(0, 24)
   return { revision, questions }
+}
+
+export async function loadSundayPaper({ now = Date.now(), student, classes, organizationId }, date = sundayDate(now)) {
+  if (!date) return null
+  const ids = classes.map(batch => batch._id)
+  if (!ids.length) return null
+  const [lessons, assignments] = await Promise.all([
+    LessonPlan.find({
+      organizationId, batchId: { $in: ids }, 'questions.0': { $exists: true },
+      $or: [{ date: { $lt: date } }, { date, completedAt: { $ne: null } }],
+    }).select('title chapter topic questions').lean(),
+    HomeworkSubmission.distinct('homeworkId', { organizationId, studentId: student._id }).then(submitted =>
+      Homework.find({
+        organizationId, deletedAt: null, ...homeworkForBatches(ids),
+        $and: [{ $or: [
+          { type: 'practice', _id: { $in: submitted } },
+          { type: 'class-test', startsAt: { $lt: new Date(now) } },
+        ] }],
+      }).select('title chapter topic type startsAt durationMinutes questions').lean()),
+  ])
+  const paper = sundayPaper({ now, studentId: student._id, lessons, assignments })
+  return paper
+    ? { ...paper, scope: { organizationId, studentId: student._id, source: 'weekly', setKey: date } }
+    : null
 }

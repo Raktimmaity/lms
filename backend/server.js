@@ -14,18 +14,20 @@ async function main() {
   }
 
   const [{ default: createApp }, { connectDatabase, disconnectDatabase }, { startOrganizationFileCleanup },
-    { createNotificationSocket }, { startStudentWebPush }] = await Promise.all([
+    { createNotificationSocket }, { startStudentWebPush }, { startStudentReminders }] = await Promise.all([
     import('./src/app.js'),
     import('./src/config/database.js'),
     import('./src/utils/organizationFileCleanup.js'),
     import('./src/utils/notificationSocket.js'),
     import('./src/utils/studentWebPush.js'),
+    import('./src/utils/studentReminders.js'),
   ])
   const server = createServer(createApp(env))
   const notificationSocket = createNotificationSocket(server, env)
   let stopping = false
   let stopFileCleanup
   let stopWebPush
+  let stopReminders
   let stopHealthPing
 
   const startup = (async () => {
@@ -64,6 +66,7 @@ async function main() {
       if (!stopping) {
         stopFileCleanup = startOrganizationFileCleanup()
         stopWebPush = startStudentWebPush()
+        stopReminders = startStudentReminders()
         stopHealthPing = startHealthPing(process.env.RENDER_EXTERNAL_URL)
       }
       console.info(`English Tuition LMS API listening on port ${env.PORT}.`)
@@ -88,7 +91,7 @@ async function main() {
       await startup
       stopHealthPing?.()
       stopFileCleanup?.()
-      await Promise.all([notificationSocket.close(), stopWebPush?.()])
+      await Promise.all([notificationSocket.close(), stopWebPush?.(), stopReminders?.()])
     } finally {
       try {
         await disconnectDatabase()

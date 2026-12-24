@@ -202,7 +202,7 @@ router.post('/homework', readAssignment, async (req, res) => {
     }], { session })
     await recordStudentNotification({
       organizationId, ...(classTest ? { studentIds: await assignmentStudents(created, session) } : { batchId }),
-      title: classTest ? 'New class test' : 'New homework',
+      title: classTest ? 'Class test published' : practice ? 'Practice assignment published' : 'Homework published',
       detail: created.title, view: classTest ? 'home' : 'homework',
     }, session)
     return created
@@ -251,11 +251,19 @@ router.patch('/homework/:id', readAssignment, async (req, res) => {
     await lockWorkspace(req.organizationId, req.user._id, session)
     const current = await findHomework(req, session)
     const retained = checkChanges(current, uploaded.length)
+    const rescheduled = changes.startsAt && changes.startsAt.getTime() !== current.startsAt?.getTime()
+    const dueDateChanged = changes.dueDate && changes.dueDate !== current.dueDate
     const removed = current.attachments.filter(({ _id }) => selected.has(String(_id)))
     current.set(changes)
     if (changes.dueDate === '') current.dueDate = undefined
     current.attachments = [...retained, ...uploaded]
     await current.save({ session })
+    if (rescheduled || dueDateChanged) await recordStudentNotification({
+      organizationId: current.organizationId,
+      ...(rescheduled ? { studentIds: await assignmentStudents(current, session) } : { batchId: current.batchId }),
+      title: rescheduled ? 'Class test rescheduled' : 'Homework due date updated',
+      detail: current.title, view: rescheduled ? 'home' : 'homework',
+    }, session)
     if (uploaded.length) await recordStudentNotification({
       organizationId: current.organizationId, batchId: current.batchId,
       title: 'Homework material added', detail: current.title, view: 'homework',

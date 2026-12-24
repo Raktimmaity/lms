@@ -47,4 +47,19 @@ test('class test preview returns instructions and cutoff before claiming the sin
   assert.equal(paper.questions[0].correctOption, undefined)
   assert.equal((await call()).started, true)
   await assert.rejects(call('b'.repeat(24)), /already started/)
+
+  homework.startsAt = new Date(Date.now() - 61 * 60_000)
+  const missedSubmission = await call()
+  assert.equal(missedSubmission.result.absent, false)
+  assert.equal(missedSubmission.result.autoSubmitted, true)
+  assert.equal(missedSubmission.result.answersNotReceived, true)
+  assert.deepEqual(missedSubmission.questions, [])
+
+  entry = null
+  const absent = await call()
+  assert.equal(absent.result.absent, true)
+  assert.equal(absent.result.score, 0)
+  assert.equal(absent.result.total, 2)
+  assert.deepEqual((await call('c'.repeat(24))).questions, [])
+  assert.equal(entry, null)
 })

@@ -4,7 +4,8 @@ import { sessionTools } from '../middleware/auth.js'
 import Student from '../models/Student.js'
 import StudentNotification from '../models/StudentNotification.js'
 
-const roomFor = ({ organizationId, studentId }) => `student-notifications:${organizationId}:${studentId}`
+const roomFor = ({ organizationId, studentId, teacherId }) =>
+  teacherId ? `teacher-notifications:${organizationId}:${teacherId}` : `student-notifications:${organizationId}:${studentId}`
 
 export function createNotificationSocket(server, env) {
   const session = sessionTools(env)
@@ -18,8 +19,14 @@ export function createNotificationSocket(server, env) {
     try {
       const req = socket.request
       await session.authenticate(req, { set() {} }, () => {})
-      if (req.user.role !== 'STUDENT' || req.user.mustChangePassword) return next(new Error('Student session required.'))
+      if (req.user.mustChangePassword || !['STUDENT', 'TEACHER'].includes(req.user.role)) {
+        return next(new Error('Notification session required.'))
+      }
       const organizationId = req.loginOrganization._id
+      if (req.user.role === 'TEACHER') {
+        socket.data.notificationRoom = roomFor({ organizationId, teacherId: req.user._id })
+        return next()
+      }
       const student = await Student.findOne({
         organizationId, userId: req.user._id, status: { $nin: ['BLOCKED', 'DELETED'] },
       }).select('_id').lean()
@@ -45,7 +52,7 @@ export function createNotificationSocket(server, env) {
         { operationType: 'insert' },
         { operationType: 'update', 'updateDescription.updatedFields.readAt': { $exists: true } },
       ] } },
-      { $project: { operationType: 1, 'fullDocument.organizationId': 1, 'fullDocument.studentId': 1 } },
+      { $project: { operationType: 1, 'fullDocument.organizationId': 1, 'fullDocument.studentId': 1, 'fullDocument.teacherId': 1 } },
     ], { fullDocument: 'updateLookup' })
     stream = current
     current.on('change', ({ fullDocument, operationType }) => {

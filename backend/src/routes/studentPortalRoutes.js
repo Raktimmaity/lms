@@ -7,9 +7,8 @@ import LessonPlan, { lessonContentDetails, studentLessonSummary } from '../model
 import Homework, { homeworkDetails, homeworkForBatches, publicHomework } from '../models/Homework.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import ClassTestEntry from '../models/ClassTestEntry.js'
-import PracticeProgress from '../models/PracticeProgress.js'
-import { summarizeAreas } from '../utils/weakAreas.js'
-import { testEntryEnd } from '../utils/classTest.js'
+import { studentWeakAreas } from '../utils/weakAreas.js'
+import { closedTestResult, testEntryEnd, testResultAt } from '../utils/classTest.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import StudyResource from '../models/StudyResource.js'
 import ApiError from '../utils/ApiError.js'
@@ -38,13 +37,8 @@ router.use(studentNotificationRoutes)
 router.use(studentDoubtRoutes)
 router.get('/weak-areas', async (req, res) => {
   const { student, organizationId } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
-  const scope = { organizationId, studentId: student._id }
-  const [submissions, progress] = await Promise.all([
-    HomeworkSubmission.find(scope).select('homeworkId gradePercent result.score result.total result.pendingGrading')
-      .populate({ path: 'homeworkId', match: { organizationId, deletedAt: null }, select: 'type title chapter topic' }).lean(),
-    PracticeProgress.find(scope).select('source scores').lean(),
-  ])
-  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Study progress', summarizeAreas(submissions, progress)))
+  const areas = await studentWeakAreas(organizationId, student._id)
+  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Study progress', areas))
 })
 
 router.get('/study-feedback', async (req, res) => {
@@ -147,7 +141,7 @@ router.get('/portal', async (req, _res, next) => {
     }).select(`${planDetails} ${lessonContentDetails}`).sort({ date: 1, startTime: 1 }).lean() : [],
     classes.length ? Homework.find({
       organizationId, deletedAt: null, ...homeworkForBatches(classIds),
-    }).select(homeworkDetails).sort({ createdAt: -1, _id: -1 }).lean() : [],
+    }).select(`${homeworkDetails} questions.points`).sort({ createdAt: -1, _id: -1 }).lean() : [],
     feeEnrollments.length ? Batch.find({
       organizationId, _id: { $in: feeEnrollments.map(({ batchId }) => batchId) },
     }).select('name').lean() : [],
@@ -213,7 +207,9 @@ router.get('/portal', async (req, _res, next) => {
       ...studentScope, homeworkId: { $in: homework.map(({ _id }) => _id) },
     }).select('homeworkId file remarks gradePercent reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').lean() : [],
     homework.some(item => item.type === 'class-test')
-      ? ClassTestEntry.distinct('homeworkId', { ...studentScope, expiresAt: { $gt: new Date() } }) : [],
+      ? ClassTestEntry.distinct('homeworkId', { ...studentScope, homeworkId: {
+        $in: homework.filter(({ type }) => type === 'class-test').map(({ _id }) => _id),
+      } }) : [],
   ])
   const started = new Set(entries.map(String))
   const byHomework = new Map(submissions.map(({ homeworkId, file, ...item }) =>
@@ -227,11 +223,22 @@ router.get('/portal', async (req, _res, next) => {
     },
     upcoming: homeUpcoming, upcomingClasses: upcomingSlots, completedClasses, classes: visibleClasses,
     resources, fees: feeSummary,
-    homework: homework.map((item) => ({
-      ...publicHomework(item), className: item.testClassName ?? classNames.get(String(item.batchId)),
-      ...(item.type === 'class-test' && { entryEndsAt: testEntryEnd(item), started: started.has(String(item._id)) }),
-      submission: byHomework.get(String(item._id)),
-    })),
+    homework: homework.map((item) => {
+      const id = String(item._id)
+      const isTest = item.type === 'class-test'
+      const resultAt = isTest ? testResultAt(item) : null
+      const began = started.has(id)
+      let submission = byHomework.get(id)
+      if (!submission && isTest && Date.now() > resultAt) {
+        const result = closedTestResult(item, began)
+        submission = { result, absent: result.absent, autoSubmitted: result.autoSubmitted, createdAt: new Date(resultAt) }
+      }
+      return {
+        ...publicHomework(item), className: item.testClassName ?? classNames.get(String(item.batchId)),
+        ...(isTest && { entryEndsAt: testEntryEnd(item), started: began, resultAt }),
+        submission,
+      }
+    }),
   }))
 })
 

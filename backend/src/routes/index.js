@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { authorize, requireCsrf, requirePasswordChanged, sessionTools } from '../middleware/auth.js'
 import { cacheDashboardRead, cacheRead } from '../middleware/readCache.js'
 import ApiResponse from '../utils/ApiResponse.js'
+import Organization from '../models/Organization.js'
 import authRoutes from './authRoutes.js'
 import { roomEntryRoutes } from './batchAccessRoutes.js'
 import batchRoutes from './batchRoutes.js'
@@ -22,6 +23,21 @@ export default function apiRoutes(env) {
   router.use('/health', healthRoutes)
   router.use('/room-invitations', roomEntryRoutes(env))
   router.use('/auth', authRoutes(session))
+  router.get('/organizations/:id/notification-logo', async (req, res) => {
+    const { id } = req.params
+    if (!/^[a-f\d]{24}$/i.test(id)) return res.sendStatus(404)
+    const organization = await Organization.findOne({ _id: id, status: 'ACTIVE' })
+      .select('logo uploadedLogo').lean()
+    if (!organization) return res.sendStatus(404)
+    const uploaded = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(organization.uploadedLogo || '')
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin')
+    if (uploaded) {
+      return res.set('Cache-Control', 'public, max-age=300')
+        .type(uploaded[1]).send(Buffer.from(uploaded[2], 'base64'))
+    }
+    if (/^https?:\/\//i.test(organization.logo || '')) return res.redirect(organization.logo)
+    return res.sendStatus(404)
+  })
   router.use('/organizations', admin, organizationRoutes)
   router.use('/organization', session.authenticate, authorize('TEACHER'), requirePasswordChanged, requireCsrf, organizationWorkspaceRoutes)
   router.use('/student', session.authenticate, authorize('STUDENT'), requirePasswordChanged, requireCsrf, studentPortalRoutes)
