@@ -29,6 +29,15 @@ export const testSubmission = z.strictObject({
 })
 
 export const testEnd = (test) => new Date(test.startsAt).getTime() + test.durationMinutes * 60_000
+export const testEntryEnd = (test) => new Date(test.startsAt).getTime() + Math.min(test.durationMinutes, 30) * 60_000
+export function checkTestEntry(test, now, entry, attemptKey) {
+  if (now < test.startsAt.getTime()) throw new ApiError(409, 'This class test has not opened yet.')
+  if (now >= testEnd(test)) throw new ApiError(409, 'This class test has ended.')
+  if (entry && attemptKey && entry.attemptKey !== attemptKey) {
+    throw new ApiError(409, 'You already started this test. Continue in the original tab.')
+  }
+  if (!entry && now >= testEntryEnd(test)) throw new ApiError(409, 'The 30-minute start window has expired.')
+}
 
 export function testScore(review) {
   return {

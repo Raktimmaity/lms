@@ -23,6 +23,7 @@ const schema = new mongoose.Schema({
   }, { _id: false }),
   autoSubmitted: Boolean,
   remarks: String,
+  gradePercent: { type: Number, min: 0, max: 100 },
   reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   reviewedAt: Date,
 }, { timestamps: true })

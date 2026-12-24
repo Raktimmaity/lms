@@ -81,6 +81,7 @@ function HomeworkDetails({ assignment, status, onBack, onSubmitted }) {
   const submittedLabel = !Number.isFinite(dueAt) ? 'Submitted' : submittedAt < dueAt ? 'Submitted on time' : 'Submitted late'
   const remarks = submission?.remarks && <div className="rounded-lg bg-blue-50 p-2.5 text-xs">
     <p className="flex items-center gap-1.5 font-bold"><MessageSquare size={15} className="text-blue-700" aria-hidden="true" /> Teacher’s remarks</p>
+    {Number.isFinite(submission.gradePercent) && <p className="mt-1 font-semibold">Score {submission.gradePercent}%</p>}
     <p className="mt-1 whitespace-pre-wrap wrap-anywhere">{submission.remarks}</p>
   </div>
   useEffect(() => {

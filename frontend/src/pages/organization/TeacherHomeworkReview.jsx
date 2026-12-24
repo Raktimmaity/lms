@@ -11,6 +11,7 @@ function RemarksDialog({ item, path, onClose, onReviewed }) {
   const dialog = useRef(null)
   const titleId = useId()
   const [remarks, setRemarks] = useState(item.remarks ?? '')
+  const [grade, setGrade] = useState(item.gradePercent ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -24,7 +25,9 @@ function RemarksDialog({ item, path, onClose, onReviewed }) {
     setSaving(true)
     setError('')
     try {
-      await request(`${path}/remarks`, { method: 'patch', data: { remarks: remarks.trim() } })
+      await request(`${path}/remarks`, { method: 'patch', data: {
+        remarks: remarks.trim(), ...(item.file && { gradePercent: grade === '' ? null : Number(grade) }),
+      } })
       toast.success('Remarks saved.')
       dialog.current?.close()
       onReviewed()
@@ -43,6 +46,11 @@ function RemarksDialog({ item, path, onClose, onReviewed }) {
         onClick={() => dialog.current.close()}><X size={20} aria-hidden="true" /></button>
     </div>
     <form onSubmit={save} className="space-y-2">
+      {item.file && <label className="block text-sm font-semibold">
+        Score out of 100 (optional)
+        <input type="number" min="0" max="100" step="0.1" value={grade} onChange={event => setGrade(event.target.value)}
+          className="mt-1 block w-full rounded-lg border border-border bg-white p-2 text-base font-normal" />
+      </label>}
       <label className="block text-sm font-semibold">
         Remarks
         <textarea value={remarks} onChange={(event) => setRemarks(event.target.value)} rows={4} maxLength={3000}

@@ -379,6 +379,7 @@
 .student-tone-green { --stat-light: #0b8067; --stat-dark: #056753; }
 .student-tone-purple { --stat-light: #8845c8; --stat-dark: #6630a7; }
 .student-tone-blue { --stat-light: #157ace; --stat-dark: #2156aa; }
+.student-tone-orange { --stat-light: #c2410c; --stat-dark: #9a3412; }
 
 .student-tone-blue { --tile-border: #cbe1ff; --tile-background: #e9f3ff; --tile-ink: #086cdf; }
 .student-tone-purple { --tile-border: #e3d6fc; --tile-background: #f1eafd; --tile-ink: #733be5; }

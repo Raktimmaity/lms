@@ -41,10 +41,12 @@ export function sectionLayout(questions) {
     if (!index || question?.sectionTitle != null) {
       section = {
         letter: sectionLetter(count++), title: question?.sectionTitle || 'Questions',
-        instructions: question?.sectionInstructions, total: 0, length: 0,
+        instructions: question?.sectionInstructions, total: 0, length: 0, markCounts: {},
       }
     }
-    section.total += Number(question?.points) || 0
+    const marks = Number(question?.points) || 0
+    section.total += marks
+    section.markCounts[marks] = (section.markCounts[marks] ?? 0) + 1
     return { section, number: ++section.length }
   })
 }

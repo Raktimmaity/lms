@@ -3,9 +3,10 @@ import { z } from 'zod'
 import Homework, { homeworkForBatches } from '../models/Homework.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import ClassTestEntry from '../models/ClassTestEntry.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
-import { gradeClassTest, testEnd, testSubmission } from '../utils/classTest.js'
+import { checkTestEntry, gradeClassTest, testEnd, testEntryEnd, testSubmission } from '../utils/classTest.js'
 import { discardHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockOrganization, transaction } from '../utils/management.js'
 import { gradePractice, practiceQuestions, practiceSubmission } from '../utils/practice.js'
@@ -14,13 +15,13 @@ import { objectId, parse } from '../utils/validation.js'
 
 const router = Router()
 
-async function assignmentAccess(req, id, session) {
-  const { student, organizationId, classes } = await studentWorkspace(req.user._id, session, req.loginOrganization._id)
+async function assignmentAccess(req, id, session, options) {
+  const { student, organization, organizationId, classes } = await studentWorkspace(req.user._id, session, req.loginOrganization._id, options)
   const homework = await Homework.findOne({
     _id: id, organizationId, deletedAt: null, ...homeworkForBatches(classes.map(({ _id }) => _id)),
   }).session(session ?? null)
   if (!homework) throw new ApiError(404, 'Homework not found.')
-  return { homework, organizationId, studentId: student._id }
+  return { homework, organizationId, studentId: student._id, organization }
 }
 
 function submissionFilter({ homework, organizationId, studentId }) {
@@ -31,7 +32,7 @@ const practiceAttempt = practiceSubmission.extend({ autoSubmitted: z.boolean().d
 const timerSubmissionGraceMs = 5000
 
 async function practiceAccess(req, id, session) {
-  const scope = await assignmentAccess(req, id, session)
+  const scope = await assignmentAccess(req, id, session, { includeUploadedLogo: req.method === 'GET' })
   if (!['practice', 'class-test'].includes(scope.homework.type) || !scope.homework.questions?.length) {
     throw new ApiError(404, 'Practice homework not found.')
   }
@@ -42,32 +43,57 @@ function practiceResult({ result, autoSubmitted }, homework) {
   const { review, ...summary } = result.toObject()
   return {
     ...summary,
+    questionCount: review.length,
     ...(homework.type !== 'class-test' && { review }),
     autoSubmitted: Boolean(autoSubmitted),
   }
 }
 
-router.get('/:id/practice', async (req, res) => {
+async function openPractice(req, res) {
   const id = parse(objectId, req.params.id)
   const scope = await practiceAccess(req, id)
   const { homework } = scope
   const submission = await HomeworkSubmission.findOne(submissionFilter(scope))
   const timed = homework.type === 'class-test'
+  const organization = timed && req.method === 'GET' ? {
+    name: scope.organization.name, logo: scope.organization.uploadedLogo || scope.organization.logo,
+  } : undefined
   const now = Date.now()
+  let revision = id
   if (timed && !submission) {
-    if (now < homework.startsAt.getTime()) throw new ApiError(409, 'This class test has not opened yet.')
-    if (now >= testEnd(homework)) throw new ApiError(409, 'This class test has ended.')
+    const filter = submissionFilter(scope)
+    const entry = await ClassTestEntry.findOne(filter).lean()
+    const attemptKey = req.method === 'POST' ? parse(objectId, req.body?.attemptKey) : null
+    checkTestEntry(homework, now, entry, attemptKey)
+    if (!attemptKey) {
+      return res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Class test access', {
+        title: homework.title, organization, needsStart: true, started: Boolean(entry), studentId: scope.studentId,
+        instructions: homework.instructions, questionCount: homework.questions.length,
+        totalMarks: homework.questions.reduce((sum, question) => sum + question.points, 0),
+        durationMinutes: homework.durationMinutes, endsAt: testEnd(homework), entryEndsAt: testEntryEnd(homework),
+      }))
+    }
+    // A concurrent start must use the same attempt, even when both requests saw no entry.
+    const claimed = await ClassTestEntry.findOneAndUpdate(filter, {
+      $setOnInsert: { attemptKey, expiresAt: new Date(testEnd(homework) + timerSubmissionGraceMs + 60_000) },
+    }, { upsert: true, returnDocument: 'after' }).lean()
+    checkTestEntry(homework, now, claimed, attemptKey)
+    revision = attemptKey
   }
   res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice homework retrieved', {
     title: homework.title,
-    revision: id,
-    questions: timed ? homework.questions.map(({ _id, type, prompt, options, points, sectionTitle, sectionInstructions }) => ({
+    organization,
+    revision,
+    questions: timed && submission ? [] : timed ? homework.questions.map(({ _id, type, prompt, options, points, sectionTitle, sectionInstructions }) => ({
       _id, type, prompt, points, sectionTitle, sectionInstructions, options: type === 'boolean' ? ['True', 'False'] : options,
     })) : practiceQuestions(homework.questions),
     ...(timed && { endsAt: testEnd(homework), serverNow: now, instructions: homework.instructions }),
     result: submission?.result ? practiceResult(submission, homework) : null,
   }))
-})
+}
+
+router.get('/:id/practice', openPractice)
+router.post('/:id/practice/start', openPractice)
 
 router.post('/:id/practice', async (req, res) => {
   const id = parse(objectId, req.params.id)
@@ -75,7 +101,7 @@ router.post('/:id/practice', async (req, res) => {
   const { homework, organizationId } = await practiceAccess(req, id)
   const timed = homework.type === 'class-test'
   const { revision, answers, autoSubmitted } = parse(timed ? testSubmission : practiceAttempt, req.body)
-  if (revision !== id) throw new ApiError(409, 'Reopen this homework to continue.')
+  if (!timed && revision !== id) throw new ApiError(409, 'Reopen this homework to continue.')
   const submission = await transaction(async (session) => {
     await lockOrganization(organizationId, session)
     const scope = await practiceAccess(req, id, session)
@@ -86,6 +112,10 @@ router.post('/:id/practice', async (req, res) => {
     if (timed && (receivedAt < scope.homework.startsAt.getTime() || receivedAt > endsAt + timerSubmissionGraceMs
       || (receivedAt >= endsAt && !autoSubmitted))) {
       throw new ApiError(409, 'This class test is outside its scheduled window.')
+    }
+    if (timed) {
+      const entered = await ClassTestEntry.exists({ ...filter, attemptKey: revision }).session(session)
+      if (!entered) throw new ApiError(409, 'Submit this test from the original attempt.')
     }
     const result = timed ? gradeClassTest(scope.homework.questions, answers) : gradePractice(scope.homework.questions, answers)
     const [saved] = await HomeworkSubmission.create([{

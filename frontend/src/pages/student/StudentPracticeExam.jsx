@@ -1,10 +1,13 @@
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, CircleDot, ClipboardList, Trophy, X, Zap } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import './classTestAttempt.css'
+import { ArrowLeft, ArrowRight, Award, LayoutGrid, Send, Check, CheckCircle2, CalendarDays, Circle, CircleDot, ClipboardList, Clock3, Info, Trophy, X, Zap } from 'lucide-react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Action, Resource } from '../../components/admin/ui.jsx'
 import TestSectionHeading from '../../components/common/TestSectionHeading.jsx'
 import { questionLabels, sectionLayout } from '../../components/common/classTest.js'
 import PrimaryButton from '../../components/common/PrimaryButton.jsx'
+import { profileInitials } from '../../components/common/profileInitials.js'
 import { useResource } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
 
@@ -141,7 +144,7 @@ function HomeworkPracticeResult({ result, questions, backTo, backLabel }) {
   </div>
 }
 
-function ExamResult({ result, questions, backTo, backLabel, showReview }) {
+function ExamResult({ result, questions, backTo, backLabel, showReview, onRetry }) {
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus() }, [])
   const reviewById = new Map((result.review ?? []).map((item) => [item.questionId, item]))
@@ -159,9 +162,12 @@ function ExamResult({ result, questions, backTo, backLabel, showReview }) {
       </div>
       <dl className="mx-auto grid max-w-md grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-sm">
         <div><dt className="text-slate-600">Answered</dt><dd className="font-bold">{result.answered}</dd></div>
-        <div><dt className="text-slate-600">Unanswered</dt><dd className="font-bold">{questions.length - result.answered}</dd></div>
+        <div><dt className="text-slate-600">Unanswered</dt><dd className="font-bold">{(result.questionCount ?? questions.length) - result.answered}</dd></div>
       </dl>
-      <Action to={backTo}>{backLabel}</Action>
+      <div className="flex flex-wrap justify-center gap-2">
+        {onRetry && <Action onClick={onRetry}>Practice again</Action>}
+        <Action quiet={Boolean(onRetry)} to={backTo}>{backLabel}</Action>
+      </div>
     </section>
     {showReview && reviewById.size > 0 && <section aria-labelledby="exam-review-title" className="space-y-3">
       <h2 id="exam-review-title" className="px-1 text-lg font-bold">Answer review</h2>
@@ -193,23 +199,182 @@ function ExamResult({ result, questions, backTo, backLabel, showReview }) {
   </div>
 }
 
-function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTest, onReload }) {
+const examTime = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+
+const examDate = new Intl.DateTimeFormat('en-IN', {
+  weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
+})
+
+function TestInstructions({ text }) {
+  const lines = text?.trim().split(/\r?\n/).filter(line => line.trim()) ?? []
+  const numbered = lines.length > 1 && lines.every((line, i) =>
+    Number(line.match(/^\s*(\d+)[.)]\s+/)?.[1]) === i + 1)
+  return <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+    <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight">
+      <ClipboardList size={20} className="text-indigo-600" aria-hidden="true" /> Test instructions
+    </h2>
+    {numbered ? <ol className="mt-2 divide-y divide-slate-100">
+      {lines.map((line, index) => <li key={index} className="flex gap-3 py-3 text-[15px] leading-relaxed text-slate-700 last:pb-0">
+        <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-800">{index + 1}</span>
+        <span className="min-w-0 wrap-anywhere">{line.replace(/^\s*\d+[.)]\s+/, '')}</span>
+      </li>)}
+    </ol> : <p className="mt-3 text-[15px] leading-relaxed whitespace-pre-wrap text-slate-700 wrap-anywhere">
+      {text?.trim() || 'Answer each question and review your answers before submitting. The test submits automatically when time runs out.'}
+    </p>}
+  </section>
+}
+
+function ClassTestStart({ headerSlot, exam, endpoint, backTo, backLabel, onReload }) {
+  const storageKey = `lms:test:${exam.studentId}:${endpoint}`
+  const [attempt, setAttempt] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey))
+      if (saved?.key && saved.expiresAt > Date.now()) return saved
+    } catch {
+      // Storage can be disabled in a WebView.
+    }
+    return null
+  })
+  const [paper, setPaper] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const blocked = exam.started && !attempt
+
+  async function start() {
+    if (busy || blocked) return
+    setBusy(true)
+    setError('')
+    try {
+      const session = attempt ?? {
+        key: Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, '0')).join(''),
+        answers: {}, expiresAt: Date.now() + 360 * 60_000,
+      }
+      setAttempt(session)
+      try { sessionStorage.setItem(storageKey, JSON.stringify(session)) } catch { /* In-memory attempt only. */ }
+      const data = await request(endpoint + '/start', { method: 'post', data: { attemptKey: session.key } })
+      setPaper(data)
+      window.scrollTo(0, 0)
+    } catch (reason) {
+      setError(reason.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (paper) return <ExamAttempt headerSlot={headerSlot} exam={paper} endpoint={endpoint} backTo={backTo} backLabel={backLabel}
+    isHomework isClassTest onReload={onReload} storageKey={storageKey} savedAnswers={attempt.answers} savedVisits={attempt.visited} />
+  const startsAt = exam.endsAt - exam.durationMinutes * 60_000
+  return <section className="test-start mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4">
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-6 md:pt-4">
+      <div className="min-w-0 space-y-4">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="relative isolate overflow-hidden bg-linear-to-br from-indigo-700 to-violet-700 p-5 text-white">
+            <Clock3 aria-hidden="true" size={144} strokeWidth={1} className="absolute -right-8 -bottom-10 -z-10 -rotate-12 opacity-10" />
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+              <h2 className="flex items-center gap-1.5"><CalendarDays size={16} aria-hidden="true" /> {examDate.format(startsAt)}</h2>
+              <span className="rounded-full bg-white/15 px-2.5 py-1">{exam.started ? 'In progress' : 'Open now'}</span>
+            </div>
+            <p className="mt-4 flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight tabular-nums">
+              {examTime.format(startsAt)} <ArrowRight size={17} className="text-indigo-200" aria-label="to" /> {examTime.format(exam.endsAt)}
+            </p>
+            <p className="mt-1 text-xs text-indigo-100">India Standard Time</p>
+          </div>
+          <dl className="grid grid-cols-3 divide-x divide-slate-200 py-4 text-center">
+            {[[exam.questionCount, 'Questions'], [exam.totalMarks, 'Marks'], [exam.durationMinutes, 'Minutes']].map(([value, label]) =>
+              <div key={label} className="flex flex-col-reverse gap-0.5">
+                <dt className="text-xs font-medium text-slate-600">{label}</dt>
+                <dd className="text-xl font-bold tabular-nums">{value}</dd>
+              </div>)}
+          </dl>
+        </section>
+        <div className="flex gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
+          <Info className="mt-0.5 shrink-0 text-amber-700" size={18} aria-hidden="true" />
+          <div>
+            <strong>One attempt only</strong>
+            <p className="mt-0.5">{blocked ? 'You already started this test. Continue in the original tab.'
+              : 'Starting late won’t extend the end time. You can’t change your answers after submitting.'}</p>
+          </div>
+        </div>
+      </div>
+      <TestInstructions text={exam.instructions} />
+    </div>
+    <footer className="sticky bottom-0 z-10 -mx-4 mt-auto space-y-2 border-t border-slate-200 bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_#0f172a0a] sm:mx-0 sm:rounded-t-2xl sm:px-4">
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {!exam.started && <p className="text-center text-xs font-semibold text-indigo-800">Start before {examTime.format(exam.entryEndsAt)} IST</p>}
+      <div className={`grid gap-2 ${blocked ? 'grid-cols-1' : 'grid-cols-2'}`}>
+        <Link to={backTo} className="flex min-h-13 items-center justify-center gap-1 rounded-xl border border-slate-300 px-1 text-center text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:text-sm">
+          <ArrowLeft size={16} className="hidden sm:block" aria-hidden="true" /> {backLabel}
+        </Link>
+        {!blocked && <PrimaryButton loading={busy} loadingLabel="Opening…" onClick={start}>
+          {exam.started ? 'Continue attempt' : 'Start test'} <ArrowRight size={18} className="hidden sm:block" aria-hidden="true" />
+        </PrimaryButton>}
+      </div>
+    </footer>
+  </section>
+}
+
+function ExamAttempt({ headerSlot, exam, endpoint, backTo, backLabel, isHomework, isClassTest, onReload, storageKey, savedAnswers, savedVisits }) {
   const [current, setCurrent] = useState(0)
-  const [answers, setAnswers] = useState({})
+  const [visited, setVisited] = useState(() => ({ ...savedVisits, 0: true }))
+  const [answers, setAnswers] = useState(savedAnswers ?? {})
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(exam.result ?? null)
+  useEffect(() => {
+    if (!storageKey) return
+    try {
+      if (result) sessionStorage.removeItem(storageKey)
+      else sessionStorage.setItem(storageKey, JSON.stringify({ key: exam.revision, answers, visited, expiresAt: exam.endsAt }))
+    } catch { /* Keep the active attempt usable if storage is unavailable. */ }
+  }, [storageKey, result, exam.revision, exam.endsAt, answers, visited])
   const [autoSubmitting, setAutoSubmitting] = useState(false)
   const [deadline] = useState(() => exam.endsAt ? Date.now() + exam.endsAt - exam.serverNow : null)
   const [seconds, setSeconds] = useState(() => deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null)
   const inFlight = useRef(false)
   const automaticAttempt = useRef(null)
   const questionHeading = useRef(null)
+  const previousQuestion = useRef(current)
+  useLayoutEffect(() => {
+    const previous = previousQuestion.current
+    previousQuestion.current = current
+    const section = questionHeading.current
+    if (!isClassTest || !section || previous === current) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    section.focus({ preventScroll: true })
+    const top = parseFloat(getComputedStyle(section).scrollMarginTop)
+    if (section.getBoundingClientRect().top < top - 1) {
+      section.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' })
+    }
+    if (reduced) return
+    const animation = section.animate?.([
+      { opacity: 0.35, transform: `translateX(${current > previous ? 10 : -10}px)` },
+      { opacity: 1, transform: 'translateX(0)' },
+    ], { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+    return () => animation?.cancel()
+  }, [current, isClassTest])
   const navigationHeading = useRef(null)
+  const currentCard = useRef(null)
+  useEffect(() => {
+    const card = currentCard.current
+    if (!card) return
+    const row = card.parentElement
+    if (isClassTest) {
+      const top = card.getBoundingClientRect().top - row.getBoundingClientRect().top
+      if (top < 0 || top + card.offsetHeight > row.clientHeight) {
+        row.scrollTop += top - (row.clientHeight - card.offsetHeight) / 2
+      }
+      return
+    }
+    const offset = card.getBoundingClientRect().left - row.getBoundingClientRect().left
+    if (offset < 0 || offset + card.offsetWidth > row.clientWidth) {
+      row.scrollLeft += offset - (row.clientWidth - card.offsetWidth) / 2
+    }
+  }, [current, isClassTest])
   const submitDialog = useRef(null)
   const isPracticeHomework = isHomework && !exam.endsAt
-  const usesSubmitDialog = isClassTest || isPracticeHomework
-  const assessment = isClassTest ? 'class test' : isPracticeHomework ? 'practice test' : 'exam'
+  const canReview = isClassTest || isPracticeHomework
+  const usesSubmitDialog = canReview || exam.sunday
+  const assessment = isClassTest ? 'class test' : isPracticeHomework || exam.sunday ? 'practice test' : 'exam'
   const layout = sectionLayout(exam.questions)
   const entry = layout[current]
   const question = exam.questions[current]
@@ -223,8 +388,9 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
   const unanswered = `${remaining} unanswered ${remaining === 1 ? 'question' : 'questions'}`
 
   function goToQuestion(index) {
+    if (isClassTest) setVisited(prev => prev[index] ? prev : { ...prev, [index]: true })
     setCurrent(index)
-    questionHeading.current?.focus()
+    if (!isClassTest) questionHeading.current?.focus()
   }
 
   function chooseAnswer(answer) {
@@ -292,21 +458,28 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
 
   if (result) return isHomework && !exam.endsAt
     ? <HomeworkPracticeResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} />
-    : <ExamResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} showReview={!exam.endsAt} />
+    : <ExamResult result={result} questions={exam.questions} backTo={backTo} backLabel={backLabel} showReview={!exam.endsAt}
+        onRetry={exam.sunday ? onReload : undefined} />
 
-  return <div className={isPracticeHomework ? 'mx-auto max-w-4xl space-y-3 select-none' : 'space-y-4 select-none'} onCopy={(event) => event.preventDefault()}
+  return <div data-active-class-test={isClassTest || undefined} className={isPracticeHomework ? 'mx-auto max-w-4xl space-y-3 select-none' : 'space-y-4 select-none'} onCopy={(event) => event.preventDefault()}
     onContextMenu={(event) => event.preventDefault()} onDragStart={(event) => event.preventDefault()}>
-    <div className={`flex flex-wrap items-start justify-between gap-3 rounded-2xl border ${isPracticeHomework
+    {isClassTest && headerSlot && createPortal(
+      <div className="exam-timer" role="timer" aria-label="Time remaining" data-urgent={seconds <= 300}>
+        <Clock3 size={16} aria-hidden="true" />
+        <div><strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong>Time left</div>
+      </div>, headerSlot,
+    )}
+    {isClassTest && <div className="exam-stats">
+        <div><ClipboardList aria-hidden="true" /><span><strong>{total}</strong>Questions</span></div>
+        <div><Award aria-hidden="true" className="text-amber-500" /><span><strong>{exam.questions.reduce((sum, q) => sum + q.points, 0)}</strong>Marks</span></div>
+    </div>}
+    {!isClassTest && <div className={`flex flex-wrap items-start justify-between gap-3 rounded-2xl border ${isPracticeHomework
       ? 'border-blue-600 bg-linear-to-br from-blue-700 to-indigo-800 p-3 text-white shadow-md shadow-blue-900/15 sm:px-4'
       : 'border-blue-200 bg-blue-50 p-4'}`}>
       <div className="min-w-0">
         <h2 className="text-xl font-bold wrap-anywhere">{exam.title}</h2>
         {!isPracticeHomework && <p className="mt-1 text-sm font-medium text-blue-900">{answered} of {total} answered</p>}
       </div>
-      {seconds !== null && <p role="timer" aria-label="Time remaining"
-        className="rounded-xl bg-white px-3 py-2 font-bold tabular-nums text-blue-950">
-        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')} remaining
-      </p>}
       {!isPracticeHomework && <Link to={backTo} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-900 hover:underline"
         onClick={(event) => {
           if (submitting || (answered > 0 && !window.confirm('Leave this exam and discard your answers?'))) event.preventDefault()
@@ -324,96 +497,128 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
           <Zap size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> Switching tabs automatically submits your answers.
         </p>
       </div>}
-    </div>
-    {exam.instructions && <section aria-label="Test instructions" className={`rounded-xl border border-slate-200 bg-white ${isPracticeHomework ? 'p-3' : 'p-4'}`}>
+    </div>}
+    {!isClassTest && exam.instructions && <section aria-label="Test instructions" className={`rounded-xl border border-slate-200 bg-white ${isPracticeHomework ? 'p-3' : 'p-4'}`}>
       <h3 className="text-sm font-bold">Instructions</h3>
       <p className="mt-1 text-sm whitespace-pre-wrap wrap-anywhere">{exam.instructions}</p>
     </section>}
-    <div className={`grid items-start ${isPracticeHomework ? 'gap-3 lg:grid-cols-[minmax(0,1fr)_15rem]' : 'gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]'}`}>
-      <section ref={questionHeading} tabIndex={-1} aria-labelledby="practice-question-title" className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${isPracticeHomework ? 'p-3 sm:p-4' : 'p-4 sm:p-6'}`}>
-        {entry && <TestSectionHeading section={entry.section} />}
-        <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 ${isPracticeHomework ? 'pb-2' : 'pb-3'}`}>
-          <h3 id="practice-question-title" className="font-bold text-blue-900">
-            Question {entry?.number ?? current + 1} of {entry?.section.length ?? total}
-          </h3>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-            {questionLabels[question.type]}{question.points !== undefined && ` · ${question.points} pts`}
-          </span>
-        </div>
-        <fieldset key={question._id} disabled={submitting || autoSubmitting || seconds === 0} className={`min-w-0 ${isPracticeHomework ? 'mt-3 space-y-1.5' : 'mt-4 space-y-2'}`}>
-          <legend className={`max-w-full text-base font-semibold whitespace-pre-wrap wrap-anywhere ${isPracticeHomework ? 'mb-2' : 'mb-3'}`}>
-            {isPracticeHomework && <span className="font-bold text-blue-900">Q{current + 1}.{' '}</span>}{question.prompt}
-          </legend>
-          {isPracticeHomework && question.options?.length > 0 && <p className="mb-2 text-xs text-slate-600">
-            {question.type === 'multiple' ? 'Select all answers that apply.' : 'Select one answer.'}
-          </p>}
-          {question.options?.length ? question.options.map((option, index) => {
-            const multiple = question.type === 'multiple'
-            const choices = multiple ? answers[question._id] ?? [] : null
-            const selected = multiple ? choices.includes(index) : answers[question._id] === index
-            return <label key={index}
-            className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-blue-600 ${isPracticeHomework ? 'min-h-11 py-1.5' : 'min-h-12 py-2'} ${selected
-              ? 'border-blue-500 bg-blue-50 text-blue-950' : 'border-slate-200 hover:bg-slate-50'}`}>
-            <input type={multiple ? 'checkbox' : 'radio'} name={question._id} checked={selected}
-              onChange={() => chooseAnswer(multiple ? selected ? choices.filter((choice) => choice !== index) : [...choices, index] : index)}
-              className="shrink-0 accent-blue-700" />
-            <span className="shrink-0 font-bold">{optionLabels[index]}</span>
-            <span className="min-w-0 wrap-anywhere">{option}</span>
-          </label>
-          }) : question.type === 'long' ? <textarea aria-label="Your answer" rows={6} maxLength={3000}
-            value={answers[question._id] ?? ''} onChange={(event) => chooseAnswer(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 p-3 text-base select-text" />
-          : <input type="text" aria-label="Your answer" autoComplete="off" spellCheck={false} maxLength={question.type === 'short' ? 500 : 250}
-            value={answers[question._id] ?? ''} onChange={(event) => chooseAnswer(event.target.value)}
-            className="min-h-12 w-full rounded-xl border border-slate-300 px-3 text-base select-text focus-visible:outline-2 focus-visible:outline-blue-600" />}
-        </fieldset>
-        <div className={`flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 ${isPracticeHomework ? 'mt-3 pt-3' : 'mt-5 pt-4'}`}>
-          <Action quiet disabled={current === 0 || submitting} onClick={() => goToQuestion(current - 1)}>
-            <ArrowLeft size={16} aria-hidden="true" /> Previous
-          </Action>
-          <Action quiet={!isPracticeHomework} disabled={submitting || (!isPracticeHomework && current === total - 1)} onClick={() => {
-            if (current === total - 1) navigationHeading.current?.focus()
-            else goToQuestion(current + 1)
-          }}>
-            {isPracticeHomework ? current === total - 1 ? 'Review answers' : 'Next question' : 'Next'} <ArrowRight size={16} aria-hidden="true" />
-          </Action>
+    <div className={isClassTest ? 'exam-stack' : `grid items-start ${isPracticeHomework ? 'gap-3 lg:grid-cols-[minmax(0,1fr)_15rem]' : 'gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]'}`}>
+      <section ref={questionHeading} tabIndex={-1} aria-labelledby="practice-question-title" className="min-w-0 scroll-mt-20">
+        {entry && <div className="exam-section"><TestSectionHeading section={entry.section} /></div>}
+        <div className={isClassTest ? 'exam-question' : `rounded-2xl border border-slate-200 bg-white shadow-sm ${isPracticeHomework ? 'p-3 sm:p-4' : 'p-4 sm:p-6'}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 ${isPracticeHomework ? 'pb-2' : 'pb-3'}`}>
+            <h3 id="practice-question-title" className="font-bold text-blue-900">
+              Question {current + 1} of {total}
+            </h3>
+            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+              {isClassTest && question.type === 'mcq' ? 'MCQ' : questionLabels[question.type]}{question.points !== undefined && ` · ${question.points} ${question.points === 1 ? 'Mark' : 'Marks'}`}
+            </span>
+          </div>
+          <fieldset key={question._id} disabled={submitting || autoSubmitting || seconds === 0} className={`min-w-0 ${isPracticeHomework ? 'mt-3 space-y-1.5' : 'mt-4 space-y-2'}`}>
+            <legend className={`max-w-full text-base whitespace-pre-wrap wrap-anywhere ${isClassTest ? 'font-bold' : 'font-semibold'} ${isPracticeHomework ? 'mb-2' : 'mb-3'}`}>
+              {canReview && <span className="font-bold text-violet-800">Q{current + 1}.{' '}</span>}{question.prompt}
+            </legend>
+            {(isPracticeHomework || isClassTest) && question.options?.length > 0 && <p className="mb-2 text-xs text-slate-600">
+              {question.type === 'multiple' ? 'Select all answers that apply.' : 'Select one answer.'}
+            </p>}
+            {question.options?.length ? question.options.map((option, index) => {
+              const multiple = question.type === 'multiple'
+              const choices = multiple ? answers[question._id] ?? [] : null
+              const selected = multiple ? choices.includes(index) : answers[question._id] === index
+              return <label key={index}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-blue-600 ${isPracticeHomework ? 'min-h-11 py-1.5' : 'min-h-12 py-2'} ${selected
+                ? 'border-blue-500 bg-blue-50 text-blue-950' : 'border-slate-200 hover:bg-slate-50'}`}>
+              <input type={multiple ? 'checkbox' : 'radio'} name={question._id} checked={selected}
+                onChange={() => chooseAnswer(multiple ? selected ? choices.filter((choice) => choice !== index) : [...choices, index] : index)}
+                className="size-4 shrink-0 accent-blue-700" />
+              <span className="shrink-0 font-bold">{optionLabels[index]}</span>
+              <span className="min-w-0 wrap-anywhere">{option}</span>
+            </label>
+            }) : question.type === 'long' ? <textarea aria-label="Your answer" rows={6} maxLength={3000}
+              value={answers[question._id] ?? ''} onChange={(event) => chooseAnswer(event.target.value)}
+              className="w-full rounded-xl border border-slate-300 p-3 text-base select-text" />
+            : <input type="text" aria-label="Your answer" autoComplete="off" spellCheck={false} maxLength={question.type === 'short' ? 500 : 250}
+              value={answers[question._id] ?? ''} onChange={(event) => chooseAnswer(event.target.value)}
+              className="min-h-12 w-full rounded-xl border border-slate-300 px-3 text-base select-text focus-visible:outline-2 focus-visible:outline-blue-600" />}
+          </fieldset>
+          {!isClassTest && <div className={`flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 ${isPracticeHomework ? 'mt-3 pt-3' : 'mt-5 pt-4'}`}>
+            <Action quiet disabled={current === 0 || submitting} onClick={() => goToQuestion(current - 1)}>
+              <ArrowLeft size={16} aria-hidden="true" /> Previous
+            </Action>
+            <Action quiet={!canReview} disabled={submitting || (!canReview && current === total - 1)} onClick={() => {
+              if (current === total - 1) {
+                navigationHeading.current?.focus()
+              }
+              else goToQuestion(current + 1)
+            }}>
+              {isPracticeHomework ? current === total - 1 ? 'Review answers' : 'Next question' : 'Next'} <ArrowRight size={16} aria-hidden="true" />
+            </Action>
+          </div>}
         </div>
       </section>
-      <aside className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${isPracticeHomework ? 'min-w-0 space-y-3 p-3' : 'space-y-4 p-4'}`}>
-        <div>
-          <h3 ref={navigationHeading} tabIndex={isPracticeHomework ? -1 : undefined} className="rounded-sm font-bold">{isPracticeHomework ? 'Review your answers' : 'Questions'}</h3>
-          {isPracticeHomework && <p className="mt-1 text-sm text-slate-600">Select a question to revisit it before submitting.</p>}
+      <aside className={isClassTest ? 'exam-actions' : `min-w-0 rounded-2xl border border-slate-200 bg-white shadow-sm ${isPracticeHomework ? 'space-y-3 p-3' : 'space-y-4 p-4'}`}>
+        <div className={isClassTest ? 'exam-navigator' : 'space-y-3'}>
+          <div>
+            <h3 ref={navigationHeading} tabIndex={canReview ? -1 : undefined} className="scroll-mt-20 rounded-sm font-bold">{isClassTest ? <><LayoutGrid size={16} aria-hidden="true" /> Question Navigator</> : isPracticeHomework ? 'Review your answers' : 'Questions'}</h3>
+            {isPracticeHomework && <p className="mt-1 text-sm text-slate-600">Select a question to revisit it before submitting.</p>}
+          </div>
+          {isClassTest && <div className="exam-key">
+            <span><i aria-hidden="true" className="bg-amber-400" />Visited</span>
+            <span><i aria-hidden="true" className="border border-slate-300 bg-slate-100" />Not visited</span>
+            <span><i aria-hidden="true" className="bg-emerald-600" />Answered</span>
+          </div>}
+          <nav aria-label="Question navigation" className={isClassTest ? 'exam-numbers' : isPracticeHomework
+            ? 'flex gap-1.5 overflow-x-auto overscroll-x-contain p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+            : 'grid max-h-64 grid-cols-5 gap-1.5 overflow-y-auto p-0.5 sm:gap-2'}>
+            {exam.questions.map((item, index) => {
+              const label = index + 1
+              const filled = Object.hasOwn(validAnswers, item._id)
+              const status = filled ? 'answered' : !isClassTest ? 'unanswered' : visited[index] ? 'visited' : 'not visited'
+              return <button key={item._id} type="button" disabled={submitting} aria-current={index === current ? 'step' : undefined}
+                ref={canReview && index === current ? currentCard : null}
+                data-status={status} aria-label={`Question ${index + 1}, ${status}`} onClick={() => goToQuestion(index)}
+                className={`grid min-h-11 place-items-center rounded-lg border text-sm font-bold tabular-nums ${canReview ? 'min-w-11 shrink-0 px-2' : ''} ${filled
+                  ? 'border-emerald-200 bg-emerald-100 text-emerald-900' : 'border-slate-200 bg-slate-50 text-slate-700'} ${index === current
+                  ? 'ring-2 ring-blue-700 ring-inset' : ''}`}>
+                {label}
+              </button>
+            })}
+          </nav>
+          {isClassTest ? <span role="status" className="text-xs font-semibold text-violet-800 tabular-nums">{answered}/{total} answered</span> : <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-3 rounded-sm border border-emerald-200 bg-emerald-100" /> Answered</span>
+            <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-3 rounded-sm border border-slate-200 bg-slate-50" /> Unanswered</span>
+          </div>}
         </div>
-        <nav aria-label="Question navigation" className={isPracticeHomework
-          ? 'flex gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 pt-0.5 pb-2'
-          : 'grid grid-cols-5 gap-1.5 sm:gap-2'}>
-          {exam.questions.map((item, index) => {
-            const label = layout[index] ? layout[index].section.letter + layout[index].number : index + 1
-            const filled = Object.hasOwn(validAnswers, item._id)
-            return <button key={item._id} type="button" disabled={submitting} aria-current={index === current ? 'step' : undefined}
-              aria-label={`Question ${label}, ${filled ? 'answered' : 'unanswered'}`} onClick={() => goToQuestion(index)}
-              className={`grid min-h-11 place-items-center rounded-lg border text-sm font-bold tabular-nums ${isPracticeHomework ? 'min-w-11 shrink-0 px-2' : ''} ${filled
-                ? 'border-emerald-200 bg-emerald-100 text-emerald-900' : 'border-slate-200 bg-slate-50 text-slate-700'} ${index === current
-                ? 'ring-2 ring-blue-700 ring-inset' : ''}`}>
-              {label}
-            </button>
-          })}
-        </nav>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-slate-600">
-          <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-3 rounded-sm border border-emerald-200 bg-emerald-100" /> Answered</span>
-          <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="size-3 rounded-sm border border-slate-200 bg-slate-50" /> Unanswered</span>
-        </div>
-        {error && <p role="alert" className="text-sm text-red-700">{error.message}</p>}
-        {error?.status === 409
-          ? <Action quiet onClick={onReload}>Reload exam</Action>
-          : <PrimaryButton loading={submitting} loadingLabel="Submitting…"
-            aria-haspopup={usesSubmitDialog && !autoSubmitting ? 'dialog' : undefined}
-            onClick={() => {
-              if (usesSubmitDialog && !autoSubmitting) submitDialog.current.showModal()
-              else void submit()
-            }}>
-            {autoSubmitting ? 'Retry submission' : `Submit ${assessment}`}
-          </PrimaryButton>}
+        {isClassTest ? <footer className="exam-footer">
+          {error && <p role="alert" className="mx-auto mb-2 max-w-2xl text-sm text-red-700">{error.message}</p>}
+          <div>
+            {current > 0 && !autoSubmitting && <Action quiet disabled={submitting} onClick={() => goToQuestion(current - 1)}>
+              <ArrowLeft size={16} aria-hidden="true" /> Previous
+            </Action>}
+            {error?.status === 409 ? <Action quiet onClick={onReload}>Reload exam</Action>
+              : current < total - 1 && !autoSubmitting
+                ? <PrimaryButton disabled={submitting} onClick={() => goToQuestion(current + 1)}>
+                  Next <ArrowRight size={17} aria-hidden="true" />
+                </PrimaryButton>
+                : <PrimaryButton key="submit" loading={submitting} loadingLabel="Submitting..."
+                  aria-haspopup={autoSubmitting ? undefined : 'dialog'}
+                  onClick={() => autoSubmitting ? submit(true) : submitDialog.current.showModal()}>
+                  <Send size={16} aria-hidden="true" /> {autoSubmitting ? 'Retry submission' : 'Submit test'}
+                </PrimaryButton>}
+          </div>
+        </footer> : <>
+          {error && <p role="alert" className="text-sm text-red-700">{error.message}</p>}
+          {error?.status === 409
+            ? <Action quiet onClick={onReload}>Reload exam</Action>
+            : <PrimaryButton loading={submitting} loadingLabel="Submitting…"
+              aria-haspopup={usesSubmitDialog && !autoSubmitting ? 'dialog' : undefined}
+              onClick={() => {
+                if (usesSubmitDialog && !autoSubmitting) submitDialog.current.showModal()
+                else void submit()
+              }}>
+              {autoSubmitting ? 'Retry submission' : `Submit ${assessment}`}
+            </PrimaryButton>}
+        </>}
       </aside>
     </div>
     {usesSubmitDialog && <dialog ref={submitDialog} aria-labelledby="assessment-submit-title" aria-describedby="assessment-submit-description"
@@ -422,7 +627,7 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
       <h3 id="assessment-submit-title" className="text-lg font-bold">Submit {assessment}?</h3>
       <p id="assessment-submit-description" className="mt-2 text-sm leading-relaxed text-slate-600">
         {remaining > 0 ? `You have ${unanswered}. ` : 'You’ve answered every question. '}
-        Once you submit, your answers are final.
+        {exam.sunday ? 'You can review your answers and practice again today.' : 'Once you submit, your answers are final.'}
       </p>
       <div className="mt-5 grid grid-cols-2 items-stretch gap-2">
         <Action quiet onClick={() => submitDialog.current.close()}>Keep working</Action>
@@ -432,31 +637,44 @@ function ExamAttempt({ exam, endpoint, backTo, backLabel, isHomework, isClassTes
   </div>
 }
 
-export default function StudentPracticeExam({ classTest = false, roomEndpoint }) {
+export default function StudentPracticeExam({ classTest = false, roomEndpoint, sunday = false }) {
   const { lessonId, homeworkId } = useParams()
   const [query] = useSearchParams()
-  const fromHome = query.get('from') === 'home'
+  const fromHome = sunday || query.get('from') === 'home'
   const fromScores = classTest && query.get('from') === 'scores'
   const returnView = query.get('from') === 'learn' ? 'learn' : 'classes'
   const backTo = roomEndpoint ? { search: '' } : fromScores ? '/student?view=scores' : classTest || fromHome
     ? '/student' : `/student?view=${homeworkId ? 'homework' : returnView}`
   const backLabel = roomEndpoint ? 'Back to lesson' : fromScores ? 'Back to exam scores' : classTest || fromHome
     ? 'Back to dashboard' : homeworkId ? 'Back to homework' : 'Back to lessons'
-  const endpoint = roomEndpoint ?? (homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`)
+  const endpoint = sunday ? '/student/sunday-practice' : roomEndpoint ?? (homeworkId ? `/student/homework/${homeworkId}/practice` : `/student/lesson-plans/${lessonId}/practice`)
   const exam = useResource(endpoint)
+  const [headerSlot, setHeaderSlot] = useState(null)
+  const headerTitle = classTest || exam.data?.endsAt
+    ? exam.data?.title || 'Class test'
+    : homeworkId ? 'Practice homework' : 'Practice exam'
 
-  return <div data-student-exam-page className="min-h-dvh bg-slate-100 text-slate-950 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:h-dvh [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
-    <header className="shrink-0 bg-slate-950 text-white">
+  const timedPage = classTest || exam.data?.endsAt
+  const organization = exam.data?.organization
+  return <div data-student-exam-page className="min-h-dvh bg-slate-100 text-slate-950 has-[.test-start]:flex has-[.test-start]:flex-col [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:h-dvh [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
+    <header className={`shrink-0 ${timedPage ? 'sticky top-0 z-20 border-b border-slate-200 bg-white text-slate-950 shadow-sm' : 'bg-slate-950 text-white'}`}>
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:px-6">
-        <span className="grid size-10 place-items-center rounded-xl bg-blue-800"><ClipboardList size={22} aria-hidden="true" /></span>
-        <h1 className="text-lg font-bold">{classTest || exam.data?.endsAt ? 'Class test' : homeworkId ? 'Practice homework' : 'Practice exam'}</h1>
+        {timedPage ? <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full bg-indigo-100 text-sm font-bold text-indigo-800 ring-1 ring-slate-200">
+          {profileInitials(organization?.name)}
+          {organization?.logo && <img key={organization.logo} src={organization.logo} alt={organization.name}
+            referrerPolicy="no-referrer" onError={event => { event.currentTarget.hidden = true }}
+            className="absolute inset-0 size-full rounded-full bg-white object-contain" />}
+        </span> : <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white"><ClipboardList size={22} aria-hidden="true" /></span>}
+        <h1 className="min-w-0 line-clamp-2 text-base leading-tight font-bold wrap-anywhere sm:text-lg" title={headerTitle}>{headerTitle}</h1>
+        <div ref={setHeaderSlot} className="shrink-0 empty:hidden" />
       </div>
     </header>
-    <main className="mx-auto max-w-6xl px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:min-h-0 [@media(min-height:420px)]:has-[.homework-practice-results]:w-full [@media(min-height:420px)]:has-[.homework-practice-results]:flex-1 [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
+    <main className="mx-auto max-w-6xl px-4 pt-4 has-[.test-start]:flex has-[.test-start]:w-full has-[.test-start]:flex-1 has-[.test-start]:flex-col has-[.test-start]:pb-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 [@media(min-height:420px)]:has-[.homework-practice-results]:flex [@media(min-height:420px)]:has-[.homework-practice-results]:min-h-0 [@media(min-height:420px)]:has-[.homework-practice-results]:w-full [@media(min-height:420px)]:has-[.homework-practice-results]:flex-1 [@media(min-height:420px)]:has-[.homework-practice-results]:flex-col">
       {exam.error && <Link className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-900 hover:underline"
         to={backTo}><ArrowLeft size={17} aria-hidden="true" /> {backLabel}</Link>}
       <Resource resource={exam}>
-        {exam.data && <ExamAttempt key={`${endpoint}/${exam.data.revision}`} exam={exam.data}
+        {exam.data?.needsStart ? <ClassTestStart headerSlot={headerSlot} key={endpoint} exam={exam.data} endpoint={endpoint}
+          backTo={backTo} backLabel={backLabel} onReload={exam.retry} /> : exam.data && <ExamAttempt headerSlot={headerSlot} key={`${endpoint}/${exam.data.revision}`} exam={exam.data}
           endpoint={endpoint} backTo={backTo} backLabel={backLabel} isHomework={Boolean(homeworkId)}
           isClassTest={classTest || Boolean(exam.data.endsAt)} onReload={exam.retry} />}
       </Resource>

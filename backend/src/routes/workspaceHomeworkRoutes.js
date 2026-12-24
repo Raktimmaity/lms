@@ -33,7 +33,10 @@ const multipart = multer({
   defParamCharset: 'utf8',
   limits: { files: maxAttachments, fileSize: 8 * 1024 * 1024, fields: 6, fieldSize: 24000, parts: 12, fieldNestingDepth: 0 },
 }).array('attachments', maxAttachments)
-const remarksSchema = z.strictObject({ remarks: z.string().trim().min(1, 'Enter your remarks.').max(3000) })
+const remarksSchema = z.strictObject({
+  remarks: z.string().trim().min(1, 'Enter your remarks.').max(3000),
+  gradePercent: z.number().min(0).max(100).nullable().optional(),
+})
 const detailsSchema = z.strictObject({
   title: name,
   instructions: z.string().trim().min(1, 'Enter the homework instructions.').max(5000),
@@ -49,6 +52,8 @@ const testStart = z.iso.datetime().transform((value) => new Date(value))
 const classTestSchema = practiceSchema.omit({ batchId: true, lessonPlanId: true, dueDate: true }).extend({
   type: z.literal('class-test'),
   className: z.string().trim().min(1).max(80),
+  chapter: z.string().trim().max(120).optional(),
+  topic: z.string().trim().max(120).optional(),
   startsAt: testStart,
   durationMinutes: z.number().int().min(1).max(360),
   questions: testQuestions,
@@ -323,7 +328,7 @@ router.get('/homework/:id/submissions', async (req, res) => {
   }
   const [submitted, pending, pendingTotal] = await Promise.all([
     submittedLimit ? HomeworkSubmission.find({ ...scope, studentId: { $in: submittedIds } })
-      .select('studentId file remarks reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').sort({ createdAt: -1, _id: -1 })
+      .select('studentId file remarks gradePercent reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').sort({ createdAt: -1, _id: -1 })
       .skip(offset).limit(submittedLimit).lean() : [],
     pendingLimit && eligibleIds.length ? Student.find(pendingScope).select('name').sort({ nameKey: 1, _id: 1 })
       .skip(Math.max(0, offset - submittedTotal)).limit(pendingLimit).lean() : [],
@@ -414,11 +419,12 @@ async function reviewSubmission(req, changes) {
   return transaction(async (session) => {
     const organizationId = await lockWorkspace(req.organizationId, req.user._id, session)
     const homework = await findHomework(req, session)
+    if (changes.gradePercent !== undefined && homework.type !== 'file') throw new ApiError(400, 'Only file assignments accept a percentage.')
     const updated = await HomeworkSubmission.findOneAndUpdate(
       { _id: submissionId, homeworkId, organizationId },
       { $set: { ...changes, reviewedAt: new Date(), reviewedBy: req.user._id } },
       { session, returnDocument: 'after' },
-    ).select('studentId remarks reviewedAt')
+    ).select('studentId remarks gradePercent reviewedAt')
     if (!updated) throw new ApiError(404, 'Submission not found.')
     await recordStudentNotification({
       organizationId, batchId: homework.batchId, studentId: updated.studentId, title: 'Homework reviewed',

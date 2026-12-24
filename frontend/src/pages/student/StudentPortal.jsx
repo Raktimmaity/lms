@@ -19,6 +19,8 @@ import { useList, useResource } from '../../hooks/useResource.js'
 import { clearCachedRequest, signOut } from '../../services/api.js'
 import StudentHomework from './StudentHomework.jsx'
 import StudentDictionary from './StudentDictionary.jsx'
+import WeakAreas from './WeakAreas.jsx'
+import { Target } from 'lucide-react'
 import StudentNotifications from './StudentNotifications.jsx'
 import { useStudentNotifications } from './StudentNotificationContext.js'
 import { StudentDashboardSkeleton, StudentNameSkeleton, StudentNavigation, WordOfDaySkeleton } from './StudentPortalSkeleton.jsx'
@@ -34,6 +36,7 @@ const feeMonth = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeri
 const hour = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' })
 const moreViews = [
   { view: 'scores', label: 'Exam Scores', icon: 'score', tone: 'purple' },
+  { view: 'weak-areas', label: 'Weak Areas', icon: 'target', tone: 'orange' },
   { view: 'submissions', label: 'Submitted Homework', icon: 'homework', tone: 'pink' },
   { view: 'fees', label: 'Fees', icon: 'fees', tone: 'green' },
   { view: 'syllabus', label: 'Syllabus Completion', icon: 'exams', tone: 'blue' },
@@ -305,7 +308,9 @@ function useAvailableClassTests(assignments) {
   const tests = (assignments ?? []).filter(({ type, submission }) => type === 'class-test' && !submission)
     .map((test) => {
       const start = Date.parse(test.startsAt)
-      return { test, start, end: start + test.durationMinutes * 60_000, open: start <= now }
+      const end = test.started ? start + test.durationMinutes * 60_000
+        : test.entryEndsAt ?? start + Math.min(30, test.durationMinutes) * 60_000
+      return { test, start, end, open: start <= now }
     })
     .filter(({ end }) => end > now).sort((a, b) => a.start - b.start)
   const nextChange = Math.min(...tests.map(({ start, end }) => now < start ? start : end))
@@ -385,11 +390,16 @@ function FeaturedClassTest({ entry }) {
           <time dateTime={test.startsAt}>{testSchedule(test, { showZone: false })}</time>
         </p>
       </div>
-      <div className="shrink-0">
-        {open ? <Link to={`/student/class-tests/${test._id}`} aria-label={`Start now: ${test.title}`}
+      <div className="shrink-0 text-center">
+        {open ? <Link to={`/student/class-tests/${test._id}`} aria-label={`${test.started ? 'Continue' : 'Start now'}: ${test.title}`}
           className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white px-3 text-xs font-bold text-indigo-800 shadow-sm hover:bg-indigo-50 sm:px-4 sm:text-sm">
-          Start now <ArrowRight size={15} aria-hidden="true" />
+          {test.started ? 'Continue' : 'Start now'} <ArrowRight size={15} aria-hidden="true" />
         </Link> : <TestCountdown key={test._id} start={start} />}
+        {open && <p className="mt-1.5 text-[11px] font-semibold text-blue-50 sm:text-xs">
+          {test.started ? 'Finish by' : 'Start before'} {new Date(entry.end).toLocaleTimeString('en-IN', {
+            hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
+          })}
+        </p>}
       </div>
     </div>
   </section>
@@ -413,7 +423,7 @@ function DashboardClassTests({ tests }) {
           </div>
           {open ? <Link to={`/student/class-tests/${test._id}`} aria-label={`Open test: ${test.title}`}
             className="inline-flex min-h-11 shrink-0 items-center rounded-xl bg-primary-dark px-3 text-xs font-semibold text-white">
-            Open test
+            {test.started ? 'Continue' : 'Open test'}
           </Link> : <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Scheduled</span>}
         </li>
       ))}
@@ -431,6 +441,7 @@ const statIconPaths = {
 }
 
 function StatIcon({ type, className = 'student-stat-icon' }) {
+  if (type === 'target') return <Target className={className} aria-hidden="true" />
   if (type === 'doubt') return <MessageCircle className={className} aria-hidden="true" />
   if (type === 'feedback') return <MessageSquareText className={className} aria-hidden="true" />
   return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -493,6 +504,35 @@ function StudentBatchSection({ id, title, batches, slots, completed, today, spec
   </section>
 }
 
+function SundayPracticeCard() {
+  const [day, setDay] = useState(homeworkToday)
+  useEffect(() => {
+    const refresh = () => setDay(homeworkToday())
+    const midnight = Date.parse(day + 'T00:00:00+05:30') + 86_400_000
+    const timer = window.setTimeout(refresh, Math.max(0, midnight - Date.now()) + 100)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [day])
+  const sunday = new Date(day).getUTCDay() === 0
+  const summary = useResource(sunday ? '/student/sunday-practice?summary=1' : null)
+  if (!sunday || !summary.data?.count) return null
+  return <Link to="/student/sunday-practice"
+    className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-800 to-violet-700 p-4 text-white shadow-sm">
+    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/15"><ClipboardPenLine size={22} aria-hidden="true" /></span>
+    <span className="min-w-0 flex-1">
+      <strong className="block">Sunday practice</strong>
+      <span className="block text-xs leading-relaxed">{summary.data.count} questions · Unlimited attempts</span>
+      <span className="block text-xs text-indigo-100">Open until midnight today</span>
+    </span>
+    <span className="flex items-center gap-1 rounded-xl bg-white px-3 py-2 text-sm font-bold text-indigo-800">
+      Start <ArrowRight size={15} aria-hidden="true" />
+    </span>
+  </Link>
+}
+
 function Home({ data, upcomingSlots, groups, onNavigate, onLearn, subject }) {
   const completed = [...(data.completedClasses ?? [])].sort((a, b) =>
     b.date.localeCompare(a.date) || b.startTime.localeCompare(a.startTime))
@@ -508,6 +548,7 @@ function Home({ data, upcomingSlots, groups, onNavigate, onLearn, subject }) {
   return <div className="space-y-3">
     <Greeting student={data.student} subject={subject} hasUpcoming={Boolean(tests.length || data.upcoming)} />
     {tests.length ? <FeaturedClassTest entry={tests[0]} /> : data.upcoming && <Upcoming slot={data.upcoming} />}
+    <SundayPracticeCard />
     <div className="student-stats">
       <button type="button" onClick={() => onNavigate('homework', 'Pending')} className="student-quick-tile student-tone-pink">
         <StatIcon type="homework" />
@@ -1211,6 +1252,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
           refreshNotificationView(next)
           navigate(next)
         }} />
+        : view === 'weak-areas' ? <WeakAreas />
         : view === 'study-feedback' ? <StudyFeedback />
         : view === 'syllabus' ? <Resource resource={syllabus}>
           {syllabus.data && <SyllabusCompletion chapters={syllabus.data} />}

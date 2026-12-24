@@ -44,6 +44,8 @@ const createSchema = z.discriminatedUnion('type', [
   schema.omit({ batchId: true, lessonPlanId: true, dueDate: true }).extend({
     type: z.literal('class-test'),
     className: z.string().min(1, 'Choose a class.'),
+    chapter: z.string().trim().max(120).optional(),
+    topic: z.string().trim().max(120).optional(),
     instructions: z.string().trim().max(5000),
     startsAt: testStart.refine((value) => Date.parse(value + ':00+05:30') > Date.now(), {
       message: 'Choose a future test start time.',
@@ -79,7 +81,7 @@ const defaultTestInstructions = [
 
 const classTestSteps = [
   { title: 'Choose a class', label: 'Class', Icon: BookOpen, fields: ['className'] },
-  { title: 'Test details', label: 'Details', Icon: CalendarDays, fields: ['title', 'instructions', 'startsAt', 'durationMinutes'] },
+  { title: 'Test details', label: 'Details', Icon: CalendarDays, fields: ['title', 'chapter', 'topic', 'instructions', 'startsAt', 'durationMinutes'] },
   { title: 'Add questions', label: 'Questions', Icon: ListChecks, fields: ['questions'] },
   { title: 'Preview class test', label: 'Preview', Icon: ClipboardCheck },
 ]
@@ -370,6 +372,11 @@ export function HomeworkForm({ path, draftKey, draft, assignment, initialBatchId
             </h2>}
             <Field label={isClassTest ? 'Test title' : 'Homework title'}
               placeholder={isClassTest ? 'e.g. English Grammar - Tenses' : undefined} {...register('title')} error={errors.title?.message} />
+            {isClassTest && !assignment && <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Chapter (optional)" maxLength={120} {...register('chapter')} error={errors.chapter?.message} />
+              <Field label="Topic (optional)" maxLength={120} {...register('topic')} error={errors.topic?.message} />
+              <p className="text-xs text-secondary sm:col-span-2">Use the same names as the lesson so students can track results by topic.</p>
+            </div>}
             <Field label={assignment || hasQuestions ? 'Instructions (optional)' : 'Instructions'} multiline rows={isClassTest ? 7 : 4} maxLength={5000}
               placeholder={isClassTest ? 'Add instructions for students before they start the test' : undefined}
               {...register('instructions')} error={errors.instructions?.message} />

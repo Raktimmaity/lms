@@ -6,6 +6,10 @@ import FeePayment from '../models/FeePayment.js'
 import LessonPlan, { lessonContentDetails, studentLessonSummary } from '../models/LessonPlan.js'
 import Homework, { homeworkDetails, homeworkForBatches, publicHomework } from '../models/Homework.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
+import ClassTestEntry from '../models/ClassTestEntry.js'
+import PracticeProgress from '../models/PracticeProgress.js'
+import { summarizeAreas } from '../utils/weakAreas.js'
+import { testEntryEnd } from '../utils/classTest.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import StudyResource from '../models/StudyResource.js'
 import ApiError from '../utils/ApiError.js'
@@ -21,6 +25,7 @@ import { lessonPractice } from './lessonPractice.js'
 import { objectId, parse } from '../utils/validation.js'
 import { wordOfDay } from '../utils/wordOfDay.js'
 import studentHomeworkRoutes from './studentHomeworkRoutes.js'
+import sundayPractice from './sundayPractice.js'
 import studentNotificationRoutes from './studentNotificationRoutes.js'
 import { studentDoubtRoutes } from './lessonDoubtRoutes.js'
 
@@ -28,8 +33,20 @@ const router = Router()
 const dictionaryWord = z.string().trim().toLowerCase().max(64)
   .regex(/^[a-z]+(?:[' -][a-z]+)*$/, 'Enter an English word or phrase.')
 router.use('/homework', studentHomeworkRoutes)
+router.use('/sunday-practice', sundayPractice)
 router.use(studentNotificationRoutes)
 router.use(studentDoubtRoutes)
+router.get('/weak-areas', async (req, res) => {
+  const { student, organizationId } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  const scope = { organizationId, studentId: student._id }
+  const [submissions, progress] = await Promise.all([
+    HomeworkSubmission.find(scope).select('homeworkId gradePercent result.score result.total result.pendingGrading')
+      .populate({ path: 'homeworkId', match: { organizationId, deletedAt: null }, select: 'type title chapter topic' }).lean(),
+    PracticeProgress.find(scope).select('source scores').lean(),
+  ])
+  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Study progress', summarizeAreas(submissions, progress)))
+})
+
 router.get('/study-feedback', async (req, res) => {
   const { student } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
   res.json(new ApiResponse('Study feedback retrieved', student.studyFeedback ?? null))
@@ -56,7 +73,8 @@ router.get('/word-of-the-day', async (_req, res) => {
 
 async function findStudentLesson(req, fields) {
   const id = parse(objectId, req.params.id)
-  const { organizationId, classes } = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  req.studentContext = await studentWorkspace(req.user._id, null, req.loginOrganization._id)
+  const { organizationId, classes } = req.studentContext
   return LessonPlan.findOne({
     _id: id, organizationId, batchId: { $in: classes.map(({ _id }) => _id) },
   }).select(fields)
@@ -70,7 +88,15 @@ router.get('/lesson-plans/:id/materials/:fileId', async (req, res) => {
   await sendHomeworkFile(res, file, { lesson: true, previewText: req.query.preview === 'text' })
 })
 
-const practice = lessonPractice(findStudentLesson)
+const practice = lessonPractice(findStudentLesson, async (req, plan, result) => {
+  const { organizationId, student } = req.studentContext
+  const { chapter, topic, title } = plan
+  await PracticeProgress.updateOne(
+    { organizationId, studentId: student._id, source: 'lesson', setKey: String(plan._id) },
+    { $set: { scores: [{ chapter, topic, title, score: result.score, total: result.total }] } },
+    { upsert: true },
+  )
+})
 router.get('/lesson-plans/:id/practice', practice.get)
 router.post('/lesson-plans/:id/practice', practice.submit)
 
@@ -181,9 +207,15 @@ router.get('/portal', async (req, _res, next) => {
     batchId: plan.batchId, name: classNames.get(String(plan.batchId)), date: plan.date,
     startTime: plan.startTime, endTime: plan.endTime, lessonPlan: plan,
   }))
-  const submissions = homework.length ? await HomeworkSubmission.find({
-    organizationId, studentId: student._id, homeworkId: { $in: homework.map(({ _id }) => _id) },
-  }).select('homeworkId file remarks reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').lean() : []
+  const studentScope = { organizationId, studentId: student._id }
+  const [submissions, entries] = await Promise.all([
+    homework.length ? HomeworkSubmission.find({
+      ...studentScope, homeworkId: { $in: homework.map(({ _id }) => _id) },
+    }).select('homeworkId file remarks gradePercent reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').lean() : [],
+    homework.some(item => item.type === 'class-test')
+      ? ClassTestEntry.distinct('homeworkId', { ...studentScope, expiresAt: { $gt: new Date() } }) : [],
+  ])
+  const started = new Set(entries.map(String))
   const byHomework = new Map(submissions.map(({ homeworkId, file, ...item }) =>
     [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {
@@ -197,6 +229,7 @@ router.get('/portal', async (req, _res, next) => {
     resources, fees: feeSummary,
     homework: homework.map((item) => ({
       ...publicHomework(item), className: item.testClassName ?? classNames.get(String(item.batchId)),
+      ...(item.type === 'class-test' && { entryEndsAt: testEntryEnd(item), started: started.has(String(item._id)) }),
       submission: byHomework.get(String(item._id)),
     })),
   }))

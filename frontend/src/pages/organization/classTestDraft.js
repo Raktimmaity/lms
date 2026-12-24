@@ -9,6 +9,8 @@ const draftSchema = z.object({
   values: z.object({
     type: z.literal('class-test'),
     className: z.string(),
+    chapter: z.string().optional(),
+    topic: z.string().optional(),
     title: z.string(),
     instructions: z.string(),
     startsAt: z.string(),

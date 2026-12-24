@@ -126,6 +126,7 @@ export default function AppRoutes() {
         <Route element={<StudentNotificationLayout />}>
           <Route path="/student" element={<StudentPortal darkMode={studentDark} onToggleTheme={toggleStudentTheme} />} />
           <Route path="/student/practice/:lessonId" element={<StudentPracticeExam />} />
+          <Route path="/student/sunday-practice" element={<StudentPracticeExam sunday />} />
           <Route path="/student/homework/:homeworkId/practice" element={<StudentPracticeExam />} />
           <Route path="/student/class-tests/:homeworkId" element={<StudentPracticeExam classTest />} />
         </Route>
