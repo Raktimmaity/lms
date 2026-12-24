@@ -9,6 +9,8 @@ const schema = new mongoose.Schema({
   batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'Batch' },
   title: { type: String, required: true },
   detail: String,
+  scheduleChange: Boolean,
+  classSlot: String,
   view: { type: String, required: true, validate(value) {
     return (this.teacherId ? ['student-doubts', 'pending-fees'] : notificationViews).includes(value)
   } },

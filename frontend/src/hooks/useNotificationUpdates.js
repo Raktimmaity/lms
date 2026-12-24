@@ -2,10 +2,17 @@ import { useEffect, useEffectEvent } from 'react'
 import toast from 'react-hot-toast'
 import { io } from 'socket.io-client'
 
-export function useNotificationUpdates(sessionKey, retry) {
-  const refresh = useEffectEvent(retry)
-  useEffect(() => {
-    if (!sessionKey) return
+const connections = new Map()
+const supportMessages = {
+  bug: 'New bug report',
+  feedback: 'New app feedback',
+  suggestion: 'New feature suggestion',
+  status: 'Your support submission was updated',
+}
+
+function connect(sessionKey) {
+  let connection = connections.get(sessionKey)
+  if (!connection) {
     const api = new URL(import.meta.env.VITE_API_URL?.trim() || '/api', window.location.href)
     const socket = io(api.origin, {
       path: `${api.pathname.replace(/\/$/, '')}/socket.io`,
@@ -13,6 +20,19 @@ export function useNotificationUpdates(sessionKey, retry) {
       tryAllTransports: true,
       withCredentials: true,
     })
+    connection = { socket, listeners: 0 }
+    connections.set(sessionKey, connection)
+  }
+  connection.listeners++
+  return connection
+}
+
+export function useNotificationUpdates(sessionKey, retry, channel = 'notifications') {
+  const refresh = useEffectEvent(retry)
+  useEffect(() => {
+    if (!sessionKey) return
+    const connection = connect(sessionKey)
+    const { socket } = connection
     let refreshTimer
     function scheduleRefresh() {
       clearTimeout(refreshTimer)
@@ -24,10 +44,13 @@ export function useNotificationUpdates(sessionKey, retry) {
       scheduleRefresh()
     }
     socket.on('notifications:ready', scheduleRefresh)
-    socket.on('notifications:changed', (isNew) => {
+    function onChange(event) {
       scheduleRefresh()
-      if (isNew && document.visibilityState === 'visible') toast('New notification', { id: 'portal-notification', icon: '🔔' })
-    })
+      const message = channel === 'support' ? supportMessages[event] : event && 'New notification'
+      if (message && document.visibilityState === 'visible') toast(message, { id: `${channel}-notification`, icon: '🔔' })
+    }
+    socket.on(`${channel}:changed`, onChange)
+    if (socket.connected) scheduleRefresh()
     document.addEventListener('visibilitychange', refreshWhenVisible)
     window.addEventListener('focus', refreshWhenVisible)
     window.addEventListener('pageshow', refreshWhenVisible)
@@ -40,7 +63,12 @@ export function useNotificationUpdates(sessionKey, retry) {
       window.removeEventListener('focus', refreshWhenVisible)
       window.removeEventListener('pageshow', refreshWhenVisible)
       window.removeEventListener('online', refreshWhenVisible)
-      socket.disconnect()
+      socket.off('notifications:ready', scheduleRefresh)
+      socket.off(`${channel}:changed`, onChange)
+      if (--connection.listeners === 0) {
+        connections.delete(sessionKey)
+        socket.disconnect()
+      }
     }
-  }, [sessionKey])
+  }, [sessionKey, channel])
 }

@@ -1,6 +1,6 @@
-import { weekdays } from '../models/Batch.js'
 import LessonPlan from '../models/LessonPlan.js'
 import { effectiveBatchStatus } from './batchAccess.js'
+import { scheduledOccurrences } from './classSchedule.js'
 
 // Private rooms use one date key per day in the existing session index.
 const privateDay = { startTime: '00:00', endTime: '23:59', allDay: true }
@@ -20,23 +20,24 @@ export function isUpcomingSession(date, startTime, clock = lessonClock()) {
   return date > clock.date || (date === clock.date && startTime > clock.time)
 }
 
-export function availableLessonSessions(batch, plans, now = new Date()) {
+export const lessonPlanningDays = 84
+
+export function availableLessonSessions(batch, plans, now = new Date(), changes = []) {
   if (effectiveBatchStatus(batch) !== 'ACTIVE') return []
   const clock = lessonClock(now)
   const start = new Date(`${clock.date}T00:00:00Z`).getTime()
   const booked = new Set(plans.map((plan) => `${plan.date}/${plan.startTime}`))
-  const sorted = [...batch.schedule].sort((a, b) => a.startTime.localeCompare(b.startTime))
   const sessions = []
-  for (let day = 0; day < 84; day++) {
+  for (let day = 0; day < lessonPlanningDays; day++) {
     const dayDate = new Date(start + day * 86400000)
     const date = dayDate.toISOString().slice(0, 10)
     if (batch.batchType === 'private') {
       if (!booked.has(`${date}/${privateDay.startTime}`)) sessions.push({ date, ...privateDay })
       continue
     }
-    const weekday = weekdays[(dayDate.getUTCDay() + 6) % 7]
-    for (const { weekday: scheduledDay, startTime, endTime } of sorted) {
-      if (scheduledDay === weekday && isUpcomingSession(date, startTime, clock) && !booked.has(`${date}/${startTime}`)) {
+    const slots = scheduledOccurrences(batch, date, changes).sort((a, b) => a.startTime.localeCompare(b.startTime))
+    for (const { startTime, endTime } of slots) {
+      if (isUpcomingSession(date, startTime, clock) && !booked.has(`${date}/${startTime}`)) {
         sessions.push({ date, startTime, endTime })
       }
     }
@@ -44,11 +45,9 @@ export function availableLessonSessions(batch, plans, now = new Date()) {
   return sessions
 }
 
-export function scheduledSlot(batch, date, startTime) {
+export function scheduledSlot(batch, date, startTime, changes = []) {
   if (batch.batchType === 'private') return startTime === privateDay.startTime ? privateDay : undefined
-  const day = new Date(`${date}T00:00:00Z`).getUTCDay()
-  const weekday = weekdays[(day + 6) % 7]
-  return batch.schedule.find((slot) => slot.weekday === weekday && slot.startTime === startTime)
+  return scheduledOccurrences(batch, date, changes).find((slot) => slot.startTime === startTime)
 }
 
 function slotKey({ batchId, date, startTime }) {

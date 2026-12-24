@@ -91,7 +91,7 @@ export function NotificationInbox({ notifications, onOpen, pushEndpoint, heading
           <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
             {items.map((item) => <NotificationRow key={item._id} item={item} now={now} onClick={() => {
               if (!item.readAt) void notifications.markRead(item._id)
-              onOpen(item.view)
+              onOpen(item.view, item)
             }} />)}
           </ul>
         </section>)}

@@ -17,7 +17,8 @@ import { dictionarySuggestions, lookupDictionary } from '../utils/dictionary.js'
 import { billingMonth, enrollmentFees } from '../utils/feeCalendar.js'
 import { groupBy } from '../utils/groupBy.js'
 import { sendHomeworkFile } from '../utils/homeworkStorage.js'
-import { planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
+import { lessonClock, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
+import { addScheduleDays, classChanges, dayMinutes, scheduleWindow } from '../utils/classSchedule.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
 import { studentWorkspace } from '../utils/studentWorkspace.js'
 import { lessonPractice } from './lessonPractice.js'
@@ -122,10 +123,11 @@ router.get('/portal', async (req, _res, next) => {
   const { student, organization, organizationId, enrollments, enrolledClasses, classes } = req.studentContext
 
   const currentMonth = billingMonth()
-  const { today, upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes, new Date(), Infinity)
+  const now = new Date()
+  const { date: today } = lessonClock(now)
   const feeEnrollments = enrollments.filter(({ monthlyFee }) => monthlyFee > 0)
   const classIds = classes.map(({ _id }) => _id)
-  const [resources, payments, plans, homework, feeClasses] = await Promise.all([
+  const [resources, payments, plans, homework, feeClasses, changes] = await Promise.all([
     classes.length ? StudyResource.find({
       organizationId, archivedAt: null, $or: [{ batchId: null }, { batchId: { $in: classIds } }],
     }).select('category title content createdAt batchId').sort({ createdAt: -1, _id: -1 }).lean() : [],
@@ -145,7 +147,9 @@ router.get('/portal', async (req, _res, next) => {
     feeEnrollments.length ? Batch.find({
       organizationId, _id: { $in: feeEnrollments.map(({ batchId }) => batchId) },
     }).select('name').lean() : [],
+    classes.length ? classChanges(organizationId, classIds, today, addScheduleDays(today, scheduleWindow)) : [],
   ])
+  const { upcomingSpecial, upcomingClasses } = summarizeUpcomingClasses(classes, now, Infinity, changes, scheduleWindow)
 
   const paidByEnrollment = groupBy(payments, ({ enrollmentId }) => String(enrollmentId))
   const feeClassNames = new Map(feeClasses.map(({ _id, name }) => [String(_id), name]))
@@ -175,26 +179,15 @@ router.get('/portal', async (req, _res, next) => {
     _id: batch._id, name: batch.name, type: batch.type, batchType: batch.batchType, classTypeName: batch.classTypeName, schedule: batch.schedule,
     lessonPlans: (byClass.get(String(batch._id)) ?? []).filter((plan) =>
       plan.materials.length || plan.videos?.length || plan.practiceQuestionCount ||
-      (plan.date >= today && scheduledSlot(batch, plan.date, plan.startTime))),
+      (plan.date >= today && scheduledSlot(batch, plan.date, plan.startTime, changes))),
   }))
   const lessonFor = (slot) => byClass.get(String(slot.batchId))?.find(({ date, startTime }) =>
     date === slot.date && startTime === slot.startTime)
-  const upcomingSlots = upcomingClasses.map((slot) => ({ ...slot, lessonPlanId: lessonFor(slot)?._id }))
-  let upcoming = upcomingSpecial && !lessonFor(upcomingSpecial)?.completedAt
+  const upcomingSlots = upcomingClasses.filter((slot) => !lessonFor(slot)?.completedAt)
+    .map((slot) => ({ ...slot, lessonPlanId: lessonFor(slot)?._id }))
+  const upcoming = upcomingSpecial && upcomingSpecial.delay < 7 * dayMinutes && !lessonFor(upcomingSpecial)?.completedAt
     ? upcomingSpecial
-    : upcomingClasses.find((slot) => !lessonFor(slot)?.completedAt)
-  if (!upcoming) {
-    // Each timetable slot repeats weekly. Check its next occurrence when this week's lessons are complete.
-    for (const slot of upcomingClasses) {
-      const date = new Date(`${slot.date}T00:00:00Z`)
-      let next = slot
-      do {
-        date.setUTCDate(date.getUTCDate() + 7)
-        next = { ...next, date: date.toISOString().slice(0, 10), delay: next.delay + 7 * 24 * 60 }
-      } while (lessonFor(next)?.completedAt)
-      if (!upcoming || next.delay < upcoming.delay) upcoming = next
-    }
-  }
+    : upcomingSlots[0]
   const homeUpcoming = upcoming ? { ...upcoming, lessonPlan: lessonFor(upcoming) } : null
   const classNames = new Map(classes.map(({ _id, name }) => [String(_id), name]))
   const completedClasses = lessonSummaries.filter(({ completedAt }) => completedAt).map((plan) => ({

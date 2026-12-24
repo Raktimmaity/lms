@@ -17,7 +17,9 @@ import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { email, name, objectId, paginate, parse, paging, primarySubject } from '../utils/validation.js'
 import { summarizeUpcomingClasses } from '../utils/upcomingClasses.js'
-import { attachUpcomingPlans } from '../utils/lessonSchedule.js'
+import { attachUpcomingPlans, lessonClock } from '../utils/lessonSchedule.js'
+import { addScheduleDays, classChanges, dayMinutes, scheduleWindow } from '../utils/classSchedule.js'
+import classScheduleRoutes from './classScheduleRoutes.js'
 import { organizationFeeTotals } from '../utils/feeTotals.js'
 import { billingMonth } from '../utils/feeCalendar.js'
 import { attachBatchParticipantCounts, batchAccessFields, batchCategories, batchCategoryFilter, batchStatusFilter, effectiveBatchStatus } from '../utils/batchAccess.js'
@@ -104,9 +106,13 @@ router.get('/workspaces/:organizationId/dashboard', cacheDashboardRead, async (r
   const progress = homeworkProgress(assignments, roster, submissions)
   if (batches) for (const item of batches.items) item.status = effectiveBatchStatus(item)
   if (includeRosterCounts) await attachBatchParticipantCounts(batches.items)
-  const upcoming = await attachUpcomingPlans(req.organizationId, summarizeUpcomingClasses(active, new Date(), Infinity))
+  const scheduleNow = new Date()
+  const { date } = lessonClock(scheduleNow)
+  const days = allUpcoming ? scheduleWindow : 7
+  const changes = await classChanges(req.organizationId, active.map(({ _id }) => _id), date, addScheduleDays(date, days))
+  const upcoming = await attachUpcomingPlans(req.organizationId, summarizeUpcomingClasses(active, scheduleNow, Infinity, changes, days))
   const upcomingClasses = upcoming.upcomingClasses.filter((slot) => !slot.lessonPlan?.completedAt)
-  upcoming.upcomingCount = upcomingClasses.length
+  upcoming.upcomingCount = upcomingClasses.filter(({ delay }) => delay < 7 * dayMinutes).length
   upcoming.upcomingSpecial = upcomingClasses.find(({ type }) => type === 'GRAMMAR_SPECIAL') ?? null
   upcoming.upcomingClasses = allUpcoming ? upcomingClasses : upcomingClasses.slice(0, 3)
   res.json(new ApiResponse('Organization dashboard retrieved', {
@@ -155,6 +161,7 @@ router.use('/workspaces/:organizationId/batches', batchAccessRoutes(true))
 router.use('/workspaces/:organizationId', workspaceStudentRoutes)
 router.use('/workspaces/:organizationId', workspaceLearningRoutes)
 router.use('/workspaces/:organizationId', workspaceLessonPlanRoutes)
+router.use('/workspaces/:organizationId', classScheduleRoutes)
 router.use('/workspaces/:organizationId', workspaceHomeworkRoutes)
 router.use('/workspaces/:organizationId', workspaceClassTypeRoutes)
 router.use('/workspaces/:organizationId', teacherDoubtRoutes)

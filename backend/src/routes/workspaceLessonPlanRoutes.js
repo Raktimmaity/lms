@@ -6,7 +6,8 @@ import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/Le
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { discardHomeworkFile, parseLessonMaterial, sendHomeworkFile, storeHomeworkFile } from '../utils/homeworkStorage.js'
-import { availableLessonSessions, isUpcomingSession, lessonClock, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
+import { availableLessonSessions, isUpcomingSession, lessonClock, lessonPlanningDays, planDetails, scheduledSlot } from '../utils/lessonSchedule.js'
+import { addScheduleDays, classChanges } from '../utils/classSchedule.js'
 import { effectiveBatchStatus } from '../utils/batchAccess.js'
 import { lockWorkspace, transaction } from '../utils/management.js'
 import { practiceQuestion } from '../utils/practice.js'
@@ -91,9 +92,13 @@ router.get('/batches/:batchId/lesson-plans', async (req, res) => {
   ])
   if (!batch) throw new ApiError(404, 'Class not found.')
   const plans = records.map((plan) => ({ ...publicLessonPlan(plan), allDay: batch.batchType === 'private' }))
-  const data = req.query.includeSlots === 'true'
-    ? { plans, availableSessions: availableLessonSessions(batch, plans) }
-    : plans
+  let data = plans
+  if (req.query.includeSlots === 'true') {
+    const now = new Date()
+    const { date } = lessonClock(now)
+    const changes = await classChanges(filter.organizationId, [filter.batchId], date, addScheduleDays(date, lessonPlanningDays))
+    data = { plans, availableSessions: availableLessonSessions(batch, plans, now, changes) }
+  }
   res.json(new ApiResponse('Lesson plans retrieved', data))
 })
 
@@ -111,7 +116,8 @@ async function saveLessonPlan(req, res) {
     const batch = await Batch.findOne({ _id: batchId, organizationId, status: 'ACTIVE' }).session(session)
     if (!batch || effectiveBatchStatus(batch) !== 'ACTIVE') throw new ApiError(404, 'Select an active class in this organization.')
 
-    const slot = scheduledSlot(batch, date, startTime)
+    const changes = await classChanges(organizationId, [batchId], date, date, session)
+    const slot = scheduledSlot(batch, date, startTime, changes)
     if (!slot) throw new ApiError(400, 'Choose a date and time that match the class schedule.')
     const key = { organizationId, batchId, date, startTime }
     const existing = await LessonPlan.findOne(key).session(session)
@@ -175,6 +181,12 @@ router.patch('/batches/:batchId/lesson-plans/:id/complete', async (req, res) => 
     await lockWorkspace(key.organizationId, req.user._id, session)
     const existing = await LessonPlan.findOne(key).session(session)
     if (!existing) throw new ApiError(404, 'Lesson plan not found.')
+    if (completed && !existing.completedAt) {
+      const changes = await classChanges(key.organizationId, [key.batchId], existing.date, existing.date, session)
+      const cancelled = changes.some(({ cancelledSlot }) =>
+        cancelledSlot?.date === existing.date && cancelledSlot.startTime === existing.startTime)
+      if (cancelled) throw new ApiError(409, 'A cancelled class cannot be marked complete.')
+    }
     if (Boolean(existing.completedAt) !== completed) {
       existing.completedAt = completed ? new Date() : null
       await existing.save({ session })

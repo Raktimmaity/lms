@@ -42,7 +42,7 @@ async function deliver(notification, vapidDetails) {
   const payload = {
     id: String(_id), title, organizationId: String(organizationId), organizationName: organization.name,
     ...(teacherId && { audience: 'teacher' }),
-    ...(notification.reminderKey && notification.detail && { detail: notification.detail.slice(0, 180) }),
+    ...((notification.reminderKey || notification.scheduleChange) && notification.detail && { detail: notification.detail.slice(0, 240) }),
   }
   const results = await Promise.all(subscriptions.map(async ({ _id: subscriptionId, endpoint, keys, enabledAt }) => {
     const remaining = expiresAt - Date.now()

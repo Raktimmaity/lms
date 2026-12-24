@@ -12,6 +12,7 @@ import organizationRoutes from './organizationRoutes.js'
 import organizationWorkspaceRoutes from './organizationWorkspaceRoutes.js'
 import studentPortalRoutes from './studentPortalRoutes.js'
 import teacherRoutes from './teacherRoutes.js'
+import supportRoutes from './supportRoutes.js'
 
 export default function apiRoutes(env) {
   const router = Router()
@@ -23,6 +24,7 @@ export default function apiRoutes(env) {
   router.use('/health', healthRoutes)
   router.use('/room-invitations', roomEntryRoutes(env))
   router.use('/auth', authRoutes(session))
+  router.use('/support', session.authenticate, requirePasswordChanged, requireCsrf, supportRoutes)
   router.get('/organizations/:id/notification-logo', async (req, res) => {
     const { id } = req.params
     if (!/^[a-f\d]{24}$/i.test(id)) return res.sendStatus(404)

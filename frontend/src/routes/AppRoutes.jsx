@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux'
 import { matchPath, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Action, Panel, Resource } from '../components/admin/ui.jsx'
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx'
+import SupportProvider from '../layouts/SupportProvider.jsx'
 import PrivateRoomEntry from '../pages/PrivateRoomEntry.jsx'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
 import LoginPage from '../pages/auth/LoginPage.jsx'
@@ -28,11 +29,12 @@ const OrganizationDetails = lazy(() => import('../pages/super-admin/organization
 const OrganizationList = lazy(() => import('../pages/super-admin/organizations/OrganizationList.jsx'))
 const CreateTeacher = lazy(() => import('../pages/super-admin/teachers/CreateTeacher.jsx'))
 const TeacherList = lazy(() => import('../pages/super-admin/teachers/TeacherList.jsx'))
+const SupportPage = lazy(() => import('../pages/support/SupportPage.jsx'))
 
 function RoleGate({ role }) {
   const { user, organizationCode } = useSelector((state) => state.auth)
   if (!user || user.mustChangePassword || user.role !== role) return <Navigate to={homeFor(user, organizationCode)} replace />
-  return <Outlet />
+  return <SupportProvider><Outlet /></SupportProvider>
 }
 
 export default function AppRoutes() {
@@ -117,6 +119,7 @@ export default function AppRoutes() {
           <Route path="batches/:id" element={<BatchDetails />} />
           <Route path="batches/:id/edit" element={<EditBatch />} />
           <Route path="profile" element={<Profile />} />
+          <Route path="support" element={<SupportPage />} />
         </Route>
       </Route>
       <Route element={<RoleGate role="TEACHER" />}>

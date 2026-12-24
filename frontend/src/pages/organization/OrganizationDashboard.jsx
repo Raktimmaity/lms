@@ -1,7 +1,7 @@
 import ClassDateTile from '../../components/common/ClassDateTile.jsx'
 import {
   ArrowLeft, ArrowRight, Bell, BookOpen, CalendarDays, ChevronDown, ChevronRight, CircleUserRound, Clock3, ClipboardList, ClipboardPenLine,
-  Ellipsis, GraduationCap, House, IndianRupee, Info, KeyRound, Layers3, LayoutGrid, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Target, Trash2, UsersRound, X,
+  Ellipsis, GraduationCap, House, IndianRupee, Info, KeyRound, Layers3, LayoutGrid, LifeBuoy, MessageCircle, MessageSquareText, Moon, Pencil, Plus, Settings, Star, Sun, Target, Trash2, UsersRound, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
@@ -36,6 +36,9 @@ import PromoteStudents from './PromoteStudents.jsx'
 import ClassFees from './ClassFees.jsx'
 import ClassFeedback from './ClassFeedback.jsx'
 import StudentProgress from './StudentProgress.jsx'
+import ClassScheduleDialog from './ClassScheduleDialog.jsx'
+import SupportPage from '../support/SupportPage.jsx'
+import { useSupport } from '../../hooks/SupportContext.js'
 import SubjectSettings from './SubjectSettings.jsx'
 import TeacherProfile, { EditTeacherProfile } from './TeacherProfile.jsx'
 import { ChangePasswordForm } from '../auth/ChangePassword.jsx'
@@ -67,6 +70,7 @@ const moreItems = [
   { view: 'student-doubts', label: 'Student Doubts', Icon: MessageCircle, tone: 'green' },
   { view: 'feedback', label: 'Feedback', Icon: MessageSquareText, tone: 'pink' },
   { view: 'student-progress', label: 'Student Progress', Icon: Target, tone: 'orange' },
+  { view: 'support', label: 'Support', Icon: LifeBuoy, tone: 'blue' },
   { view: 'homework', label: 'Homework', Icon: ClipboardPenLine, tone: 'purple' },
   { view: 'class-tests', label: 'Class Tests', Icon: ClipboardList, tone: 'blue' },
   { view: 'learning', label: 'Learning content', Icon: BookOpen, tone: 'green' },
@@ -84,7 +88,7 @@ const dashboardDataViews = new Set(['home', 'classes', 'active-batches', 'upcomi
 const batchViews = new Set(['class-details', 'edit-class', 'room-settings'])
 const batchListViews = new Set(['classes', 'active-batches', 'upcoming-classes'])
 const classViews = new Set(['classes', 'active-batches', 'upcoming-classes', 'class-types', 'add-class-type', 'grades', 'create'])
-const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'student-progress', 'fees', 'promotions', 'reset-password', 'profile', 'edit-profile', 'change-password', ...metrics.map(({ view }) => view)])
+const dashboardViews = new Set(['notifications', 'more', 'subject', 'learning', ...classViews, ...batchViews, 'lesson-plans', 'class-tests', 'student-doubts', 'feedback', 'student-progress', 'support', 'fees', 'promotions', 'reset-password', 'profile', 'edit-profile', 'change-password', ...metrics.map(({ view }) => view)])
 
 function restoredClassParams(key) {
   try {
@@ -132,7 +136,8 @@ function Stats({ data, onOpen }) {
   </dl>
 }
 
-function UpcomingClasses({ today, slots, onClasses, onOpen, subject }) {
+function UpcomingClasses({ today, slots, onClasses, onOpen, subject, path, onChanged }) {
+  const [editing, setEditing] = useState(null)
   return <section className="space-y-2" aria-labelledby={onClasses ? 'upcoming-title' : undefined} aria-label={onClasses ? undefined : 'Upcoming Classes'}>
     {onClasses && <div className="flex items-center justify-between gap-2">
       <h2 id="upcoming-title" className="text-lg font-bold tracking-tight min-[390px]:text-xl">Upcoming Classes</h2>
@@ -146,7 +151,7 @@ function UpcomingClasses({ today, slots, onClasses, onOpen, subject }) {
         const special = slot.type === 'GRAMMAR_SPECIAL'
         const isToday = slot.date === today
         const detail = slot.lessonPlan?.title || slot.className || classTypeLabel(slot, subject)
-        return <li key={`${slot.batchId}-${slot.weekday}-${slot.startTime}`}
+        return <li key={`${slot.batchId}-${slot.date}-${slot.startTime}`}
           className="org-class-list border border-border">
           <button type="button" onClick={() => onOpen(slot.batchId)}
             className="group flex w-full cursor-pointer items-center gap-3 p-3 text-left transition-colors hover:bg-primary-light focus-visible:outline-2 focus-visible:-outline-offset-2 sm:gap-4 sm:p-4">
@@ -154,6 +159,7 @@ function UpcomingClasses({ today, slots, onClasses, onOpen, subject }) {
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold">
                 {isToday && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-900">Today</span>}
+                {slot.rescheduled && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">Rescheduled</span>}
                 <span className="inline-flex items-center gap-1 text-primary-dark">
                   <Clock3 size={14} aria-hidden="true" />
                   {formatTime(slot.startTime)}{slot.endTime && <> &ndash; {formatTime(slot.endTime)}</>}
@@ -169,12 +175,18 @@ function UpcomingClasses({ today, slots, onClasses, onOpen, subject }) {
             </span>
             <ChevronRight size={18} className="shrink-0 text-secondary motion-safe:transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </button>
+          {path && slot.delay > 0 && <div className="flex justify-end border-t border-border px-3">
+            <button type="button" className="min-h-10 rounded-lg px-2 text-xs font-semibold text-primary-dark hover:bg-primary-light"
+              aria-haspopup="dialog" onClick={() => setEditing(slot)}>Change schedule</button>
+          </div>}
         </li>
       })}
     </ul> : <div className="org-class-list flex flex-col items-center gap-2 border border-border px-4 py-6 text-center">
       <span className="grid size-9 place-items-center rounded-full bg-violet-600 text-white"><CalendarDays size={18} aria-hidden="true" /></span>
       <p className="text-sm text-secondary">No upcoming classes scheduled.</p>
     </div>}
+    {editing && <ClassScheduleDialog slot={editing} today={today} path={path}
+      onClose={() => setEditing(null)} onChanged={onChanged} />}
   </section>
 }
 
@@ -429,7 +441,8 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
   }
   if (view === 'monthly-collection') return <MonthlyCollection path={path} />
   if (view === 'upcoming-classes') return <Resource resource={dashboard}>
-    <UpcomingClasses today={dashboard.data?.today} onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} subject={subject} />
+    <UpcomingClasses today={dashboard.data?.today} onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []}
+      subject={subject} path={path} onChanged={dashboard.retry} />
   </Resource>
   if (view === 'grades') {
     return <Classes workspacePath={path} onSaved={(grades) => onView(grades.length ? 'create' : 'classes')} />
@@ -499,33 +512,38 @@ function Workspace({ organization, teacherName, view, onView, onWorkspaceChanged
     </section>
     <Resource resource={dashboard}>
       <Stats data={dashboard.data} onOpen={openStat} />
-      <UpcomingClasses today={dashboard.data?.today} onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []} onClasses={() => onView('upcoming-classes')} subject={subject} />
+      <UpcomingClasses today={dashboard.data?.today} onOpen={(id) => onView('class-details', id)} slots={dashboard.data?.upcomingClasses ?? []}
+        onClasses={() => onView('upcoming-classes')} subject={subject} path={path} onChanged={dashboard.retry} />
     </Resource>
   </div>
 }
 
-function TeacherMenuTile({ label, Icon, tone, onClick }) {
+function TeacherMenuTile({ label, Icon, tone, onClick, unread }) {
   const className = `student-more-tile student-tone-${tone}`
   const content = <>
     <div className="student-more-visual" aria-hidden="true">
       <Icon className="student-more-art" strokeWidth={1.5} />
       <span className="student-more-icon"><Icon size={24} /></span>
+      {unread > 0 && <span className="absolute top-0 right-0 rounded-full bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">{unread > 99 ? '99+' : unread}</span>}
     </div>
     <span className="student-more-label">
       <span className="min-w-0 wrap-anywhere">{label}</span>
       <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
     </span>
   </>
-  return <button type="button" className={className} onClick={onClick}>{content}</button>
+  return <button type="button" className={className} onClick={onClick}
+    aria-label={unread > 0 ? `${label}, ${unread} new submissions` : undefined}>{content}</button>
 }
 
 function TeacherMore({ organization, onView }) {
+  const { unread } = useSupport()
   useResource(organization ? `/organization/workspaces/${organization._id}/study-feedback/classes` : null)
   useResource(organization ? `/organization/workspaces/${organization._id}/student-progress/classes` : null)
   useCatalog(organization ? `/organization/workspaces/${organization._id}/homework/classes?kind=homework` : null)
 
   return <nav aria-labelledby="more-title" className="grid grid-cols-2 gap-3 pt-2">
-    {organization && moreItems.map(({ view, ...item }) => <TeacherMenuTile key={view} {...item} onClick={() => onView(view)} />)}
+    {organization && moreItems.map(({ view, ...item }) => <TeacherMenuTile key={view} {...item}
+      unread={view === 'support' ? unread : 0} onClick={() => onView(view)} />)}
   </nav>
 }
 
@@ -681,6 +699,7 @@ export default function OrganizationDashboard() {
   const view = viewOverride ?? dashboardView
   const [panel, setPanel] = useState(null)
   const [studentActions, setStudentActions] = useState(null)
+  const [supportActionSlot, setSupportActionSlot] = useState(null)
   const organization = workspaces.data?.find(({ _id }) => _id === selected) ?? workspaces.data?.[0]
   const loginOrganizationId = useSelector((state) => state.auth.organizationId)
   const csrfToken = useSelector((state) => state.auth.csrfToken)
@@ -734,15 +753,15 @@ export default function OrganizationDashboard() {
   const classDetailsView = view === 'class-details'
   const roomSettingsView = view === 'room-settings'
   const hideFooter = ['profile', 'edit-profile', 'change-password', 'add-student', 'student-profile', 'student-doubts',
-    'feedback', 'student-progress', 'fees', 'promotions', 'reset-password', 'notifications'].includes(view)
+    'feedback', 'student-progress', 'support', 'fees', 'promotions', 'reset-password', 'notifications'].includes(view)
     || homeworkViews.includes(view) || classTypesView || createClassView || editClassView || classDetailsView || roomSettingsView
   const classRoster = view === 'students' && Boolean(searchParams.get('studentBatch'))
   const studentPageTitles = { students: classRoster ? 'Enrolled students' : 'Students', 'pending-fees': 'Pending Fees', 'add-student': 'Add New Student', 'student-profile': 'Student Profile' }
   const feeRoster = view === 'fees' && Boolean(searchParams.get('feeClass'))
   const progressClass = view === 'student-progress' && searchParams.get('progressClass')
   const progressStudent = progressClass && searchParams.get('progressStudent')
-  const reportBackView = feeRoster ? 'fees' : view === 'change-password' || view === 'edit-profile' ? 'profile' : ['student-doubts', 'feedback', 'student-progress', 'fees', 'promotions', 'reset-password'].includes(view) ? 'more' : 'home'
-  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', 'student-progress': progressStudent ? 'Weak Areas' : progressClass ? 'Students' : 'Student Progress', fees: 'Fees', promotions: 'Promote Students', 'reset-password': 'Reset Password', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
+  const reportBackView = feeRoster ? 'fees' : view === 'change-password' || view === 'edit-profile' ? 'profile' : ['student-doubts', 'feedback', 'student-progress', 'support', 'fees', 'promotions', 'reset-password'].includes(view) ? 'more' : 'home'
+  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', 'student-progress': progressStudent ? 'Weak Areas' : progressClass ? 'Students' : 'Student Progress', support: 'Support', fees: 'Fees', promotions: 'Promote Students', 'reset-password': 'Reset Password', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
   const backView = editClassView || roomSettingsView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView || roomSettingsView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 
@@ -828,6 +847,7 @@ export default function OrganizationDashboard() {
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
       <h1 id={view === 'profile' ? 'teacher-profile-title' : `${view}-title`} className="text-base font-bold min-[390px]:text-lg">{reportTitle}</h1>
+      {view === 'support' && <div ref={setSupportActionSlot} />}
     </header> : (classTypesView || createClassView || editClassView || classDetailsView || roomSettingsView) ? <header className="org-top-bar org-page-bar org-classes-bar">
       <button type="button" onClick={() => previousStep ? changeClassStep(classStep - 1) : showView(backView)}
         className="org-icon-button org-back-button" aria-label={previousStep ? 'Back to previous step' : backLabel}>
@@ -898,6 +918,7 @@ export default function OrganizationDashboard() {
             onChange={(event) => { setSelected(event.target.value); showView('home') }} />
         </div>}
         {view === 'more' ? <TeacherMore organization={organization} onView={showView} />
+          : view === 'support' && organization ? <SupportPage actionSlot={supportActionSlot} />
           : organization ? <Workspace key={organization._id} organization={organization} teacherName={teacherName ?? 'Teacher'} view={view} onView={showView}
           batchId={batchId} classStep={classStep} onClassStep={changeClassStep}
           onWorkspaceChanged={workspaces.retry} studentActions={studentActions} studentListView={studentListView} studentBatchId={searchParams.get('studentBatch') ?? ''} /> :

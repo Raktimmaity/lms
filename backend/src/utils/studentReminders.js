@@ -1,5 +1,6 @@
 import Batch, { weekdays } from '../models/Batch.js'
 import ClassTestEntry from '../models/ClassTestEntry.js'
+import ClassScheduleChange from '../models/ClassScheduleChange.js'
 import Homework from '../models/Homework.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import LessonPlan from '../models/LessonPlan.js'
@@ -9,6 +10,7 @@ import Student from '../models/Student.js'
 import StudentNotification from '../models/StudentNotification.js'
 import { batchAccessFields, classStudentIds, classStudents } from './batchAccess.js'
 import { testEntryEnd } from './classTest.js'
+import { classChanges, scheduledOccurrences } from './classSchedule.js'
 import { scanFeeReminders } from './feeReminders.js'
 import { lessonClock, scheduledSlot } from './lessonSchedule.js'
 import { recordStudentNotification } from './studentNotifications.js'
@@ -69,12 +71,17 @@ async function assignmentReminders(now, today, organizationIds) {
 async function classReminders(now, organizationIds) {
   for (const date of new Set([lessonClock(new Date(now)).date, lessonClock(new Date(now + 30 * minute)).date])) {
     const weekday = weekdays[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]
-    const batches = Batch.find({ organizationId: { $in: organizationIds }, status: 'ACTIVE', 'schedule.weekday': weekday })
+    const changes = await ClassScheduleChange.find({
+      organizationId: { $in: organizationIds }, $or: [{ date }, { 'replacement.date': date }],
+    }).lean()
+    const moved = changes.filter(({ replacement }) => replacement?.date === date).map(({ batchId }) => batchId)
+    const batches = Batch.find({ organizationId: { $in: organizationIds }, status: 'ACTIVE', $or: [
+      { 'schedule.weekday': weekday }, { _id: { $in: moved } },
+    ] })
       .select(batchAccessFields).lean().cursor()
     for await (const batch of batches) {
       const { _id: batchId, organizationId } = batch
-      for (const slot of batch.schedule) {
-        if (slot.weekday !== weekday) continue
+      for (const slot of scheduledOccurrences(batch, date, changes)) {
         const starts = localTime(date, slot.startTime)
         if (!(starts > now && starts <= now + 30 * minute)) continue
         const plan = await LessonPlan.findOne({ organizationId, batchId, date, startTime: slot.startTime })
@@ -138,7 +145,9 @@ export async function canSendReminder(notification, classes) {
   }
   if (kind === 'class') {
     const batch = classes.find(({ _id }) => String(_id) === target)
-    return Boolean(batch && scheduledSlot(batch, occurrence, phase)) && !(await LessonPlan.exists({
+    if (!batch) return false
+    const changes = await classChanges(organizationId, [batch._id], occurrence, occurrence)
+    return Boolean(scheduledSlot(batch, occurrence, phase, changes)) && !(await LessonPlan.exists({
       organizationId, batchId: target, date: occurrence, startTime: phase, completedAt: { $ne: null },
     }))
   }

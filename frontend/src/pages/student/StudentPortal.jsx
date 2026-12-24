@@ -1,9 +1,10 @@
 import ClassDateTile from '../../components/common/ClassDateTile.jsx'
 import { useBillingMonthChange } from '../../hooks/useBillingMonthChange.js'
 import { ArrowLeft, ArrowRight, Bell, BookOpen, BookOpenText, CalendarDays, Check, ChevronRight, CircleUserRound, ClipboardPenLine,
-  Clock3, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
+  Clock3, LifeBuoy, List, MessageCircle, MessageSquareText, Moon, Search, Star, Sun, Volume2, X } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
+import SupportPage from '../support/SupportPage.jsx'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Panel, Resource } from '../../components/admin/ui.jsx'
@@ -42,6 +43,7 @@ const moreViews = [
   { view: 'syllabus', label: 'Syllabus Completion', icon: 'exams', tone: 'blue' },
   { view: 'ask-doubt', label: 'Ask Doubt', icon: 'doubt', tone: 'purple' },
   { view: 'study-feedback', label: 'Study Feedback', icon: 'feedback', tone: 'green' },
+  { view: 'support', label: 'Support', icon: 'support', tone: 'blue' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
 const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', 'ask-doubt-form', 'notifications', ...moreViews.map(({ view }) => view)])
@@ -102,7 +104,7 @@ function Upcoming({ slot }) {
   const params = new URLSearchParams({ view: 'class-details', slot: classSlotKey(slot) })
   return <Link to={`?${params}`} state={{ previousStudentView: 'home' }} className="student-upcoming" aria-labelledby="student-upcoming-label student-upcoming-title">
     <img className="student-upcoming-art" src={graduationCapArt} alt="" />
-    <span id="student-upcoming-label" className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> Upcoming Class</span>
+    <span id="student-upcoming-label" className="student-upcoming-badge"><CalendarDays size={13} aria-hidden="true" /> {slot.rescheduled ? 'Rescheduled Class' : 'Upcoming Class'}</span>
     <strong id="student-upcoming-title" className="mt-2 block text-xl leading-tight tracking-tight wrap-anywhere min-[390px]:text-[1.45rem]">
       {plan?.title ?? 'Lesson plan pending'}
     </strong>
@@ -444,6 +446,7 @@ function StatIcon({ type, className = 'student-stat-icon' }) {
   if (type === 'target') return <Target className={className} aria-hidden="true" />
   if (type === 'doubt') return <MessageCircle className={className} aria-hidden="true" />
   if (type === 'feedback') return <MessageSquareText className={className} aria-hidden="true" />
+  if (type === 'support') return <LifeBuoy className={className} aria-hidden="true" />
   return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path fillRule="evenodd" d={statIconPaths[type]} />
   </svg>
@@ -792,6 +795,7 @@ function ClassesView({ slots, completed, query, subject }) {
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span className="student-class-hours"><Clock3 size={14} aria-hidden="true" /> {classHours(slot)}</span>
               <ClassCompletionBadge plan={plan} />
+              {slot.rescheduled && <span className="text-xs font-semibold text-amber-700">Rescheduled</span>}
             </span>
             {plan?.topic && <span className="student-class-topic"><b>Topic</b> {plan.topic}</span>}
             {Boolean(plan?.materials?.length || plan?.practiceQuestionCount) && <span className="mt-1.5 flex flex-wrap gap-1">
@@ -1094,6 +1098,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const notifications = useStudentNotifications()
   const [classSearchOpen, setClassSearchOpen] = useState(false)
   const [classQuery, setClassQuery] = useState('')
+  const [supportActionSlot, setSupportActionSlot] = useState(null)
   const classSearchInput = useRef(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const { state } = useLocation()
@@ -1105,10 +1110,17 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const nextResult = Math.min(...((resource.data ?? resource.previousData)?.homework ?? [])
     .filter(({ type, submission, resultAt }) => type === 'class-test' && !submission && Number.isFinite(resultAt))
     .map(({ resultAt }) => resultAt))
-  const refreshScores = useEffectEvent(() => resource.retry())
+  const refreshPortalData = useEffectEvent(() => resource.retry())
+  const scheduleNotice = notifications.data?.items?.find(({ scheduleChange }) => scheduleChange)?._id
+  const lastScheduleNotice = useRef(null)
+  useEffect(() => {
+    if (!scheduleNotice || scheduleNotice === lastScheduleNotice.current) return
+    lastScheduleNotice.current = scheduleNotice
+    refreshPortalData()
+  }, [scheduleNotice])
   useEffect(() => {
     if (!Number.isFinite(nextResult) || !['home', 'scores'].includes(view)) return
-    const timeout = window.setTimeout(() => refreshScores(), Math.max(0, Math.min(nextResult - Date.now() + 250, 2_147_483_647)))
+    const timeout = window.setTimeout(() => refreshPortalData(), Math.max(0, Math.min(nextResult - Date.now() + 250, 2_147_483_647)))
     return () => window.clearTimeout(timeout)
   }, [nextResult, view])
   const doubts = useList(['more', 'ask-doubt', 'ask-doubt-form'].includes(view) ? doubtsPath : null)
@@ -1146,7 +1158,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
     }
   }
 
-  function navigate(next, nextCategory = '', replace = false, batchId) {
+  function navigate(next, nextCategory = '', replace = false, batchId, classSlot) {
     if (next === 'fees') resource.retry()
     if (next === 'notifications') void notifications.markRead()
     if (view === 'more' && notifications.unreadByView[next] > 0) {
@@ -1158,7 +1170,8 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
       setClassQuery('')
     }
     const params = new URLSearchParams(searchParams)
-    params.delete('slot')
+    if (classSlot) params.set('slot', classSlot)
+    else params.delete('slot')
     if (batchId) params.set('batch', batchId)
     else params.delete('batch')
     if (next === 'profile' && view === 'home') params.set('from', 'home')
@@ -1194,9 +1207,9 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
   const openedFromHome = view === 'profile' && searchParams.get('from') === 'home'
   const backView = askingDoubt ? 'ask-doubt' : morePage && !openedFromHome ? 'more' : 'home'
   const backLabel = previousView && previousView !== backView ? 'Back' : askingDoubt ? 'Back to My doubts' : backView === 'more' ? 'Back to More' : 'Back to home'
-  const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form', 'notifications'].includes(view)
+  const hideFooter = ['scores', 'submissions', 'fees', 'profile', 'ask-doubt', 'ask-doubt-form', 'notifications', 'support'].includes(view)
   return <div className={`student-shell${view === 'home' ? ' student-home' : ''}${view === 'classes' ? ' student-classes-shell' : ''}`}>
-    {pageTitle ? <header className={`student-top student-page-top${view === 'classes' ? ' student-classes-top' : ''}`}>
+    {pageTitle ? <header className={`student-top student-page-top${view === 'classes' || view === 'support' ? ' student-classes-top' : ''}`}>
       <button className="student-icon-button student-back-button" type="button" aria-label={backLabel} onClick={() => goBack(backView)}>
         <ArrowLeft size={23} aria-hidden="true" />
       </button>
@@ -1209,6 +1222,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
             value={classQuery} onChange={(event) => setClassQuery(event.target.value)} />
         </div>}
       </div>
+      {view === 'support' && <div ref={setSupportActionSlot} />}
       {view === 'classes' && <button type="button" className="student-icon-button"
         aria-label={classSearchOpen ? 'Close class search' : 'Search classes'}
         aria-expanded={classSearchOpen} aria-controls="student-class-search"
@@ -1258,12 +1272,14 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
           goBack('ask-doubt')
         }} /></div>
         : view === 'dictionary' ? <StudentDictionary />
-        : view === 'notifications' ? <StudentNotifications onOpen={(next) => {
+        : view === 'notifications' ? <StudentNotifications onOpen={(next, item) => {
           refreshNotificationView(next)
-          navigate(next)
+          if (item.classSlot) navigate('class-details', '', false, undefined, item.classSlot)
+          else navigate(next)
         }} />
         : view === 'weak-areas' ? <WeakAreas />
         : view === 'study-feedback' ? <StudyFeedback />
+        : view === 'support' ? <SupportPage actionSlot={supportActionSlot} />
         : view === 'syllabus' ? <Resource resource={syllabus}>
           {syllabus.data && <SyllabusCompletion chapters={syllabus.data} />}
         </Resource>
@@ -1278,6 +1294,7 @@ export default function StudentPortal({ darkMode, onToggleTheme }) {
               lessons={learningBatch ? lessonEntries.filter(({ plan }) => plan.batchId === learningBatchId) : libraryLessons}
               category={category} subject={subject} title={learningBatch?.name} />)}
           {view === 'classes' && <ClassesView slots={upcomingSlots} completed={data.completedClasses ?? []} query={classSearchOpen ? classQuery : ''} subject={subject} />}
+          {view === 'class-details' && <p className="student-panel text-sm text-secondary">This session is no longer on your upcoming timetable.</p>}
           {view === 'class-details' && <p className="student-panel text-sm text-secondary">This class is no longer available.</p>}
           {view === 'fees' && <FeesView fees={data.fees} />}
           {view === 'scores' && <ExamScores assignments={data.homework} />}

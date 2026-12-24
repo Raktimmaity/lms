@@ -29,7 +29,7 @@ router.get('/notifications', async (req, res) => {
     $or: [{ batchId: null }, { batchId: { $in: classes.map(({ _id }) => _id) } }],
   }
   const [notifications, counts] = await Promise.all([
-    paginate(StudentNotification, scope, page, 'title detail view readAt createdAt'),
+    paginate(StudentNotification, scope, page, 'title detail view scheduleChange classSlot readAt createdAt'),
     StudentNotification.aggregate([
       { $match: { ...scope, readAt: null } },
       { $group: { _id: '$view', count: { $sum: 1 } } },

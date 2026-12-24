@@ -1,8 +1,9 @@
-import { Building2, ChevronDown, GraduationCap, Layers3, LayoutDashboard, LogOut, MoreHorizontal, UserRound, UsersRound } from 'lucide-react'
+import { Building2, ChevronDown, GraduationCap, Layers3, LayoutDashboard, LifeBuoy, LogOut, MoreHorizontal, UserRound, UsersRound } from 'lucide-react'
 import { useSelector } from 'react-redux'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { signOut } from '../services/api.js'
+import { useSupport } from '../hooks/SupportContext.js'
 
 const root = '/super-admin'
 const links = [
@@ -10,6 +11,7 @@ const links = [
   { path: 'organizations', label: 'Organizations', title: 'Organizations', icon: Building2 },
   { path: 'batches', label: 'Batches', title: 'Batches', icon: Layers3 },
   { path: 'teachers', label: 'Teachers', title: 'Teachers', icon: UsersRound },
+  { path: 'support', label: 'Support', title: 'Support', icon: LifeBuoy },
 ]
 const handleLogout = () => signOut().catch((error) => toast.error(error.message))
 
@@ -24,12 +26,15 @@ function ProfileLinks() {
 
 function NavigationLink({ item, mobile = false }) {
   const Icon = item.icon
+  const { unread } = useSupport()
+  const badge = item.path === 'support' && unread > 0
   return (
     <NavLink to={`${root}/${item.path}`} className={({ isActive }) => [
       mobile ? 'flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px]' : 'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm',
       isActive ? 'bg-primary-light font-semibold text-primary-dark' : 'text-secondary hover:bg-slate-50',
     ].join(' ')}>
       <Icon size={19} aria-hidden="true" />{mobile ? item.label : item.title}
+      {badge && <span className="ml-auto rounded-full bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">{unread > 99 ? '99+' : unread}</span>}
     </NavLink>
   )
 }
@@ -72,7 +77,7 @@ export default function SuperAdminLayout() {
         <details key={pathname} className="relative">
           <summary className="flex min-h-12 cursor-pointer list-none flex-col items-center justify-center gap-1 rounded-xl text-[11px] text-secondary"><MoreHorizontal size={19} aria-hidden="true" />More</summary>
           <div className="absolute right-0 bottom-full mb-2 w-44 rounded-xl border border-border bg-white p-1 text-sm shadow-lg">
-            <NavigationLink item={links[3]} /><ProfileLinks />
+            {links.slice(3).map((item) => <NavigationLink key={item.path} item={item} />)}<ProfileLinks />
           </div>
         </details>
       </nav>
