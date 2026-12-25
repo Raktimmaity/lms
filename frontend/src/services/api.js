@@ -179,7 +179,12 @@ async function fetchData(path, config, refresh, cacheable) {
 }
 
 export function signIn(values) {
-  return request('/auth/login', { method: 'post', data: values, headers: { 'X-LMS-Client': 'web' } })
+  return request('/auth/login', {
+    method: 'post',
+    data: values,
+    headers: { 'X-LMS-Client': 'web' },
+    timeout: 30_000,
+  })
 }
 
 export async function signOut() {

@@ -4,6 +4,7 @@ import { sessionTools } from '../middleware/auth.js'
 import Student from '../models/Student.js'
 import StudentNotification from '../models/StudentNotification.js'
 import SupportTicket from '../models/SupportTicket.js'
+import { isClientOrigin } from './clientOrigin.js'
 
 const roomFor = ({ organizationId, studentId, teacherId }) =>
   teacherId ? `teacher-notifications:${organizationId}:${teacherId}` : `student-notifications:${organizationId}:${studentId}`
@@ -15,8 +16,8 @@ export function createNotificationSocket(server, env) {
   const session = sessionTools(env)
   const io = new Server(server, {
     path: '/api/socket.io',
-    cors: { origin: env.CLIENT_URL, credentials: true },
-    allowRequest: (req, callback) => callback(null, !req.headers.origin || req.headers.origin === env.CLIENT_URL),
+    cors: { origin: (origin, callback) => callback(null, isClientOrigin(env, origin)), credentials: true },
+    allowRequest: (req, callback) => callback(null, !req.headers.origin || isClientOrigin(env, req.headers.origin)),
   })
   io.engine.use(cookieParser())
   io.use(async (socket, next) => {
