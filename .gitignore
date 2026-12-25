@@ -58,7 +58,7 @@ temp/
 
 # Firebase credentials
 serviceAccountKey.json
-firebase-adminsdk*.json
+*firebase-adminsdk*.json
 
 # Local database backups
 /backups/

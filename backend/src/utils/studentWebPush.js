@@ -1,3 +1,5 @@
+import DeviceSession from '../models/DeviceSession.js'
+import { nativePushConfigured, nativePushScope, sendNativePush } from './nativePush.js'
 import { sendNotification } from 'web-push'
 import Organization from '../models/Organization.js'
 import Student from '../models/Student.js'
@@ -23,13 +25,15 @@ async function deliver(notification, vapidDetails) {
   const expiresAt = Math.min(createdAt.getTime() + maxAge, notification.reminderEndsAt?.getTime() ?? Infinity)
   if (readAt || expiresAt <= Date.now()) return false
   const scope = { organizationId, ...(teacherId ? { teacherId } : { studentId }) }
-  const [organization, recipient, subscriptions] = await Promise.all([
+  const nativeScope = nativePushScope(notification, createdAt)
+  const [organization, recipient, subscriptions, devices] = await Promise.all([
     Organization.findOne({ _id: organizationId, status: 'ACTIVE' }).select('name teacherAccountId').lean(),
     teacherId ? User.findOne({ _id: teacherId, role: 'TEACHER', status: 'ACTIVE' }).select('role status').lean()
       : Student.findOne({ _id: studentId, organizationId, status: 'ACTIVE', userId: { $ne: null } }).select('userId').lean(),
-    StudentPushSubscription.find({ ...scope, enabledAt: { $lte: createdAt } }).select('endpoint keys enabledAt').lean(),
+    vapidDetails ? StudentPushSubscription.find({ ...scope, enabledAt: { $lte: createdAt } }).select('endpoint keys enabledAt').lean() : [],
+    vapidDetails ? [] : DeviceSession.find(nativeScope).select('version +nativePush').lean(),
   ])
-  if (!organization || !recipient || !subscriptions.length) return false
+  if (!organization || !recipient || (!subscriptions.length && !devices.length)) return false
   if (teacherId && !(await canSignInToOrganization(recipient, organization))) return false
   if (notification.reminderKey?.startsWith('fees/')) {
     if (!(await hasUnpaidFees(organizationId, studentId))) return false
@@ -43,6 +47,11 @@ async function deliver(notification, vapidDetails) {
     id: String(_id), title, organizationId: String(organizationId), organizationName: organization.name,
     ...(teacherId && { audience: 'teacher' }),
     ...((notification.reminderKey || notification.scheduleChange) && notification.detail && { detail: notification.detail.slice(0, 240) }),
+  }
+  if (!vapidDetails) {
+    const results = await Promise.all(devices.map((device) =>
+      sendNativePush(device, nativeScope, teacherId ?? recipient.userId, payload, expiresAt)))
+    return results.some(Boolean)
   }
   const results = await Promise.all(subscriptions.map(async ({ _id: subscriptionId, endpoint, keys, enabledAt }) => {
     const remaining = expiresAt - Date.now()
@@ -68,7 +77,16 @@ async function deliver(notification, vapidDetails) {
 
 export function startStudentWebPush() {
   const vapidDetails = webPushConfig()
-  if (!vapidDetails) return async () => {}
+  const stops = [
+    vapidDetails && startDeliveryQueue('push', vapidDetails),
+    nativePushConfigured() && startDeliveryQueue('nativePush', null),
+  ].filter(Boolean)
+  return async () => { await Promise.all(stops.map((stop) => stop())) }
+}
+
+function startDeliveryQueue(queue, vapidDetails) {
+  const nextAt = queue + 'NextAt'
+  const attempts = queue + 'Attempts'
   let stopped = false
   let running
 
@@ -76,15 +94,15 @@ export function startStudentWebPush() {
     for (let sent = 0; sent < 10 && !stopped; sent++) {
       const now = new Date()
       const lease = new Date(now.getTime() + 60_000)
-      const notification = await StudentNotification.findOneAndUpdate({ pushNextAt: { $lte: now } }, {
-        $set: { pushNextAt: lease }, $inc: { pushAttempts: 1 },
-      }, { sort: { pushNextAt: 1, _id: 1 }, returnDocument: 'after', timestamps: false }).lean()
+      const notification = await StudentNotification.findOneAndUpdate({ [nextAt]: { $lte: now } }, {
+        $set: { [nextAt]: lease }, $inc: { [attempts]: 1 },
+      }, { sort: { [nextAt]: 1, _id: 1 }, returnDocument: 'after', timestamps: false }).lean()
       if (!notification) return
-      const retry = notification.pushAttempts <= 5 && await deliver(notification, vapidDetails)
+      const retry = notification[attempts] <= 5 && await deliver(notification, vapidDetails)
       const next = retry
-        ? { $set: { pushNextAt: new Date(Date.now() + 60_000 * 2 ** (notification.pushAttempts - 1)) } }
-        : { $unset: { pushNextAt: '', pushAttempts: '' } }
-      await StudentNotification.updateOne({ _id: notification._id, pushNextAt: lease }, next, { timestamps: false })
+        ? { $set: { [nextAt]: new Date(Date.now() + 60_000 * 2 ** (notification[attempts] - 1)) } }
+        : { $unset: { [nextAt]: '', [attempts]: '' } }
+      await StudentNotification.updateOne({ _id: notification._id, [nextAt]: lease }, next, { timestamps: false })
     }
   }
 

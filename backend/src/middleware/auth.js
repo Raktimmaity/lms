@@ -64,7 +64,7 @@ export function sessionTools(env) {
         await DeviceSession.deleteOne({ _id })
       } else {
         // A legacy JWT can still verify after logout, so retain its revocation through its expiry.
-        await DeviceSession.updateOne({ _id }, { $set: { revoked: true }, $setOnInsert: record }, { upsert: true })
+        await DeviceSession.updateOne({ _id }, { $set: { revoked: true }, $setOnInsert: record, $unset: { nativePush: 1 } }, { upsert: true })
       }
       res.clearCookie(cookieName, cookie)
     },

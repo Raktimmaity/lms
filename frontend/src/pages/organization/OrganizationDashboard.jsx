@@ -911,7 +911,7 @@ export default function OrganizationDashboard() {
       </Resource> : view === 'change-password' ? <Panel>
         <ChangePasswordForm onSaved={() => showView('profile')} />
       </Panel> : view === 'notifications' && notifications.pushEndpoint ? <NotificationInbox
-        notifications={notifications} onOpen={showView} heading="notifications-title" pushEndpoint={notifications.pushEndpoint} />
+        notifications={notifications} onOpen={showView} heading="notifications-title" />
         : <Resource resource={workspaces}>
         {workspaces.data?.length > 1 && <div className="mb-3">
           <Field id="workspace" label="Organization" options={recordsFor(workspaces.data)} value={organization._id}

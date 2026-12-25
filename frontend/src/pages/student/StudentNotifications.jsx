@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Bell, BookOpen, CalendarDays, ChevronRight, ClipboardPenLine, GraduationCap, IndianRupee, MessageCircle, MessageSquareText, Trophy } from 'lucide-react'
 import { Action, Pagination, Resource } from '../../components/admin/ui.jsx'
 import EmptyNotifications from '../../components/common/EmptyNotifications.jsx'
-import BrowserPushControls from './BrowserPushControls.jsx'
 import { useStudentNotifications } from './StudentNotificationContext.js'
 
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
@@ -57,7 +56,7 @@ function NotificationRow({ item, now, onClick }) {
   </li>
 }
 
-export function NotificationInbox({ notifications, onOpen, pushEndpoint, heading = 'student-notifications-title' }) {
+export function NotificationInbox({ notifications, onOpen, heading = 'student-notifications-title' }) {
   const [marking, setMarking] = useState(false)
   const [now, setNow] = useState(Date.now)
   const today = new Date(now).toDateString()
@@ -78,7 +77,6 @@ export function NotificationInbox({ notifications, onOpen, pushEndpoint, heading
   }
 
   return <section aria-labelledby={heading} className="mx-auto w-full max-w-lg space-y-2.5 pt-2">
-    <BrowserPushControls key={pushEndpoint} endpoint={pushEndpoint} />
     {notifications.unread > 0 && <div className="flex justify-end">
       <Action quiet className="min-h-10 rounded-lg px-2 text-xs font-semibold text-primary-dark hover:bg-primary-light disabled:opacity-50"
         disabled={marking} onClick={markAll}>{marking ? 'Marking as read…' : 'Mark all as read'}</Action>

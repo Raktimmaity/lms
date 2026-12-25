@@ -1,5 +1,7 @@
 import Batch from '../models/Batch.js'
 import Enrollment from '../models/Enrollment.js'
+import DeviceSession from '../models/DeviceSession.js'
+import { nativePushConfigured } from './nativePush.js'
 import StudentNotification from '../models/StudentNotification.js'
 import StudentPushSubscription from '../models/StudentPushSubscription.js'
 import { classStudentIds } from './studentWorkspace.js'
@@ -39,9 +41,15 @@ async function recordNotifications({ organizationId, reminderKey, ...notificatio
     }).session(session) : []
     const subscribed = new Set(pushRecipients.map(String))
     const pushNextAt = new Date()
+    const nativeRecipient = `nativePush.${recipientField}`
+    const nativeRecipients = nativePushConfigured() ? await DeviceSession.distinct(nativeRecipient, {
+      organizationId, [nativeRecipient]: { $in: recipients }, revoked: { $ne: true }, expiresAt: { $gt: pushNextAt },
+    }).session(session) : []
+    const nativeSubscribed = new Set(nativeRecipients.map(String))
     const documents = recipients.map((recipient) => ({
       ...notification, organizationId, [recipientField]: recipient,
       ...(subscribed.has(String(recipient)) && { pushNextAt }),
+      ...(nativeSubscribed.has(String(recipient)) && { nativePushNextAt: pushNextAt }),
     }))
     if (!reminderKey) {
       await StudentNotification.insertMany(documents, { session, ordered: true })

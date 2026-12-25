@@ -16,6 +16,8 @@ const schema = new mongoose.Schema({
   } },
   readAt: { type: Date, default: null },
   pushNextAt: Date,
+  nativePushNextAt: Date,
+  nativePushAttempts: Number,
   pushAttempts: { type: Number, default: 0 },
   reminderKey: String,
   reminderEndsAt: Date,
@@ -26,6 +28,7 @@ schema.index({ organizationId: 1, studentId: 1, readAt: 1 })
 schema.index({ organizationId: 1, teacherId: 1, createdAt: -1, _id: -1 })
 schema.index({ organizationId: 1, teacherId: 1, readAt: 1 })
 schema.index({ pushNextAt: 1, _id: 1 }, { partialFilterExpression: { pushNextAt: { $exists: true } } })
+schema.index({ nativePushNextAt: 1, _id: 1 }, { partialFilterExpression: { nativePushNextAt: { $exists: true } } })
 schema.index({ organizationId: 1, reminderKey: 1, studentId: 1 }, {
   unique: true, partialFilterExpression: { reminderKey: { $exists: true } },
 })

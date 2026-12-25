@@ -4,6 +4,7 @@ import { matchPath, Navigate, Outlet, Route, Routes, useLocation } from 'react-r
 import { Action, Panel, Resource } from '../components/admin/ui.jsx'
 import SuperAdminLayout from '../layouts/SuperAdminLayout.jsx'
 import SupportProvider from '../layouts/SupportProvider.jsx'
+import BrowserPushPrompt from '../pages/student/BrowserPushPrompt.jsx'
 import PrivateRoomEntry from '../pages/PrivateRoomEntry.jsx'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
 import LoginPage from '../pages/auth/LoginPage.jsx'
@@ -32,9 +33,14 @@ const TeacherList = lazy(() => import('../pages/super-admin/teachers/TeacherList
 const SupportPage = lazy(() => import('../pages/support/SupportPage.jsx'))
 
 function RoleGate({ role }) {
-  const { user, organizationCode } = useSelector((state) => state.auth)
+  const { user, organizationCode, organizationId, csrfToken } = useSelector((state) => state.auth)
   if (!user || user.mustChangePassword || user.role !== role) return <Navigate to={homeFor(user, organizationCode)} replace />
-  return <SupportProvider><Outlet /></SupportProvider>
+  const pushEndpoint = role === 'STUDENT' ? '/student/notifications/push'
+    : role === 'TEACHER' && organizationId ? `/organization/workspaces/${organizationId}/notifications/push` : null
+  return <SupportProvider>
+    <Outlet />
+    {pushEndpoint && <BrowserPushPrompt key={csrfToken} endpoint={pushEndpoint} />}
+  </SupportProvider>
 }
 
 export default function AppRoutes() {
