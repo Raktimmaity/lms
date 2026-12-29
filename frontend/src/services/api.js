@@ -1,8 +1,9 @@
+import { API_URL } from '../config/apiUrl.js'
 import axios from 'axios'
 import { clearSession, store } from '../store/auth.js'
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL?.trim() || '/api',
+  baseURL: API_URL,
   withCredentials: true,
   timeout: 10000,
 })

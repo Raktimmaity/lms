@@ -1,3 +1,4 @@
+import { API_URL } from '../../config/apiUrl.js'
 import { useEffect, useRef, useState } from 'react'
 import { BellRing } from 'lucide-react'
 import { Action } from '../../components/admin/ui.jsx'
@@ -56,7 +57,7 @@ export default function BrowserPushPrompt({ endpoint }) {
       const { publicKey } = await request(endpoint, { signal })
       if (!publicKey || signal.aborted) return
       const worker = new URL('/notification-sw.js', window.location.origin)
-      worker.searchParams.set('api', import.meta.env.VITE_API_URL?.trim() || '/api')
+      worker.searchParams.set('api', API_URL)
       await navigator.serviceWorker.register(worker)
       const registration = await navigator.serviceWorker.ready
       if (signal.aborted) return

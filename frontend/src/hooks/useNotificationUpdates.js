@@ -1,3 +1,4 @@
+import { API_URL } from '../config/apiUrl.js'
 import { useEffect, useEffectEvent } from 'react'
 import toast from 'react-hot-toast'
 import { io } from 'socket.io-client'
@@ -13,7 +14,7 @@ const supportMessages = {
 function connect(sessionKey) {
   let connection = connections.get(sessionKey)
   if (!connection) {
-    const api = new URL(import.meta.env.VITE_API_URL?.trim() || '/api', window.location.href)
+    const api = new URL(API_URL, window.location.href)
     const socket = io(api.origin, {
       path: `${api.pathname.replace(/\/$/, '')}/socket.io`,
       transports: ['websocket', 'polling'],
