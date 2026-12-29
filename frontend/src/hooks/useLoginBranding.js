@@ -65,5 +65,5 @@ export function useLoginBranding(code) {
     }
   }, [code])
 
-  return result?.code === code ? result : { data: cached }
+  return result && result.code === code ? result : { data: cached }
 }
