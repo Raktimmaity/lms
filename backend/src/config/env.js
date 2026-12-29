@@ -14,6 +14,9 @@ const schema = z.object({
     const url = new URL(value)
     return value === url.origin
   }, 'Use a single HTTP(S) origin without a trailing slash.').default('http://localhost:5173'),
+  // Extra frontend origins allowed by CORS, comma separated (e.g. http://localhost:5173).
+  EXTRA_CLIENT_ORIGINS: z.string().default('').transform((value) => value.split(',')
+    .map((item) => item.trim().replace(/\/+$/, '')).filter(Boolean)),
   MONGODB_URI: z.string().trim().regex(
     /^mongodb(?:\+srv)?:\/\/[^/?#\s<>]+\/english_tuition_lms(?:\?[^#\s<>]*)?$/,
   ),

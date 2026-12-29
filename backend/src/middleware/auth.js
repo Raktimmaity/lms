@@ -31,7 +31,7 @@ export async function canSignInToOrganization(user, organization) {
 
 export function sessionTools(env) {
   const cookieName = env.NODE_ENV === 'production' ? '__Host-lms_session' : 'lms_session'
-  const cookie = { httpOnly: true, sameSite: 'lax', secure: env.NODE_ENV === 'production', path: '/' }
+  const cookie = { httpOnly: true, sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax', secure: env.NODE_ENV === 'production', path: '/' }
 
   function setCookie(res, token, expiresAt) {
     res.cookie(cookieName, token, { ...cookie, expires: expiresAt })

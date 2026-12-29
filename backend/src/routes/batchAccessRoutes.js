@@ -135,7 +135,7 @@ export function roomEntryRoutes(env) {
   const router = Router()
   const cookieName = 'lms_room_guest'
   const browserCookie = 'lms_room_browser'
-  const cookieOptions = { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: 'lax' }
+  const cookieOptions = { httpOnly: true, secure: env.NODE_ENV === 'production', sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax' }
   const lifetimeSeconds = 3600
   const issuer = 'lms-room-invitations'
 

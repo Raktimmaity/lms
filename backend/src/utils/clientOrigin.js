@@ -1,7 +1,7 @@
 import { isIPv4 } from 'node:net'
 
 export function isClientOrigin(env, origin) {
-  if (origin === env.CLIENT_URL) return true
+  if (origin === env.CLIENT_URL || env.EXTRA_CLIENT_ORIGINS?.includes(origin)) return true
   if (env.NODE_ENV !== 'development' || typeof origin !== 'string') return false
 
   const candidate = URL.parse(origin)
