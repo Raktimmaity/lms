@@ -17,7 +17,8 @@ function connect(sessionKey) {
     const api = new URL(API_URL, window.location.href)
     const socket = io(api.origin, {
       path: `${api.pathname.replace(/\/$/, '')}/socket.io`,
-      transports: ['websocket', 'polling'],
+      // Render's static-site rewrite does not proxy WebSockets, so production uses HTTP long-polling.
+      transports: import.meta.env.DEV ? ['websocket', 'polling'] : ['polling'],
       tryAllTransports: true,
       withCredentials: true,
     })
