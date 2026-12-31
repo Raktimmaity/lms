@@ -2,7 +2,8 @@ import { Router } from 'express'
 import { z } from 'zod'
 import Announcement from '../models/Announcement.js'
 import Organization from '../models/Organization.js'
-import { recordStudentNotification } from '../utils/studentNotifications.js'
+import OrganizationMembership from '../models/OrganizationMembership.js'
+import { recordStudentNotification, recordTeacherNotification } from '../utils/studentNotifications.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { objectId, paginate, paging, parse } from '../utils/validation.js'
@@ -55,11 +56,22 @@ router.delete('/:id', async (req, res) => {
   res.json(new ApiResponse('Announcement deleted'))
 })
 
-async function notifyStudents({ _id, organizationId, title }) {
+async function notifyStudents({ _id, organizationId, authorId, authorRole, title }) {
   const organizations = organizationId ? [organizationId] : await Organization.distinct('_id', { status: 'ACTIVE' })
   for (const id of organizations) {
     await recordStudentNotification({
       organizationId: id, reminderKey: `announcement/${_id}`, title: 'New announcement', detail: title, view: 'support',
+    })
+  }
+  // Super admin announcements also reach every teacher's notification list and devices.
+  if (authorRole !== 'SUPER_ADMIN') return
+  const teachers = await OrganizationMembership.find({ organizationId: { $in: organizations }, status: 'ACTIVE' })
+    .select('organizationId userId').lean()
+  for (const { organizationId: id, userId } of teachers) {
+    if (String(userId) === String(authorId)) continue
+    await recordTeacherNotification({
+      organizationId: id, teacherId: userId, reminderKey: `announcement/${_id}`,
+      title: 'New announcement', detail: title, view: 'support',
     })
   }
 }

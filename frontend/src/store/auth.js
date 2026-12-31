@@ -21,13 +21,20 @@ const auth = createSlice({
         state.user.email = payload.email
       }
     },
+    updateAdminProfile: (state, { payload }) => {
+      if (state.user?._id === payload._id && state.user?.role === 'SUPER_ADMIN') {
+        state.user.name = payload.name
+        state.user.email = payload.email
+        state.user.mobile = payload.mobile
+      }
+    },
     clearSession: (state) => ({ ...state, user: null, csrfToken: null, status: 'ready' }),
     sessionFailed: (state) => ({ ...state, user: null, csrfToken: null, status: 'error' }),
     sessionLoading: (state) => ({ ...state, user: null, csrfToken: null, status: 'loading' }),
   },
 })
 
-export const { setSession, updateTeacherProfile, clearSession, sessionFailed, sessionLoading } = auth.actions
+export const { setSession, updateTeacherProfile, updateAdminProfile, clearSession, sessionFailed, sessionLoading } = auth.actions
 export const store = configureStore({ reducer: { auth: auth.reducer }, devTools: import.meta.env.DEV })
 
 let lastOrganization = store.getState().auth.organizationCode

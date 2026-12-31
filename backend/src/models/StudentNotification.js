@@ -12,7 +12,7 @@ const schema = new mongoose.Schema({
   scheduleChange: Boolean,
   classSlot: String,
   view: { type: String, required: true, validate(value) {
-    return (this.teacherId ? ['student-doubts', 'pending-fees'] : notificationViews).includes(value)
+    return (this.teacherId ? ['student-doubts', 'pending-fees', 'support'] : notificationViews).includes(value)
   } },
   readAt: { type: Date, default: null },
   pushNextAt: Date,
