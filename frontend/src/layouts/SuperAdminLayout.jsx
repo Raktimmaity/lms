@@ -11,7 +11,7 @@ const links = [
   { path: 'organizations', label: 'Organizations', title: 'Organizations', icon: Building2 },
   { path: 'batches', label: 'Batches', title: 'Batches', icon: Layers3 },
   { path: 'teachers', label: 'Teachers', title: 'Teachers', icon: UsersRound },
-  { path: 'support', label: 'Support', title: 'Support', icon: LifeBuoy },
+  { path: 'support', label: 'Announcements', title: 'Announcements & Support', icon: LifeBuoy },
 ]
 const handleLogout = () => signOut().catch((error) => toast.error(error.message))
 

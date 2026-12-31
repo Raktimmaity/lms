@@ -48,7 +48,8 @@ export function useNotificationUpdates(sessionKey, retry, channel = 'notificatio
     socket.on('notifications:ready', scheduleRefresh)
     function onChange(event) {
       scheduleRefresh()
-      const message = channel === 'support' ? supportMessages[event] : event && 'New notification'
+      const message = channel === 'support' ? supportMessages[event]
+        : channel === 'announcements' ? event && 'New announcement' : event && 'New notification'
       if (message && document.visibilityState === 'visible') toast(message, { id: `${channel}-notification`, icon: '🔔' })
     }
     socket.on(`${channel}:changed`, onChange)

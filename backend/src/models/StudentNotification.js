@@ -1,6 +1,6 @@
 import mongoose from 'mongoose'
 
-export const notificationViews = ['home', 'classes', 'homework', 'learn', 'ask-doubt', 'study-feedback', 'scores', 'syllabus', 'submissions', 'fees']
+export const notificationViews = ['home', 'classes', 'homework', 'learn', 'ask-doubt', 'study-feedback', 'scores', 'syllabus', 'submissions', 'fees', 'support']
 
 const schema = new mongoose.Schema({
   organizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true },

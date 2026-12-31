@@ -4,11 +4,13 @@ import { sessionTools } from '../middleware/auth.js'
 import Student from '../models/Student.js'
 import StudentNotification from '../models/StudentNotification.js'
 import SupportTicket from '../models/SupportTicket.js'
+import Announcement from '../models/Announcement.js'
 import { isClientOrigin } from './clientOrigin.js'
 
 const roomFor = ({ organizationId, studentId, teacherId }) =>
   teacherId ? `teacher-notifications:${organizationId}:${teacherId}` : `student-notifications:${organizationId}:${studentId}`
 const supportAdmins = 'support:admins'
+const organizationAnnouncements = (organizationId) => `announcements:${organizationId}`
 const supportTeachers = (organizationId) => `support:teachers:${organizationId}`
 const supportReporter = (organizationId, userId) => `support:reporter:${organizationId}:${userId}`
 
@@ -34,14 +36,14 @@ export function createNotificationSocket(server, env) {
       const organizationId = req.loginOrganization._id
       const reporter = supportReporter(organizationId, req.user._id)
       if (req.user.role === 'TEACHER') {
-        socket.data.rooms = [roomFor({ organizationId, teacherId: req.user._id }), reporter, supportTeachers(organizationId)]
+        socket.data.rooms = [roomFor({ organizationId, teacherId: req.user._id }), reporter, supportTeachers(organizationId), organizationAnnouncements(organizationId)]
         return next()
       }
       const student = await Student.findOne({
         organizationId, userId: req.user._id, status: { $nin: ['BLOCKED', 'DELETED'] },
       }).select('_id').lean()
       if (!student) return next(new Error('Student session required.'))
-      socket.data.rooms = [roomFor({ organizationId, studentId: student._id }), reporter]
+      socket.data.rooms = [roomFor({ organizationId, studentId: student._id }), reporter, organizationAnnouncements(organizationId)]
       next()
     } catch {
       next(new Error('Student session required.'))
@@ -96,12 +98,21 @@ export function createNotificationSocket(server, env) {
     io.to(audience).except(reporter).emit('support:changed', newTicket ? kind : null)
     io.to(reporter).emit('support:changed', newTicket ? null : 'status')
   })
+  // Global announcements go to every connected user; organization ones to its members and the admins.
+  const announcements = watchChanges(Announcement, 'deletedAt', {
+    'fullDocument.organizationId': 1,
+  }, ({ fullDocument, operationType }) => {
+    if (!fullDocument) return
+    const event = operationType === 'insert' ? 'new' : null
+    if (!fullDocument.organizationId) io.emit('announcements:changed', event)
+    else io.to([organizationAnnouncements(fullDocument.organizationId), supportAdmins]).emit('announcements:changed', event)
+  })
 
   return {
-    watch() { notifications.watch(); support.watch() },
+    watch() { notifications.watch(); support.watch(); announcements.watch() },
     async close() {
       stopping = true
-      await Promise.allSettled([notifications.close(), support.close(), io.close()])
+      await Promise.allSettled([notifications.close(), support.close(), announcements.close(), io.close()])
     },
   }
 }

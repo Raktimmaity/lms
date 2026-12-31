@@ -43,7 +43,7 @@ const moreViews = [
   { view: 'syllabus', label: 'Syllabus Completion', icon: 'exams', tone: 'blue' },
   { view: 'ask-doubt', label: 'Ask Doubt', icon: 'doubt', tone: 'purple' },
   { view: 'study-feedback', label: 'Study Feedback', icon: 'feedback', tone: 'green' },
-  { view: 'support', label: 'Support', icon: 'support', tone: 'blue' },
+  { view: 'support', label: 'Announcements & Support', icon: 'support', tone: 'blue' },
   { view: 'profile', label: 'Profile', icon: 'profile', tone: 'blue' },
 ]
 const studentViews = new Set(['classes', 'class-details', 'learn', 'homework', 'dictionary', 'more', 'ask-doubt-form', 'notifications', ...moreViews.map(({ view }) => view)])

@@ -70,7 +70,7 @@ const moreItems = [
   { view: 'student-doubts', label: 'Student Doubts', Icon: MessageCircle, tone: 'green' },
   { view: 'feedback', label: 'Feedback', Icon: MessageSquareText, tone: 'pink' },
   { view: 'student-progress', label: 'Student Progress', Icon: Target, tone: 'orange' },
-  { view: 'support', label: 'Support', Icon: LifeBuoy, tone: 'blue' },
+  { view: 'support', label: 'Announcements & Support', Icon: LifeBuoy, tone: 'blue' },
   { view: 'homework', label: 'Homework', Icon: ClipboardPenLine, tone: 'purple' },
   { view: 'class-tests', label: 'Class Tests', Icon: ClipboardList, tone: 'blue' },
   { view: 'learning', label: 'Learning content', Icon: BookOpen, tone: 'green' },
@@ -761,7 +761,7 @@ export default function OrganizationDashboard() {
   const progressClass = view === 'student-progress' && searchParams.get('progressClass')
   const progressStudent = progressClass && searchParams.get('progressStudent')
   const reportBackView = feeRoster ? 'fees' : view === 'change-password' || view === 'edit-profile' ? 'profile' : ['student-doubts', 'feedback', 'student-progress', 'support', 'fees', 'promotions', 'reset-password'].includes(view) ? 'more' : 'home'
-  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', 'student-progress': progressStudent ? 'Weak Areas' : progressClass ? 'Students' : 'Student Progress', support: 'Support', fees: 'Fees', promotions: 'Promote Students', 'reset-password': 'Reset Password', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
+  const reportTitle = { notifications: 'Notifications', more: 'More', 'upcoming-classes': 'Upcoming Classes', 'monthly-collection': 'Monthly Collection', 'student-doubts': 'Student Doubts', feedback: 'Feedback', 'student-progress': progressStudent ? 'Weak Areas' : progressClass ? 'Students' : 'Student Progress', support: 'Announcements & Support', fees: 'Fees', promotions: 'Promote Students', 'reset-password': 'Reset Password', profile: 'Profile', 'edit-profile': 'Edit profile', 'change-password': 'Change password' }[view]
   const backView = editClassView || roomSettingsView ? 'class-details' : view === 'add-class-type' ? 'class-types' : classListView
   const backLabel = editClassView || roomSettingsView ? 'Back to batch details' : view === 'add-class-type' ? 'Back to class types' : 'Back to classes'
 

@@ -18,10 +18,11 @@ import ClassTestEntry from './ClassTestEntry.js'
 import LessonPracticeAttempt from './LessonPracticeAttempt.js'
 import ClassScheduleChange from './ClassScheduleChange.js'
 import SupportTicket from './SupportTicket.js'
+import Announcement from './Announcement.js'
 import ClassType from './ClassType.js'
 import OrganizationFileCleanup from './OrganizationFileCleanup.js'
 
 export async function initializeModels() {
-  await Promise.all([User, DeviceSession, Organization, OrganizationMembership, Batch, PrivateRoomParticipant, Student, StudentNotification, StudentPushSubscription, Enrollment, FeePayment, StudyResource, LessonPlan, LessonDoubt, Homework, HomeworkSubmission, ClassTestEntry, LessonPracticeAttempt, ClassScheduleChange, ClassType, SupportTicket, OrganizationFileCleanup].map((Model) => Model.init()))
+  await Promise.all([User, DeviceSession, Organization, OrganizationMembership, Batch, PrivateRoomParticipant, Student, StudentNotification, StudentPushSubscription, Enrollment, FeePayment, StudyResource, LessonPlan, LessonDoubt, Homework, HomeworkSubmission, ClassTestEntry, LessonPracticeAttempt, ClassScheduleChange, ClassType, SupportTicket, Announcement, OrganizationFileCleanup].map((Model) => Model.init()))
   await ClassTestEntry.updateMany({ expiresAt: { $exists: true } }, { $unset: { expiresAt: 1 } })
 }

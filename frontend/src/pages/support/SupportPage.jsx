@@ -8,6 +8,7 @@ import { Action, Pagination, Panel, Resource } from '../../components/admin/ui.j
 import { useSupport } from '../../hooks/SupportContext.js'
 import { useList } from '../../hooks/useResource.js'
 import { request } from '../../services/api.js'
+import Announcements from './Announcements.jsx'
 
 const date = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 const categories = [
@@ -152,17 +153,19 @@ export default function SupportPage({ actionSlot }) {
   const admin = role === 'SUPER_ADMIN'
   const teacher = role === 'TEACHER'
   const { unread, refresh } = useSupport()
-  const [view, setView] = useState(admin ? 'bug' : 'mine')
+  const [view, setView] = useState('announcements')
   const [composing, setComposing] = useState(false)
-  const tabs = admin ? [{ value: 'bug', label: 'Bug reports' }, { value: 'feedback', label: 'App feedback' }, { value: 'suggestion', label: 'Suggested features' }]
-    : teacher ? [{ value: 'mine', label: 'My submissions' }, { value: 'feedback', label: 'Feedback inbox' }] : []
+  const announcements = { value: 'announcements', label: 'Announcements' }
+  const tabs = admin ? [announcements, { value: 'bug', label: 'Bug reports' }, { value: 'feedback', label: 'App feedback' }, { value: 'suggestion', label: 'Suggested features' }]
+    : teacher ? [announcements, { value: 'mine', label: 'My submissions' }, { value: 'feedback', label: 'Feedback inbox' }]
+      : [announcements, { value: 'mine', label: 'My submissions' }]
   return <div className="mx-auto w-full max-w-3xl space-y-3">
-    {tabs.length > 0 ? <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Support views">
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Support views">
       {tabs.map(({ value, label }) => <Action key={value} quiet aria-pressed={view === value} onClick={() => setView(value)}
         className={`min-h-11 rounded-xl border border-border px-3 text-sm font-semibold ${view === value ? 'bg-primary-light text-primary-dark' : 'bg-surface'}`}>
         {label}{teacher && value === 'feedback' && unread > 0 && ` (${unread})`}
       </Action>)}
-    </div> : <h2 className="text-sm font-bold">My submissions</h2>}
+    </div>
     {!admin && actionSlot && createPortal(
       <Action aria-haspopup="dialog" className="grid min-h-11 w-full place-items-center rounded-xl text-sm font-semibold text-primary-dark hover:bg-primary-light"
         onClick={() => setComposing(true)}>Add</Action>,
@@ -172,6 +175,7 @@ export default function SupportPage({ actionSlot }) {
       setView('mine')
       refresh()
     }} />}
-    <SupportList key={view} tab={view === 'mine' ? 'mine' : 'incoming'} kind={view === 'mine' ? undefined : view} admin={admin} />
+    {view === 'announcements' ? <Announcements />
+      : <SupportList key={view} tab={view === 'mine' ? 'mine' : 'incoming'} kind={view === 'mine' ? undefined : view} admin={admin} />}
   </div>
 }
