@@ -742,7 +742,9 @@ function classSlotKey(slot) {
   return `${slot.batchId}-${slot.date}-${slot.startTime}`
 }
 
-function ClassesView({ slots, completed, query, subject }) {
+function ClassesView({ slots: scheduled, completed, query, subject }) {
+  // Only list upcoming dates the teacher has published a lesson plan for.
+  const slots = scheduled.filter(({ lessonPlan }) => lessonPlan)
   const [selected, setSelected] = useState(null)
   const [filter, setFilter] = useState('upcoming')
   const [month, setMonth] = useState(() => homeworkToday().slice(0, 7))
@@ -768,7 +770,7 @@ function ClassesView({ slots, completed, query, subject }) {
   const items = filterItems[filter].filter(({ name, lessonPlan: plan }) =>
     !search || [name, plan?.title, plan?.topic, plan?.chapter].some((value) => value?.toLowerCase().includes(search)))
   const emptyMessages = {
-    upcoming: 'No upcoming classes scheduled.', starred: 'No starred classes.',
+    upcoming: 'No upcoming lesson plans published yet.', starred: 'No starred classes.',
     completed: 'No completed classes yet.', monthly: 'No classes available for this month.',
   }
   const EmptyIcon = search ? Search : classFilters.find(({ id }) => id === filter).icon
