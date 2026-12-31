@@ -19,12 +19,10 @@ test('Sunday opens and closes at midnight in India', () => {
   assert.notEqual(sundayPaper(options).revision, sundayPaper({ ...options, now: now + 7 * 86_400_000 }).revision)
 })
 
-test('requires three distinct questions and skips written, active and future test questions', () => {
+// Class tests reach the paper only after the student submits them; the database query enforces that.
+test('requires three distinct questions and skips written questions', () => {
   const lessons = [{ questions: [fill(1), fill(2), { ...fill(3), prompt: ' QUESTION  1 ' }] }]
-  const assignments = [-1, 1].map(offset => ({
-    type: 'class-test', startsAt: new Date(now + offset), durationMinutes: 60, questions: [fill(4)],
-  }))
-  assignments.push({ type: 'practice', questions: [{ ...fill(5), type: 'long' }] })
+  const assignments = [{ type: 'practice', questions: [{ ...fill(5), type: 'long' }] }]
   assert.equal(sundayPaper({ ...options, lessons, assignments }), null)
   assert.equal(sundayPaper(options).questions.length, 3)
 })

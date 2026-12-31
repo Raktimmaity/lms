@@ -7,8 +7,9 @@ import LessonPlan, { lessonContentDetails, studentLessonSummary } from '../model
 import Homework, { homeworkDetails, homeworkForBatches, publicHomework } from '../models/Homework.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import ClassTestEntry from '../models/ClassTestEntry.js'
+import { recordLessonAttempt } from '../models/LessonPracticeAttempt.js'
 import { studentWeakAreas } from '../utils/weakAreas.js'
-import { closedTestResult, testEntryEnd, testResultAt } from '../utils/classTest.js'
+import { attemptEnd, attemptResultAt, closedTestResult } from '../utils/classTest.js'
 import { homeworkFileDetails } from '../models/HomeworkFile.js'
 import StudyResource from '../models/StudyResource.js'
 import ApiError from '../utils/ApiError.js'
@@ -92,6 +93,7 @@ const practice = lessonPractice(findStudentLesson, async (req, plan, result) => 
     { $set: { scores: [{ chapter, topic, title, score: result.score, total: result.total }] } },
     { upsert: true },
   )
+  await recordLessonAttempt({ organizationId, lessonPlanId: plan._id, studentId: student._id }, result)
 })
 router.get('/lesson-plans/:id/practice', practice.get)
 router.post('/lesson-plans/:id/practice', practice.submit)
@@ -201,11 +203,11 @@ router.get('/portal', async (req, _res, next) => {
       ...studentScope, homeworkId: { $in: homework.map(({ _id }) => _id) },
     }).select('homeworkId file remarks gradePercent reviewedAt createdAt autoSubmitted result.score result.total result.pendingGrading').lean() : [],
     homework.some(item => item.type === 'class-test')
-      ? ClassTestEntry.distinct('homeworkId', { ...studentScope, homeworkId: {
+      ? ClassTestEntry.find({ ...studentScope, homeworkId: {
         $in: homework.filter(({ type }) => type === 'class-test').map(({ _id }) => _id),
-      } }) : [],
+      } }).select('homeworkId startedAt').lean() : [],
   ])
-  const started = new Set(entries.map(String))
+  const started = new Map(entries.map((entry) => [String(entry.homeworkId), entry]))
   const byHomework = new Map(submissions.map(({ homeworkId, file, ...item }) =>
     [String(homeworkId), { ...item, file: homeworkFileDetails(file) }]))
   res.json(new ApiResponse('Student portal retrieved', {
@@ -220,16 +222,17 @@ router.get('/portal', async (req, _res, next) => {
     homework: homework.map((item) => {
       const id = String(item._id)
       const isTest = item.type === 'class-test'
-      const resultAt = isTest ? testResultAt(item) : null
-      const began = started.has(id)
+      const entry = isTest ? started.get(id) : null
+      // Tests do not expire. A result is only closed once the student's own timed attempt has run out.
+      const resultAt = entry ? attemptResultAt(item, entry) : null
       let submission = byHomework.get(id)
-      if (!submission && isTest && Date.now() > resultAt) {
-        const result = closedTestResult(item, began)
-        submission = { result, absent: result.absent, autoSubmitted: result.autoSubmitted, createdAt: new Date(resultAt) }
+      if (!submission && entry && Date.now() > resultAt) {
+        const result = closedTestResult(item, true)
+        submission = { result, absent: false, autoSubmitted: result.autoSubmitted, createdAt: new Date(resultAt) }
       }
       return {
         ...publicHomework(item), className: item.testClassName ?? classNames.get(String(item.batchId)),
-        ...(isTest && { entryEndsAt: testEntryEnd(item), started: began, resultAt }),
+        ...(isTest && { started: Boolean(entry), endsAt: entry ? attemptEnd(item, entry) : null, resultAt }),
         submission,
       }
     }),

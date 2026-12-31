@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import Homework, { homeworkForBatches } from '../models/Homework.js'
 import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import LessonPlan from '../models/LessonPlan.js'
-import { testEnd } from './classTest.js'
 
 export function sundayDate(now) {
   const local = new Date(now + 330 * 60_000)
@@ -17,7 +16,6 @@ export function sundayPaper({ now, studentId, lessons, assignments }) {
   const pools = [[], []]
   for (const source of [...lessons, ...assignments]) {
     const test = source.type === 'class-test'
-    if (test && !(testEnd(source) <= now)) continue
     let instructions
     for (const q of source.questions) {
       if (q.sectionTitle) instructions = q.sectionInstructions
@@ -63,7 +61,7 @@ export async function loadSundayPaper({ now = Date.now(), student, classes, orga
         organizationId, deletedAt: null, ...homeworkForBatches(ids),
         $and: [{ $or: [
           { type: 'practice', _id: { $in: submitted } },
-          { type: 'class-test', startsAt: { $lt: new Date(now) } },
+          { type: 'class-test', _id: { $in: submitted } },
         ] }],
       }).select('title chapter topic type startsAt durationMinutes questions').lean()),
   ])

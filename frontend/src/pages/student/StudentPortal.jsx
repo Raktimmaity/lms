@@ -310,8 +310,8 @@ function useAvailableClassTests(assignments) {
   const tests = (assignments ?? []).filter(({ type, submission }) => type === 'class-test' && !submission)
     .map((test) => {
       const start = Date.parse(test.startsAt)
-      const end = test.started ? start + test.durationMinutes * 60_000
-        : test.entryEndsAt ?? start + Math.min(30, test.durationMinutes) * 60_000
+      // Tests stay open until the student attempts them; only a started attempt has an end time.
+      const end = test.started ? test.endsAt ?? start + test.durationMinutes * 60_000 : Infinity
       return { test, start, end, open: start <= now }
     })
     .filter(({ end }) => end > now).sort((a, b) => a.start - b.start)
@@ -398,9 +398,9 @@ function FeaturedClassTest({ entry }) {
           {test.started ? 'Continue' : 'Start now'} <ArrowRight size={15} aria-hidden="true" />
         </Link> : <TestCountdown key={test._id} start={start} />}
         {open && <p className="mt-1.5 text-[11px] font-semibold text-blue-50 sm:text-xs">
-          {test.started ? 'Finish by' : 'Start before'} {new Date(entry.end).toLocaleTimeString('en-IN', {
+          {test.started ? `Finish by ${new Date(entry.end).toLocaleTimeString('en-IN', {
             hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
-          })}
+          })}` : `${test.durationMinutes} min · 1 attempt`}
         </p>}
       </div>
     </div>
@@ -550,6 +550,15 @@ function Home({ data, upcomingSlots, groups, onNavigate, onLearn, subject }) {
   const score = recentTest?.submission.result
   return <div className="space-y-3">
     <Greeting student={data.student} subject={subject} hasUpcoming={Boolean(tests.length || data.upcoming)} />
+    {openTests > 1 && <button type="button" onClick={() => document.getElementById('dashboard-class-tests')?.scrollIntoView({ behavior: 'smooth' })}
+      className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-amber-900 shadow-sm hover:bg-amber-100">
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-amber-200 text-sm font-bold">{openTests}</span>
+      <span className="min-w-0 flex-1">
+        <strong className="block text-sm">{openTests} class tests pending</strong>
+        <span className="text-xs">You have not attempted these tests yet. Each test allows one attempt.</span>
+      </span>
+      <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
+    </button>}
     {tests.length ? <FeaturedClassTest entry={tests[0]} /> : data.upcoming && <Upcoming slot={data.upcoming} />}
     <SundayPracticeCard />
     <div className="student-stats">
@@ -579,7 +588,7 @@ function Home({ data, upcomingSlots, groups, onNavigate, onLearn, subject }) {
         <StatIcon type="exams" />
         <span className="text-xs font-semibold">Upcoming Exams</span>
         <strong>{upcomingTests} scheduled</strong>
-        {openTests > 0 && <span>{openTests} open now</span>}
+        {openTests > 0 && <span>{openTests} pending</span>}
       </div>
     </div>
     <StudentBatchSection slots={upcomingSlots} today={today} id="student-regular-batches" title="My Regular Batches"

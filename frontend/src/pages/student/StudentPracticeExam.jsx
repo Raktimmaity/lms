@@ -323,7 +323,7 @@ function ClassTestStart({ headerSlot, exam, endpoint, backTo, backLabel, onReloa
     </div>
     <footer className="sticky bottom-0 z-10 -mx-4 mt-auto space-y-2 border-t border-slate-200 bg-white px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_#0f172a0a] sm:mx-0 sm:rounded-t-2xl sm:px-4">
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {!exam.started && <p className="text-center text-xs font-semibold text-indigo-800">Start before {examTime.format(exam.entryEndsAt)} IST</p>}
+      {!exam.started && <p className="text-center text-xs font-semibold text-indigo-800">You have 1 attempt. The {exam.durationMinutes}-minute timer starts when you begin.</p>}
       <div className={`grid gap-2 ${blocked ? 'grid-cols-1' : 'grid-cols-2'}`}>
         <Link to={backTo} className="flex min-h-13 items-center justify-center gap-1 rounded-xl border border-slate-300 px-1 text-center text-xs font-semibold text-blue-800 hover:bg-blue-50 sm:text-sm">
           <ArrowLeft size={16} className="hidden sm:block" aria-hidden="true" /> {backLabel}

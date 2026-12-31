@@ -6,7 +6,7 @@ import HomeworkSubmission from '../models/HomeworkSubmission.js'
 import ClassTestEntry from '../models/ClassTestEntry.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
-import { checkTestEntry, closedTestResult, gradeClassTest, testEnd, testEntryEnd, testResultAt, testSubmission } from '../utils/classTest.js'
+import { attemptEnd, attemptResultAt, checkTestEntry, closedTestResult, gradeClassTest, testSubmission } from '../utils/classTest.js'
 import { discardHomeworkFile, readHomeworkFile, sendHomeworkFile, storeHomeworkFile, validateHomeworkFile } from '../utils/homeworkStorage.js'
 import { lockOrganization, transaction } from '../utils/management.js'
 import { gradePractice, practiceQuestions, practiceSubmission } from '../utils/practice.js'
@@ -59,33 +59,36 @@ async function openPractice(req, res) {
   const now = Date.now()
   let revision = id
   let result = submission?.result ? practiceResult(submission, homework) : null
+  let endsAt = null
   if (timed && !submission) {
     const filter = submissionFilter(scope)
     const entry = await ClassTestEntry.findOne(filter).lean()
     const attemptKey = req.method === 'POST' ? parse(objectId, req.body?.attemptKey) : null
-    if (now > testResultAt(homework)) {
-      result = closedTestResult(homework, Boolean(entry))
-    } else if (now >= testEnd(homework)) {
-      throw new ApiError(409, 'The test has ended. Refresh in a few seconds to see your result.')
+    if (entry && now > attemptResultAt(homework, entry)) {
+      result = closedTestResult(homework, true)
+    } else if (entry && now >= attemptEnd(homework, entry)) {
+      throw new ApiError(409, 'Your time has ended. Refresh in a few seconds to see your result.')
     } else if (!attemptKey) {
       checkTestEntry(homework, now, entry, attemptKey)
       return res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Class test access', {
         title: homework.title, organization, needsStart: true, started: Boolean(entry), studentId: scope.studentId,
         instructions: homework.instructions, questionCount: homework.questions.length,
         totalMarks: homework.questions.reduce((sum, question) => sum + question.points, 0),
-        durationMinutes: homework.durationMinutes, endsAt: testEnd(homework), entryEndsAt: testEntryEnd(homework),
+        durationMinutes: homework.durationMinutes,
+        endsAt: entry ? attemptEnd(homework, entry) : now + homework.durationMinutes * 60_000,
       }))
     } else {
       checkTestEntry(homework, now, entry, attemptKey)
       // The unique entry is shared across devices. Retain it to distinguish attendance after the deadline.
       const claimed = await ClassTestEntry.findOneAndUpdate(filter, {
-        $setOnInsert: { attemptKey }, $unset: { expiresAt: 1 },
+        $setOnInsert: { attemptKey, startedAt: new Date(now) }, $unset: { expiresAt: 1 },
       }, { upsert: true, returnDocument: 'after' }).lean().catch((error) => {
         if (error.code !== 11000) throw error
         return ClassTestEntry.findOne(filter).lean()
       })
       checkTestEntry(homework, now, claimed, attemptKey)
       revision = attemptKey
+      endsAt = attemptEnd(homework, claimed)
     }
   }
   res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice homework retrieved', {
@@ -95,7 +98,7 @@ async function openPractice(req, res) {
     questions: timed && result ? [] : timed ? homework.questions.map(({ _id, type, prompt, options, points, sectionTitle, sectionInstructions }) => ({
       _id, type, prompt, points, sectionTitle, sectionInstructions, options: type === 'boolean' ? ['True', 'False'] : options,
     })) : practiceQuestions(homework.questions),
-    ...(timed && { endsAt: testEnd(homework), serverNow: now, instructions: homework.instructions }),
+    ...(timed && { endsAt, serverNow: now, instructions: homework.instructions }),
     result,
   }))
 }
@@ -116,14 +119,15 @@ router.post('/:id/practice', async (req, res) => {
     const filter = submissionFilter(scope)
     const existing = await HomeworkSubmission.findOne(filter).session(session)
     if (existing) return existing
-    const endsAt = timed ? testEnd(scope.homework) : null
-    if (timed && (receivedAt < scope.homework.startsAt.getTime() || receivedAt > testResultAt(scope.homework)
-      || (receivedAt >= endsAt && !autoSubmitted))) {
-      throw new ApiError(409, 'This class test is outside its scheduled window.')
-    }
+    let endsAt = null
     if (timed) {
-      const entered = await ClassTestEntry.exists({ ...filter, attemptKey: revision }).session(session)
-      if (!entered) throw new ApiError(409, 'Submit this test from the original attempt.')
+      const entry = await ClassTestEntry.findOne({ ...filter, attemptKey: revision }).session(session).lean()
+      if (!entry) throw new ApiError(409, 'Submit this test from the original attempt.')
+      endsAt = attemptEnd(scope.homework, entry)
+      if (receivedAt < scope.homework.startsAt.getTime() || receivedAt > attemptResultAt(scope.homework, entry)
+        || (receivedAt >= endsAt && !autoSubmitted)) {
+        throw new ApiError(409, 'Your time for this class test has ended.')
+      }
     }
     const result = timed ? gradeClassTest(scope.homework.questions, answers) : gradePractice(scope.homework.questions, answers)
     const [saved] = await HomeworkSubmission.create([{

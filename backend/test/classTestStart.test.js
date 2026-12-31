@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import mongoose from 'mongoose'
 import router from '../src/routes/studentHomeworkRoutes.js'
 
-test('class test preview returns instructions and cutoff before claiming the single attempt', async t => {
+test('class test preview returns instructions before claiming the single attempt', async t => {
   const id = '123456789012345678901234'
   const startsAt = new Date(Date.now() - 60_000)
   const homework = {
@@ -37,7 +37,7 @@ test('class test preview returns instructions and cutoff before claiming the sin
   }
   const preview = await call()
   assert.deepEqual(preview.organization, { name: 'Example School', logo: 'school.png' })
-  assert.equal(preview.entryEndsAt, startsAt.getTime() + 30 * 60_000)
+  assert.equal(preview.needsStart, true)
   assert.equal(preview.instructions, homework.instructions)
   assert.equal(preview.totalMarks, 2)
   assert.equal(preview.questions, undefined)
@@ -48,18 +48,19 @@ test('class test preview returns instructions and cutoff before claiming the sin
   assert.equal((await call()).started, true)
   await assert.rejects(call('b'.repeat(24)), /already started/)
 
-  homework.startsAt = new Date(Date.now() - 61 * 60_000)
+  entry.startedAt = new Date(Date.now() - 61 * 60_000)
   const missedSubmission = await call()
   assert.equal(missedSubmission.result.absent, false)
   assert.equal(missedSubmission.result.autoSubmitted, true)
   assert.equal(missedSubmission.result.answersNotReceived, true)
   assert.deepEqual(missedSubmission.questions, [])
 
+  // A student who never started can still take the test long after it opened.
   entry = null
-  const absent = await call()
-  assert.equal(absent.result.absent, true)
-  assert.equal(absent.result.score, 0)
-  assert.equal(absent.result.total, 2)
-  assert.deepEqual((await call('c'.repeat(24))).questions, [])
-  assert.equal(entry, null)
+  homework.startsAt = new Date(Date.now() - 7 * 86_400_000)
+  const late = await call()
+  assert.equal(late.needsStart, true)
+  assert.equal(late.started, false)
+  assert.equal((await call('c'.repeat(24))).questions[0].prompt, 'True?')
+  assert.equal(entry.attemptKey, 'c'.repeat(24))
 })

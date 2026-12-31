@@ -28,9 +28,7 @@ export const testSubmission = z.strictObject({
   autoSubmitted: z.boolean().default(false),
 })
 
-export const testEnd = (test) => new Date(test.startsAt).getTime() + test.durationMinutes * 60_000
 export const testEntryEnd = (test) => new Date(test.startsAt).getTime() + Math.min(test.durationMinutes, 30) * 60_000
-export const testResultAt = (test) => testEnd(test) + 5000
 
 export function closedTestResult(test, started) {
   return {
@@ -39,13 +37,17 @@ export function closedTestResult(test, started) {
     absent: !started, autoSubmitted: started, answersNotReceived: started,
   }
 }
+// A class test stays open after it starts. Each student gets one attempt, timed from when they start it.
+export const attemptStart = (entry) => (entry.startedAt ? new Date(entry.startedAt) : entry._id.getTimestamp()).getTime()
+export const attemptEnd = (test, entry) => attemptStart(entry) + test.durationMinutes * 60_000
+export const attemptResultAt = (test, entry) => attemptEnd(test, entry) + 5000
+
 export function checkTestEntry(test, now, entry, attemptKey) {
   if (now < test.startsAt.getTime()) throw new ApiError(409, 'This class test has not opened yet.')
-  if (now >= testEnd(test)) throw new ApiError(409, 'This class test has ended.')
   if (entry && attemptKey && entry.attemptKey !== attemptKey) {
     throw new ApiError(409, 'You already started this test. Continue in the original tab.')
   }
-  if (!entry && now >= testEntryEnd(test)) throw new ApiError(409, 'The 30-minute start window has expired.')
+  if (entry && now >= attemptEnd(test, entry)) throw new ApiError(409, 'Your time for this class test has ended.')
 }
 
 export function testScore(review) {

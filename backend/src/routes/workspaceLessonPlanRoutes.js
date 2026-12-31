@@ -3,6 +3,9 @@ import multer from 'multer'
 import { z } from 'zod'
 import Batch from '../models/Batch.js'
 import LessonPlan, { lessonContentDetails, publicLessonPlan } from '../models/LessonPlan.js'
+import LessonPracticeAttempt from '../models/LessonPracticeAttempt.js'
+import Student from '../models/Student.js'
+import { classStudentIds } from '../utils/batchAccess.js'
 import ApiError from '../utils/ApiError.js'
 import ApiResponse from '../utils/ApiResponse.js'
 import { discardHomeworkFile, parseLessonMaterial, sendHomeworkFile, storeHomeworkFile } from '../utils/homeworkStorage.js'
@@ -217,6 +220,39 @@ router.get('/batches/:batchId/lesson-plans/:id/materials/:fileId', async (req, r
   const file = plan?.materials.id(parse(objectId, req.params.fileId))
   if (!file) throw new ApiError(404, 'Study material not found.')
   await sendHomeworkFile(res, file, { ...materialStorage, previewText: req.query.preview === 'text' })
+})
+
+router.get('/batches/:batchId/lesson-plans/:id/practice-scores', async (req, res) => {
+  const key = lessonKey(req)
+  const plan = await LessonPlan.findOne(key).select('title chapter topic date startTime endTime questions.points').lean()
+  if (!plan) throw new ApiError(404, 'Lesson plan not found.')
+  const [attempts, enrolled] = await Promise.all([
+    LessonPracticeAttempt.find({ organizationId: key.organizationId, lessonPlanId: plan._id })
+      .select('studentId attempt score total createdAt').sort({ attempt: 1 }).lean(),
+    classStudentIds(key.organizationId, key.batchId),
+  ])
+  const byStudent = new Map()
+  for (const item of attempts) {
+    const id = String(item.studentId)
+    if (!byStudent.has(id)) byStudent.set(id, [])
+    byStudent.get(id).push({ attempt: item.attempt, score: item.score, total: item.total, submittedAt: item.createdAt })
+  }
+  const ids = [...new Set([...enrolled.map(String), ...byStudent.keys()])]
+  const students = await Student.find({ organizationId: key.organizationId, _id: { $in: ids } }).select('name').lean()
+  const rows = students.map(({ _id, name: studentName }) => {
+    const tries = byStudent.get(String(_id)) ?? []
+    const percent = ({ score, total }) => total ? score / total : 0
+    const best = tries.reduce((top, item) => (!top || percent(item) > percent(top) ? item : top), null)
+    return { studentId: _id, name: studentName, attempts: tries, best, latest: tries.at(-1) ?? null }
+  }).sort((a, b) => Number(!a.attempts.length) - Number(!b.attempts.length) || a.name.localeCompare(b.name))
+  res.set('Cache-Control', 'private, no-store').json(new ApiResponse('Practice scores retrieved', {
+    lessonPlan: {
+      _id: plan._id, title: plan.title, chapter: plan.chapter, topic: plan.topic, date: plan.date,
+      startTime: plan.startTime, endTime: plan.endTime, questionCount: plan.questions?.length ?? 0,
+      totalMarks: (plan.questions ?? []).reduce((sum, { points }) => sum + (points ?? 1), 0),
+    },
+    students: rows,
+  }))
 })
 
 export default router

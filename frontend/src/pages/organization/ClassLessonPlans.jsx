@@ -21,6 +21,7 @@ import LessonContentFields, { maxMaterials, maxVideos } from './LessonContentFie
 import { practiceQuestionsSchema } from './practiceQuestionsSchema.js'
 import PracticeQuestionFields from './PracticeQuestionFields.jsx'
 import DeleteDialog from './DeleteDialog.jsx'
+import LessonPracticeScores, { PracticeScoresCard } from './LessonPracticeScores.jsx'
 import FormSteps from './FormSteps.jsx'
 
 const steps = [
@@ -303,7 +304,7 @@ function PlanForm({ sessions, path, plan, onSaved, onCancel, step, onStep, batch
   </form>
 }
 
-function LessonPlanPreview({ plan, batchName, materialEndpoint }) {
+function LessonPlanPreview({ plan, batchName, materialEndpoint, onScores }) {
   const sections = useRef({})
   const date = new Date(`${plan.date}T00:00:00Z`)
   const links = [
@@ -371,6 +372,7 @@ function LessonPlanPreview({ plan, batchName, materialEndpoint }) {
       <p className="text-sm leading-7 whitespace-pre-wrap wrap-anywhere sm:text-base">{plan.discussion}</p>
     </section>
     <LessonContent plan={plan} materialEndpoint={materialEndpoint} inline showAnswers sectionRefs={sections} />
+    {plan.questions?.length > 0 && <PracticeScoresCard questionCount={plan.questions.length} onOpen={onScores} />}
   </div>
 }
 
@@ -442,6 +444,7 @@ function LessonPlanDialog({ path, plan, sessions, onBack, onSaved, workspacePath
   const dialog = useRef(null)
   const backButton = useRef(null)
   const [addingHomework, setAddingHomework] = useState(false)
+  const [showScores, setShowScores] = useState(false)
   const [step, setStep] = useState(0)
   const heading = useRef(null)
   const creating = !plan && !preview
@@ -455,7 +458,7 @@ function LessonPlanDialog({ path, plan, sessions, onBack, onSaved, workspacePath
     backButton.current.focus()
   }, [])
 
-  const title = preview ? 'Lesson Plan Preview' : plan ? 'Edit Lesson Plan' : 'Add New Lesson Plan'
+  const title = showScores ? 'Student Scores' : preview ? 'Lesson Plan Preview' : plan ? 'Edit Lesson Plan' : 'Add New Lesson Plan'
   function close() {
     dialog.current.close()
   }
@@ -467,8 +470,9 @@ function LessonPlanDialog({ path, plan, sessions, onBack, onSaved, workspacePath
     className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-background text-heading">
     <header className="sticky top-0 z-10 border-b border-border bg-white pt-[env(safe-area-inset-top)]">
       <div className={`mx-auto flex ${contentLayout} items-center gap-2 py-2`}>
-        <button ref={backButton} type="button" aria-label={step ? 'Back to previous step' : 'Back to lesson plans'}
-          className="org-icon-button org-back-button" onClick={step ? () => changeStep(step - 1) : close}>
+        <button ref={backButton} type="button" aria-label={showScores ? 'Back to lesson plan preview' : step ? 'Back to previous step' : 'Back to lesson plans'}
+          className="org-icon-button org-back-button" onClick={showScores ? () => { setShowScores(false); dialog.current.scrollTop = 0 }
+            : step ? () => changeStep(step - 1) : close}>
           <ArrowLeft size={23} aria-hidden="true" />
         </button>
         <h2 className="min-w-0 flex-1 text-lg font-bold">{title}</h2>
@@ -479,7 +483,9 @@ function LessonPlanDialog({ path, plan, sessions, onBack, onSaved, workspacePath
     </header>
     <div className={`mx-auto ${contentLayout} pt-4 sm:pt-5 ${!preview ? 'pb-[calc(6rem+env(safe-area-inset-bottom))]' : 'pb-[max(1rem,env(safe-area-inset-bottom))]'}`}>
       {creating && <FormSteps steps={steps} step={step} heading={heading} label="Lesson plan progress" />}
-      {preview ? <LessonPlanPreview plan={plan} batchName={batchName} materialEndpoint={`${path}/${plan._id}/materials`} />
+      {preview && showScores ? <LessonPracticeScores endpoint={`${path}/${plan._id}/practice-scores`} />
+        : preview ? <LessonPlanPreview plan={plan} batchName={batchName} materialEndpoint={`${path}/${plan._id}/materials`}
+          onScores={() => { setShowScores(true); dialog.current.scrollTop = 0 }} />
         : path ? <PlanForm path={path} plan={plan} sessions={sessions} onCancel={close} onSaved={onSaved}
           batchName={batchName} step={step} onStep={changeStep} />
           : <LessonClassPicker workspacePath={workspacePath} onCancel={close} onSaved={onSaved} step={step} onStep={changeStep} />}

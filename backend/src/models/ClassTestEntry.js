@@ -6,6 +6,8 @@ const schema = new mongoose.Schema({
   homeworkId: { type: mongoose.Schema.Types.ObjectId, required: true },
   studentId: { type: mongoose.Schema.Types.ObjectId, required: true },
   attemptKey: { type: String, required: true },
+  // The student's own timer starts here. Older entries fall back to the _id timestamp.
+  startedAt: Date,
   // Only legacy claims have an expiry. New claims retain attendance after the test ends.
   expiresAt: { type: Date, expires: 0 },
 })
