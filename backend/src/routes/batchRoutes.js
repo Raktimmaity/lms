@@ -202,12 +202,6 @@ export async function saveBatch(id, changes, creator, workspace) {
         }
       }
 
-      if (values.status === 'ACTIVE') {
-        const active = await Batch.find({ teacherId, status: 'ACTIVE', ...(id && { _id: { $ne: id } }) })
-          .select('name schedule').session(session).lean()
-        const conflict = active.find((batch) => batch.schedule.some((slot) => values.schedule.some((entry) => overlaps(slot, entry))))
-        if (conflict) throw new ApiError(409, `Teacher schedule overlaps with ${conflict.name}.`)
-      }
     }
 
     const batch = original ?? new Batch({ batchCode: code('BAT'), createdBy: creator })

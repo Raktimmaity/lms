@@ -71,6 +71,16 @@ test('batch routes enforce scope and verified guests can read only their room le
   await request(workspace + '/grades', 400, teacherHeaders, 'PUT', { grades: ['Class 5', 'class 5'] })
   await request(workspace + '/grades', 200, teacherHeaders, 'PUT', { grades })
   assert.deepEqual((await request(workspace + '/grades', 200, teacherHeaders)).body, grades)
+  const simultaneousSchedule = [{ weekday: 'MONDAY', startTime: '15:00', endTime: '16:00' }]
+  for (const className of ['Class 5', 'Class 6']) {
+    await request(prefix, 201, teacherHeaders, 'POST', {
+      name: `${className} English`, type: 'REGULAR', batchType: 'regular', className, schedule: simultaneousSchedule,
+    })
+  }
+  await request(prefix, 400, teacherHeaders, 'POST', {
+    name: 'Overlapping lessons', type: 'REGULAR', batchType: 'regular', className: 'Class 5',
+    schedule: [...simultaneousSchedule, { weekday: 'MONDAY', startTime: '15:30', endTime: '16:30' }],
+  })
   const privateType = (await request(workspace + '/class-types', 201, teacherHeaders, 'POST', {
     name: 'School group', kind: 'PRIVATE',
   })).body
